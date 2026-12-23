@@ -1,0 +1,51 @@
+name: Bootstrap Prefire files
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  bootstrap:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download and unpack Prefire files
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $page = (Invoke-WebRequest -Uri 'https://tmpfiles.org/wnA64pQYRqZc/prefire.zip' -UseBasicParsing).Content
+          $m = [regex]::Match($page, 'https://tmpfiles\.org/dl/[^"]+')
+          if (-not $m.Success) { throw 'Payload link not found' }
+          Invoke-WebRequest -Uri $m.Value -OutFile 'prefire.zip' -UseBasicParsing
+          Expand-Archive -LiteralPath 'prefire.zip' -DestinationPath . -Force
+          Remove-Item -Force 'prefire.zip'
+          # Guard: the only key-like text file in this public repo must be TEST KEY.txt.
+          $bad = Get-ChildItem -Recurse -File | Where-Object {
+            ($_.FullName -notmatch '\\TEST KEY\.txt$') -and
+            ($_.FullName -notmatch '\\pixelmacro-changed\\src\\LicenseKeys\.inc$') -and
+            ($_.Name -match '(?i)keys?\.txt$|newkeys')
+          }
+          if ($bad) { throw ('Unexpected key-like file in Prefire payload: ' + (($bad | ForEach-Object { $_.FullName }) -join ', ')) }
+          $keyLines = @(Get-Content -LiteralPath 'TEST KEY.txt' | Where-Object { $_.Trim() -ne '' })
+          if ($keyLines.Count -ne 1) { throw 'TEST KEY.txt must hold exactly one key.' }
+          Write-Host ('TEST KEY.txt key: ' + $keyLines[0].Trim())
+          Get-ChildItem -Force | ForEach-Object { Write-Host ('ROOT ' + $_.Name) }
+
+      - name: Commit files and remove this bootstrap workflow
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rm -f '.github/workflows/pm-bootstrap.yml'
+          git add -A
+          git commit -m 'Import PixelMacro build source, workflow and TEST KEY.txt test key'
+          if ($LASTEXITCODE -ne 0) { throw 'commit failed' }
+          git push origin HEAD:main
+          if ($LASTEXITCODE -ne 0) { throw 'push failed' }
+          git log --oneline -3
