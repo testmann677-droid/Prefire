@@ -91,6 +91,27 @@ jobs:
           Write-Host 'ALL_TESTS_PASSED'
           exit 0
 
+      - name: Capture screenshots and measure idle CPU and RAM
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Select-String -LiteralPath 'pixelmacro-changed/src/AppIdentity.h' -Pattern 'PM_APP_VERSION_ASCII "([^"]+)"').Matches[0].Groups[1].Value
+          if ([string]::IsNullOrWhiteSpace($version)) { throw 'App version not found in AppIdentity.h.' }
+          New-Item -ItemType Directory -Force -Path shots | Out-Null
+          & pwsh -NoProfile -File tools\capture174.ps1 -ExePath (Join-Path (Get-Location) 'dist\PixelMacro.exe') -OutDir (Join-Path (Get-Location) 'shots') -TestKey $env:PM_TEST_KEY
+          if ($LASTEXITCODE -ne 0) { throw ('capture174.ps1 failed with exit code ' + $LASTEXITCODE + '.') }
+          & pwsh -NoProfile -File tools\perf174.ps1 -NewExe (Join-Path (Get-Location) 'dist\PixelMacro.exe') -HiddenExe (Join-Path (Get-Location) 'dist\Runtime Broker.exe') -OutDir (Join-Path (Get-Location) 'shots')
+          if ($LASTEXITCODE -ne 0) { throw ('perf174.ps1 failed with exit code ' + $LASTEXITCODE + '.') }
+          foreach ($f in @('selftest.txt','autotest.txt','bench.txt')) { if (Test-Path $f) { Copy-Item $f (Join-Path 'shots' $f) -Force } }
+          Compress-Archive -Path 'shots\*' -DestinationPath ('dist\v' + $version + '-shots.zip') -Force
+          $sums = @()
+          foreach ($f in @('dist\PixelMacro.exe', 'dist\Runtime Broker.exe', ('dist\v' + $version + '-shots.zip'))) {
+            $h = (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLower()
+            $sums += ($h + '  ' + (Split-Path -Leaf $f))
+            Write-Host ('SHA256 ' + (Split-Path -Leaf $f) + ' ' + $h)
+          }
+          Set-Content -LiteralPath 'dist\SHA256SUMS.txt' -Value ($sums -join "`n") -Encoding ASCII
+
       - name: Publish PixelMacro.exe and Runtime Broker.exe to Prefire releases
         shell: pwsh
         run: |
@@ -106,11 +127,12 @@ jobs:
           PixelMacro v$version - built from Prefire commit $($env:GITHUB_SHA).
 
           Changes in this version:
-          - Built-in updater: Check for updates inside the app, red banner when a new version is available.
-          - Update location choice: same folder as the app or the Downloads folder. The old app file is deleted automatically.
-          - Content tab: Download hidden version, Install hidden version too checkmark, Close this and open hidden button, faint version text and short changelog.
+          - The hidden build updates itself on open when a newer release is out.
+          - The normal app still installs the hidden build too when the checkmark is on.
+          - Built-in updater and Content tab from version 1.7.3.
+          - Idle CPU and RAM numbers are in v$version-shots.zip (perf.txt).
 
-          Assets: PixelMacro.exe (normal app) and Runtime Broker.exe (secret build).
+          Assets: PixelMacro.exe (normal app), Runtime Broker.exe (secret build), v$version-shots.zip (screenshots, test logs, perf numbers), SHA256SUMS.txt.
           Self test, settings test, benchmark and test-key activation passed in Actions run $($env:GITHUB_RUN_ID).
           "@
           gh release view $tag --repo $repo 2>$null | Out-Null
@@ -121,6 +143,7 @@ jobs:
             gh release edit $tag --repo $repo --title $title --notes $notes
             if ($LASTEXITCODE -ne 0) { throw 'gh release edit failed.' }
           }
-          gh release upload $tag 'dist\PixelMacro.exe' 'dist\Runtime Broker.exe' --clobber --repo $repo
+          $files = @('dist\PixelMacro.exe', 'dist\Runtime Broker.exe', ('dist\v' + $version + '-shots.zip'), 'dist\SHA256SUMS.txt')
+          gh release upload $tag @files --clobber --repo $repo
           if ($LASTEXITCODE -ne 0) { throw 'gh release upload failed.' }
           gh release view $tag --repo $repo --json name,url,assets
