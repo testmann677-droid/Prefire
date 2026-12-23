@@ -947,11 +947,37 @@ void App::LockForLicense() {
     const LicenseStatus status = license_.Status();
     gateMessage_ = status.state == LicenseState::Tampered ? T(S_ERR_TAMPER) : T(S_ERR_EXPIRED_KEY);
     gui_.ResetGate();
+#if PM_SECRET
+    // Hidden build: never show a window when the licence is missing or expired.
+    // Stay silent in the background; the silent updater still works.
+    hidden_ = true;
+    if (hwnd_) ShowWindow(hwnd_, SW_HIDE);
+#else
     ApplyGateWindow();
+#endif
 }
 
 void App::TickGate() {
     if (!renderTarget_) return;
+
+    // The locked screen is static: redraw at 60 fps only while the user gives
+    // input (typing a key), then fall back to two frames per second for the
+    // text cursor blink. WaitForMessages wakes the loop at once on input.
+    const auto gateNow = std::chrono::steady_clock::now();
+    LASTINPUTINFO gateInput{};
+    gateInput.cbSize = sizeof(gateInput);
+    if (GetLastInputInfo(&gateInput) && gateInput.dwTime != lastInputTick_) {
+        lastInputTick_ = gateInput.dwTime;
+        uiActiveUntil_ = gateNow + std::chrono::milliseconds(600);
+    }
+    const auto gateMinFrame = gateNow < uiActiveUntil_ ? std::chrono::milliseconds(16)
+                                                       : std::chrono::milliseconds(500);
+    if (lastRender_.time_since_epoch().count() != 0 && gateNow - lastRender_ < gateMinFrame) {
+        const long long remainMs =
+            std::chrono::duration_cast<std::chrono::milliseconds>(gateMinFrame - (gateNow - lastRender_)).count();
+        WaitForMessages(static_cast<DWORD>(std::clamp<long long>(remainMs, 1, 500)));
+        return;
+    }
 
     ImGui_ImplDX11_NewFrame();
     ImGui_ImplWin32_NewFrame();
@@ -1815,8 +1841,18 @@ void App::Tick() {
         ApplyWindowRounding();
     }
     if (locked_) {
+#if PM_SECRET
+        // Hidden build locked: render nothing, present nothing, just wait.
+        WaitForMessages(1000);
+        return;
+#else
+        if (hidden_ || trayHidden_ || !hwnd_ || !IsWindowVisible(hwnd_)) {
+            WaitForMessages(1000);
+            return;
+        }
         TickGate();
         return;
+#endif
     }
     if (!license_.Unlocked()) {
         LockForLicense();
