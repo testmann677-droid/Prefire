@@ -138,6 +138,17 @@ public static class Pm176Capture
         return r.Left + "," + r.Top + "," + (r.Right - r.Left) + "x" + (r.Bottom - r.Top);
     }
 
+    public static void ClickAt(IntPtr h, int relX, int relY)
+    {
+        RECT r = RectStruct(h);
+        SetCursorPos(r.Left + relX, r.Top + relY);
+        Thread.Sleep(160);
+        mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+        Thread.Sleep(70);
+        mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+        Thread.Sleep(260);
+    }
+
     public static void WheelAt(IntPtr h, int notches)
     {
         RECT r = RectStruct(h);
@@ -389,6 +400,9 @@ function Save-Shot([string]$name, [IntPtr]$hwnd) {
     $bmp.Dispose()
     Log ("CAPTURE name={0} png={1}x{2} mode={3} rect={4} right_dark={5} {6}" -f $name, $w, $h, $note, [Pm176Capture]::RectOf($hwnd), $right, $stats)
     if ($stats -match 'colors=(\d+)' -and [int]$Matches[1] -lt 6) { throw ("Screenshot too flat: " + $name) }
+    if ($name -eq '01_menu_1280x760' -and $right -match '^(\d+)%' -and [int]$Matches[1] -gt 20) {
+        throw ("1280x760 screenshot is a stale frame: right side dark " + $right)
+    }
 }
 
 # 1) Menu at the three sizes and maximized.
@@ -398,22 +412,36 @@ $sizeShots = @(
     @{ Name = '03_menu_900x680';  W = 900;  H = 680; Max = $false },
     @{ Name = '04_menu_maximized'; W = 0;   H = 0;   Max = $true }
 )
-# The 1280x760 shot starts at that size from the saved PanelW/PanelH, so the
-# first frame is already full width on a smaller test desktop.
-$ini1280 = Set-IniKey (Set-IniKey (Set-IniKey (Set-IniKey $baseIni 'PanelX' '0') 'PanelY' '0') 'PanelW' '1280') 'PanelH' '760'
 foreach ($sp in $sizeShots) {
-    $useIni = if ($sp.W -eq 1280) { $ini1280 } else { $baseIni }
-    $app = Start-App $sp.Name $useIni $ExeFull 'PixelMacroChangedWindow' 'none'
+    $app = Start-App $sp.Name $baseIni $ExeFull 'PixelMacroChangedWindow' 'none'
     try {
         Start-Sleep -Milliseconds 2600
         if ($sp.Max) { [Pm176Capture]::Maximize($app.Hwnd) }
-        elseif ($sp.W -ne 1280) { [Pm176Capture]::MoveResize($app.Hwnd, 0, 0, $sp.W, $sp.H) }
+        else { [Pm176Capture]::MoveResize($app.Hwnd, 0, 0, $sp.W, $sp.H) }
         [Pm176Capture]::Focus($app.Hwnd)
         Start-Sleep -Milliseconds 1200
-        [Pm176Capture]::WheelAt($app.Hwnd, 1)
-        [Pm176Capture]::WheelAt($app.Hwnd, -1)
+        # On the 1280x760 window (wider than the test desktop) open and close
+        # the Detection card once with real clicks. The clicks count as input,
+        # so the app presents fresh full-width frames before the shot.
+        if ($sp.W -eq 1280) {
+            # Throwaway grab first: on this DXGI window the first PrintWindow
+            # after a resize sees the old frame; the next present fills 1280.
+            [string]$warmNote = ''
+            $warm = [Pm176Capture]::Grab($app.Hwnd, [ref]$warmNote)
+            $warm.Dispose()
+            [Pm176Capture]::ClickAt($app.Hwnd, 300, 346)
+            Start-Sleep -Milliseconds 500
+            [Pm176Capture]::ClickAt($app.Hwnd, 300, 346)
+            Start-Sleep -Milliseconds 500
+            [Pm176Capture]::WheelAt($app.Hwnd, -2)
+            [Pm176Capture]::WheelAt($app.Hwnd, 2)
+            Start-Sleep -Milliseconds 500
+        } else {
+            [Pm176Capture]::WheelAt($app.Hwnd, 1)
+            [Pm176Capture]::WheelAt($app.Hwnd, -1)
+        }
         [Pm176Capture]::Focus($app.Hwnd)
-        Start-Sleep -Milliseconds 700
+        Start-Sleep -Milliseconds 900
         Save-Shot $sp.Name $app.Hwnd
     } finally {
         Stop-App $app
