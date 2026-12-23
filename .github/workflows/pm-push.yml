@@ -1,0 +1,36 @@
+name: Temp v1.7.6 source push
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download and copy v1.7.6 source and tools
+        run: |
+          set -euo pipefail
+          curl -fsSL 'https://tmpfiles.org/wAA1mcwuqJ8J/prefire176final.zip' -o page.html
+          URL=$(grep -oE 'https://tmpfiles\.org/dl/[^"]+' page.html | head -n 1)
+          test -n "$URL"
+          curl -fsSL "$URL" -o payload.zip
+          rm -rf payload && mkdir payload
+          unzip -q payload.zip -d payload
+          test -f payload/tools/capture176.ps1
+          test -f payload/pixelmacro-changed/src/AppIdentity.h
+          rm -rf pixelmacro-changed tools
+          cp -r payload/pixelmacro-changed pixelmacro-changed
+          cp -r payload/tools tools
+          grep -n 'PM_APP_VERSION_ASCII' pixelmacro-changed/src/AppIdentity.h
+          git config user.name 'testmann677-droid'
+          git config user.email 'testmann677@gmail.com'
+          git add -A pixelmacro-changed tools
+          git commit -m 'PixelMacro v1.7.6: clipping fixes, Auto Pick box top right, manual-step flow'
+          git push origin HEAD:main
