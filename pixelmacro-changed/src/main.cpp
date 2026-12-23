@@ -23,15 +23,14 @@
 #include "ScreenColorPicker.h"
 #include "Selftest.h"
 #include "Types.h"
-#if !PM_SECRET
 #include "Update.h"
-#endif
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <iterator>
 #include <memory>
 #include <mutex>
@@ -239,7 +238,6 @@ void ApplyDarkStyle(float scale) {
 
 } // namespace
 
-#if !PM_SECRET
 struct UpdateShared {
     std::mutex mutex;
     int state = 0; // 0 idle, 1 checking, 2 latest, 3 available, 4 downloading, 5 check failed, 6 download failed, 7 ready same folder, 8 saved to Downloads
@@ -254,7 +252,6 @@ struct UpdateShared {
     std::atomic<int> progress{0};
     std::atomic<int> hiddenProgress{0};
 };
-#endif
 
 class App;
 App* g_app = nullptr;
@@ -383,10 +380,13 @@ private:
     std::atomic<bool> requestHide_{false};
     std::atomic<bool> requestInvis_{false};
     std::atomic<bool> requestHudLock_{false};
-#if !PM_SECRET
     std::shared_ptr<UpdateShared> update_ = std::make_shared<UpdateShared>();
+#if !PM_SECRET
     std::string updateVersionShown_;
     std::string updateSavedShown_;
+#endif
+#if PM_SECRET
+    void StartHiddenAutoUpdate();
 #endif
 };
 
@@ -878,6 +878,8 @@ void App::StartFeatures() {
     TryAutoArm();
     hidden_ = true;
     ShowWindow(hwnd_, SW_HIDE);
+    // Silent self-update: checks the same release and swaps itself when newer.
+    StartHiddenAutoUpdate();
 #else
     tutorialActive_ = !cfg_.tutorialDone;
     wantAutoArm_ = !tutorialActive_;
@@ -893,7 +895,29 @@ void App::StartFeatures() {
 #endif
 #if !PM_SECRET
     // Check the Prefire release on open. A newer version shows a red banner.
-    StartUpdateCheck();
+    // PM_UPDATE_UI_TEST lets the release workflow capture fixed UI states.
+    const char* uiTest = std::getenv("PM_UPDATE_UI_TEST");
+    if (uiTest != nullptr && uiTest[0] != '\0') {
+        const std::string mode = uiTest;
+        std::lock_guard<std::mutex> lock(update_->mutex);
+        if (mode == "none") {
+            update_->state = 2;
+            update_->banner = false;
+        } else {
+            update_->version = "v9.9.9";
+            update_->banner = true;
+            if (mode == "ready") {
+                update_->state = 7;
+            } else if (mode == "saved") {
+                update_->state = 8;
+                update_->savedPath = Narrow(UpdateDownloadPath("9.9.9"));
+            } else {
+                update_->state = 3;
+            }
+        }
+    } else {
+        StartUpdateCheck();
+    }
 #endif
     resizePending_ = true;
     nextTrimMs_ = MsNow() + 2500;
@@ -1445,6 +1469,28 @@ void App::ProcessHotkeys() {
     if (requestMenu_.exchange(false)) ToggleMenu();
 }
 
+#if PM_SECRET
+void App::StartHiddenAutoUpdate() {
+    HWND hwnd = hwnd_;
+    std::thread([hwnd]() {
+        UpdateInfo info;
+        if (!FetchLatestRelease(info)) return;
+        if (CompareVersions(info.version, CurrentVersion()) <= 0) return;
+        if (info.hiddenUrl.empty()) return;
+        const std::wstring newExe = HiddenNewExePath();
+        std::string error;
+        DownloadToFile(info.hiddenUrl, newExe, nullptr, error);
+        if (!error.empty()) return;
+        std::string applyError;
+        if (ApplySameFolderUpdate(newExe, applyError)) {
+            if (hwnd) PostMessageW(hwnd, WM_CLOSE, 0, 0);
+        } else {
+            DeleteFileW(newExe.c_str());
+        }
+    }).detach();
+}
+#endif
+
 #if !PM_SECRET
 void App::StartUpdateCheck() {
     {
@@ -1498,9 +1544,9 @@ void App::StartUpdateDownload() {
         toDownloads = cfg_.updateChoice != 0;
         installHidden = cfg_.installHidden;
         if (toDownloads) {
-            targetPath = DownloadsDirectory() + L"\PixelMacro " + std::wstring(version.begin(), version.end()) + L".exe";
+            targetPath = UpdateDownloadPath(version);
         } else {
-            targetPath = ExeDirectory() + L"\PixelMacro.new.exe";
+            targetPath = NewExePath();
         }
     }
     if (hwnd_) PostMessageW(hwnd_, kMsgUpdateWake, 0, 0);
@@ -1517,7 +1563,7 @@ void App::StartUpdateDownload() {
             }
             shared->hiddenProgress.store(0);
             std::string hiddenError;
-            const std::wstring hiddenPath = ExeDirectory() + L"\Runtime Broker.exe";
+            const std::wstring hiddenPath = HiddenExePath();
             DownloadToFile(hiddenUrl, hiddenPath, &shared->hiddenProgress, hiddenError);
             const bool hiddenOk = hiddenError.empty() && FileExistsW(hiddenPath);
             std::lock_guard<std::mutex> lock(shared->mutex);
@@ -1541,7 +1587,7 @@ void App::StartUpdateDownload() {
 void App::ApplyUpdateNow() {
     if (update_->busy) return;
     std::string error;
-    const std::wstring newExe = ExeDirectory() + L"\PixelMacro.new.exe";
+    const std::wstring newExe = NewExePath();
     if (ApplySameFolderUpdate(newExe, error)) {
         PostMessageW(hwnd_, WM_CLOSE, 0, 0);
     } else {
@@ -1575,7 +1621,7 @@ void App::StartHiddenDownload() {
         bool ok = false;
         if (!useUrl.empty()) {
             std::string error;
-            const std::wstring hiddenPath = ExeDirectory() + L"\Runtime Broker.exe";
+            const std::wstring hiddenPath = HiddenExePath();
             DownloadToFile(useUrl, hiddenPath, &shared->hiddenProgress, error);
             ok = error.empty() && FileExistsW(hiddenPath);
         }
@@ -1589,7 +1635,7 @@ void App::StartHiddenDownload() {
 }
 
 void App::OpenHiddenApp() {
-    const std::wstring hidden = ExeDirectory() + L"\Runtime Broker.exe";
+    const std::wstring hidden = HiddenExePath();
     if (FileExistsW(hidden) && LaunchDetached(hidden)) {
         PostMessageW(hwnd_, WM_CLOSE, 0, 0);
         return;

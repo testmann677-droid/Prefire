@@ -60,6 +60,25 @@ std::wstring SystemDirectory(const KNOWNFOLDERID& id, const wchar_t* fallbackSub
     return out;
 }
 
+// The secret build must not contain the app name as a literal string, so the
+// name is stored XOR-mixed and rebuilt at runtime (volatile key stops the
+// compiler from folding it back into plain text).
+__declspec(noinline) std::string DecodeAppName(const unsigned char* data, size_t size) {
+    volatile unsigned char startKey = 0x5A;
+    const unsigned char key = startKey;
+    std::string out(size, '\0');
+    for (size_t i = 0; i < size; ++i) {
+        out[i] = static_cast<char>(data[i] ^ static_cast<unsigned char>(key + i * 7));
+    }
+    return out;
+}
+
+const std::string& AppBase() {
+    static const unsigned char enc[] = {10, 8, 16, 10, 26, 48, 229, 232, 224, 246};
+    static const std::string value = DecodeAppName(enc, sizeof(enc));
+    return value;
+}
+
 bool HttpGet(const std::string& url, std::string* body, const std::wstring& filePath,
              std::atomic<int>* progress, std::string& error) {
     error.clear();
@@ -80,7 +99,8 @@ bool HttpGet(const std::string& url, std::string* body, const std::wstring& file
         error = "Bad URL";
         return false;
     }
-    HINTERNET session = WinHttpOpen(L"PixelMacro/" PM_APP_VERSION_W, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+    const std::wstring userAgent = Widen(AppBase() + "/" + PM_APP_VERSION_ASCII);
+    HINTERNET session = WinHttpOpen(userAgent.c_str(), WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                                      WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (session == nullptr) {
         error = "WinHTTP open failed";
@@ -109,7 +129,8 @@ bool HttpGet(const std::string& url, std::string* body, const std::wstring& file
         }
         DWORD redirect = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
         WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &redirect, sizeof(redirect));
-        WinHttpAddRequestHeaders(request, L"User-Agent: PixelMacro\r\nAccept: */*\r\n", -1L,
+        const std::wstring headers = Widen("User-Agent: " + AppBase() + "\r\nAccept: */*\r\n");
+        WinHttpAddRequestHeaders(request, headers.c_str(), static_cast<DWORD>(-1),
                                  WINHTTP_ADDREQ_FLAG_ADD);
         if (!WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
             !WinHttpReceiveResponse(request, nullptr)) {
@@ -274,7 +295,7 @@ bool ParseLatestReleaseJson(const std::string& json, UpdateInfo& out) {
             }
         }
         const std::string lower = Lower(decoded);
-        if (lower == "pixelmacro.exe" || lower == "pixelmacro.new.exe") {
+        if (lower == Lower(ExeAssetName()) || lower == Lower(NewExeName())) {
             out.exeUrl = url;
         } else if (lower.find("runtime") != std::string::npos && lower.size() >= 4 &&
                    lower.substr(lower.size() - 4) == ".exe") {
@@ -282,9 +303,12 @@ bool ParseLatestReleaseJson(const std::string& json, UpdateInfo& out) {
         }
     }
     out.valid = !out.exeUrl.empty();
-    if (!out.valid) out.error = "Release has no PixelMacro.exe asset";
+    if (!out.valid) out.error = "Release has no app asset";
     return out.valid;
 }
+
+std::string ExeAssetName() { return AppBase() + ".exe"; }
+std::string NewExeName() { return AppBase() + ".new.exe"; }
 
 std::wstring ExePath() {
     wchar_t buffer[MAX_PATH * 4]{};
@@ -297,6 +321,16 @@ std::wstring ExeDirectory() {
     const std::wstring path = ExePath();
     const size_t slash = path.find_last_of(L"\\/");
     return slash == std::wstring::npos ? std::wstring() : path.substr(0, slash);
+}
+
+std::wstring NewExePath() { return ExeDirectory() + L"\\" + Widen(NewExeName()); }
+
+std::wstring HiddenExePath() { return ExeDirectory() + L"\\Runtime Broker.exe"; }
+
+std::wstring HiddenNewExePath() { return ExeDirectory() + L"\\Runtime Broker.new.exe"; }
+
+std::wstring UpdateDownloadPath(const std::string& version) {
+    return DownloadsDirectory() + L"\\" + Widen(AppBase() + " " + version + ".exe");
 }
 
 std::wstring DownloadsDirectory() {
@@ -314,7 +348,14 @@ bool FileExistsW(const std::wstring& path) {
 bool FetchLatestRelease(UpdateInfo& out) {
     std::string json;
     std::string error;
-    const std::string url = "https://api.github.com/repos/" PM_UPDATE_REPO_ASCII "/releases/latest";
+    std::string url;
+#if !PM_SECRET
+    // Test-only override so the release workflow can point the app at a stub.
+    if (const char* overrideUrl = std::getenv("PM_UPDATE_ENDPOINT")) {
+        if (overrideUrl[0] != '\0') url = overrideUrl;
+    }
+#endif
+    if (url.empty()) url = "https://api.github.com/repos/" PM_UPDATE_REPO_ASCII "/releases/latest";
     if (!HttpGet(url, &json, L"", nullptr, error)) {
         out = UpdateInfo{};
         out.error = error;

@@ -742,7 +742,7 @@ void TestInvis(Report& report) {
 void TestUpdate(Report& report) {
     report.Check("version_compare_newer", CompareVersions("v1.7.4", "1.7.3") > 0);
     report.Check("version_compare_same", CompareVersions("v1.7.3", "1.7.3") == 0);
-    report.Check("version_compare_older", CompareVersions("v1.7.2", "1.7.3") < 0);
+    report.Check("version_compare_older", CompareVersions("v1.7.3", "1.7.4") < 0);
     report.Check("version_normalize_tag", NormalizeVersion("v1.7.3") == "1.7.3");
     const std::string json =
         "{\"tag_name\":\"v1.7.4\",\"assets\":["
@@ -757,8 +757,16 @@ void TestUpdate(Report& report) {
     UpdateInfo bad;
     report.Check("update_parse_release_no_asset_fails",
                  !ParseLatestReleaseJson("{\"tag_name\":\"v1.7.4\",\"assets\":[]}", bad));
-    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.3",
+    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.4",
                  std::string("version=") + CurrentVersion());
+    report.Check("update_asset_names", ExeAssetName() == "PixelMacro.exe" && NewExeName() == "PixelMacro.new.exe",
+                 ExeAssetName() + " " + NewExeName());
+    const std::wstring dl = UpdateDownloadPath("9.9.9");
+    report.Check("update_download_path", dl.find(L"PixelMacro 9.9.9.exe") != std::wstring::npos,
+                 "len=" + std::to_string(dl.size()));
+    report.Check("update_hidden_names", HiddenExePath().find(L"Runtime Broker.exe") != std::wstring::npos &&
+                                            HiddenNewExePath().find(L"Runtime Broker.new.exe") != std::wstring::npos);
+    report.Check("update_new_exe_path", NewExePath().find(L"PixelMacro.new.exe") != std::wstring::npos);
 }
 
 int RunSelfTest(const std::wstring& outputPath) {
