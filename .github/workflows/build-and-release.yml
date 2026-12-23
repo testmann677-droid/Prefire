@@ -40,7 +40,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           if (-not (Test-Path -LiteralPath 'TEST KEY.txt')) { throw 'TEST KEY.txt is missing.' }
-          $lines = @(Get-Content -LiteralPath 'TEST KEY.txt' | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
+          $lines = @(Get-Content -LiteralPath 'TEST KEY.txt' | ForEach-Object { $_.Trim() } | Where-Object { $_.Trim() -ne '' })
           if ($lines.Count -ne 1) { throw 'TEST KEY.txt must hold exactly one key.' }
           $key = $lines[0]
           if ($key -notmatch '^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$') { throw 'TEST KEY.txt does not look like one key.' }
@@ -98,18 +98,18 @@ jobs:
           $version = (Select-String -LiteralPath 'pixelmacro-changed/src/AppIdentity.h' -Pattern 'PM_APP_VERSION_ASCII "([^"]+)"').Matches[0].Groups[1].Value
           if ([string]::IsNullOrWhiteSpace($version)) { throw 'App version not found in AppIdentity.h.' }
           New-Item -ItemType Directory -Force -Path shots | Out-Null
-          & powershell -NoProfile -ExecutionPolicy Bypass -File tools\capture176.ps1 -ExePath (Join-Path (Get-Location) 'dist\PixelMacro.exe') -OutDir (Join-Path (Get-Location) 'shots') -TestKey $env:PM_TEST_KEY -HiddenExe (Join-Path (Get-Location) 'dist\Runtime Broker.exe')
-          if ($LASTEXITCODE -ne 0) { throw ('capture176.ps1 failed with exit code ' + $LASTEXITCODE + '.') }
+          & powershell -NoProfile -ExecutionPolicy Bypass -File tools\capture177.ps1 -ExePath (Join-Path (Get-Location) 'dist\PixelMacro.exe') -OutDir (Join-Path (Get-Location) 'shots') -TestKey $env:PM_TEST_KEY -HiddenExe (Join-Path (Get-Location) 'dist\Runtime Broker.exe')
+          if ($LASTEXITCODE -ne 0) { throw ('capture177.ps1 failed with exit code ' + $LASTEXITCODE + '.') }
           New-Item -ItemType Directory -Force -Path old | Out-Null
-          Invoke-WebRequest -Uri 'https://github.com/testmann677-droid/Prefire/releases/download/v1.7.5/PixelMacro.exe' -OutFile 'old\PixelMacro.exe' -UseBasicParsing
-          Invoke-WebRequest -Uri 'https://github.com/testmann677-droid/Prefire/releases/download/v1.7.5/Runtime.Broker.exe' -OutFile 'old\Runtime Broker.exe' -UseBasicParsing
+          Invoke-WebRequest -Uri 'https://github.com/testmann677-droid/Prefire/releases/download/v1.7.6/PixelMacro.exe' -OutFile 'old\PixelMacro.exe' -UseBasicParsing
+          Invoke-WebRequest -Uri 'https://github.com/testmann677-droid/Prefire/releases/download/v1.7.6/Runtime.Broker.exe' -OutFile 'old\Runtime Broker.exe' -UseBasicParsing
           $pOld = Start-Process -FilePath (Join-Path (Get-Location) 'old\PixelMacro.exe') -ArgumentList @('--activate', $env:PM_TEST_KEY) -Wait -PassThru
           Write-Host ('OLD_ACTIVATE exit=' + $pOld.ExitCode)
-          & powershell -NoProfile -ExecutionPolicy Bypass -File tools\perf176.ps1 -NewExe (Join-Path (Get-Location) 'dist\PixelMacro.exe') -NewHidden (Join-Path (Get-Location) 'dist\Runtime Broker.exe') -OutDir (Join-Path (Get-Location) 'shots') -OldExe (Join-Path (Get-Location) 'old\PixelMacro.exe') -OldHidden (Join-Path (Get-Location) 'old\Runtime Broker.exe')
-          if ($LASTEXITCODE -ne 0) { throw ('perf176.ps1 failed with exit code ' + $LASTEXITCODE + '.') }
+          & powershell -NoProfile -ExecutionPolicy Bypass -File tools\perf177.ps1 -NewExe (Join-Path (Get-Location) 'dist\PixelMacro.exe') -NewHidden (Join-Path (Get-Location) 'dist\Runtime Broker.exe') -OutDir (Join-Path (Get-Location) 'shots') -OldExe (Join-Path (Get-Location) 'old\PixelMacro.exe') -OldHidden (Join-Path (Get-Location) 'old\Runtime Broker.exe')
+          if ($LASTEXITCODE -ne 0) { throw ('perf177.ps1 failed with exit code ' + $LASTEXITCODE + '.') }
           New-Item -ItemType Directory -Force -Path audit-out | Out-Null
-          & powershell -NoProfile -ExecutionPolicy Bypass -File tools\audit176.ps1 -ExePath (Join-Path (Get-Location) 'dist\PixelMacro.exe') -HiddenExe (Join-Path (Get-Location) 'dist\Runtime Broker.exe') -OutDir (Join-Path (Get-Location) 'audit-out')
-          if ($LASTEXITCODE -ne 0) { throw ('audit176.ps1 failed with exit code ' + $LASTEXITCODE + '.') }
+          & powershell -NoProfile -ExecutionPolicy Bypass -File tools\audit177.ps1 -ExePath (Join-Path (Get-Location) 'dist\PixelMacro.exe') -HiddenExe (Join-Path (Get-Location) 'dist\Runtime Broker.exe') -OutDir (Join-Path (Get-Location) 'audit-out')
+          if ($LASTEXITCODE -ne 0) { throw ('audit177.ps1 failed with exit code ' + $LASTEXITCODE + '.') }
           foreach ($f in @('selftest.txt','autotest.txt','bench.txt')) { if (Test-Path $f) { Copy-Item $f (Join-Path 'shots' $f) -Force } }
           Copy-Item 'audit-out\audit.txt' 'shots\ui_audit.txt' -Force
           Compress-Archive -Path 'shots','audit-out' -DestinationPath ('dist\v' + $version + '-shots.zip') -Force
@@ -136,12 +136,11 @@ jobs:
           PixelMacro v$version - built from Prefire commit $($env:GITHUB_SHA).
 
           Changes in this version:
-          - Fixed clipped text, cut buttons and cut rows at all sizes and in full screen.
-          - Auto Pick scan box now opens at the top right of the screen.
-          - Auto Pick is manual step now: the key rescans the current step; Next moves on.
-          - Hidden build stays silent when idle: no window, no redraw, almost no CPU.
-          - Hidden build still updates itself on open when a newer release is out.
-          - Idle CPU and RAM numbers for both exes are in v$version-shots.zip (perf.txt).
+          - Controller buttons now work in every keybind slot, with clear pad names.
+          - New Quick setup in Keybinds: PS5 pad, Xbox pad and Wall: RT / R2.
+          - Auto Pick card has Take Pic, Redo and Next keys; each can be a key or pad button.
+          - Controller polling stops when no pad is connected; hidden build stays silent.
+          - Idle CPU and RAM for both exes with and without a pad are in v$version-shots.zip (perf.txt).
 
           Assets: PixelMacro.exe (normal app), Runtime Broker.exe (secret build), v$version-shots.zip (screenshots, UI audit shots, test logs, perf numbers), SHA256SUMS.txt.
           Self test, settings test, benchmark and test-key activation passed in Actions run $($env:GITHUB_RUN_ID).
