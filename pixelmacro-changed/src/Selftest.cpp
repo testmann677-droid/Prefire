@@ -1,0 +1,1310 @@
+#include "Selftest.h"
+
+#include "AutoPick.h"
+#include "ColorMatcher.h"
+#include "ConfigManager.h"
+#include "GuiStyle.h"
+#include "I18n.h"
+#include "Invis.h"
+#include "License.h"
+#include "MacroEngine.h"
+#include "InputSimulator.h"
+#include "Types.h"
+
+#include <windows.h>
+#include <timeapi.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cctype>
+#include <chrono>
+#include <cstdint>
+#include <cwchar>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <set>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+namespace pm {
+namespace {
+
+std::string WideToUtf8(const std::wstring& text) {
+    if (text.empty()) return {};
+    const int size = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), -1, nullptr, 0, nullptr, nullptr);
+    if (size <= 1) return {};
+    std::string out(static_cast<size_t>(size - 1), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, text.c_str(), -1, out.data(), size, nullptr, nullptr);
+    return out;
+}
+
+struct Report {
+    std::string text;
+    int failures = 0;
+    int passed = 0;
+
+    void Check(const char* name, bool ok, const std::string& detail = "") {
+        if (ok) ++passed; else ++failures;
+        text += std::string(ok ? "PASS " : "FAIL ") + name;
+        if (!detail.empty()) text += " (" + detail + ")";
+        text += "\n";
+    }
+};
+
+void WriteOut(const std::wstring& path, const std::string& text) {
+    if (path.empty()) return;
+    std::ofstream out(path.c_str(), std::ios::binary | std::ios::trunc);
+    out << text;
+}
+
+// Synthetic frame source for the end-to-end benchmark: two buffers (colours
+// shown / colours removed), swapped with one atomic flag.
+class TestFrameSource : public FrameSource {
+public:
+    TestFrameSource(int width, int height)
+        : width_(width), height_(height), coloured_(static_cast<size_t>(width) * height * 4, 0),
+          empty_(static_cast<size_t>(width) * height * 4, 0) {}
+
+    void PutColoured(int x, int y, std::uint8_t r, std::uint8_t g, std::uint8_t b) {
+        std::uint8_t* p = &coloured_[(static_cast<size_t>(y) * width_ + x) * 4];
+        p[0] = b; p[1] = g; p[2] = r; p[3] = 255;
+    }
+    void SetShow(bool show) { show_.store(show, std::memory_order_release); }
+
+    CaptureState Acquire(const RECT&, FrameView& view, std::string&) override {
+        const bool show = show_.load(std::memory_order_acquire);
+        view.pixels = show ? coloured_.data() : empty_.data();
+        view.width = width_;
+        view.height = height_;
+        view.stride = width_ * 4;
+        return CaptureState::Frame;
+    }
+    void EndFrame() override {}
+    void Reset() override {}
+
+private:
+    int width_ = 0;
+    int height_ = 0;
+    std::vector<std::uint8_t> coloured_;
+    std::vector<std::uint8_t> empty_;
+    std::atomic<bool> show_{false};
+};
+
+long long MsNow() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
+std::string Num(double value, int decimals) {
+    char buffer[64]{};
+    std::snprintf(buffer, sizeof(buffer), "%.*f", decimals, value);
+    return buffer;
+}
+
+void TestLicense(Report& report) {
+    report.Check("license_table_has_270_keys", KeyTableCount() == 270,
+                 "count=" + std::to_string(KeyTableCount()));
+
+    std::set<std::string> unique;
+    std::map<int, int> durations;
+    for (size_t i = 0; i < KeyTableCount(); ++i) {
+        unique.insert(KeyTableHashAt(i));
+        durations[KeyTableSecondsAt(i)] += 1;
+    }
+    report.Check("license_hashes_unique", unique.size() == KeyTableCount(),
+                 "unique=" + std::to_string(unique.size()));
+    const int expectedCounts[] = {600, 1800, 3600, 36000, 86400, 259200, 604800, 2592000, -1};
+    bool thirtyEach = true;
+    for (const int seconds : expectedCounts) {
+        if (durations[seconds] != 30) thirtyEach = false;
+    }
+    report.Check("license_30_keys_per_duration", thirtyEach && durations.size() == 9);
+
+    int seconds = 0;
+    std::string plan;
+    report.Check("license_test_key_valid", License::ValidateKey("P10H-FAT8-KHL9-BDK3", seconds, plan) &&
+                                                  seconds == 36000 && plan == "10 hours");
+    report.Check("license_normalizes_case_and_spaces",
+                 License::ValidateKey("  p10h fat8-khl9 bdk3 ", seconds, plan) && seconds == 36000);
+    report.Check("license_bad_key_rejected",
+                 !License::ValidateKey("P10M-AAAA-BBBB-CCCC", seconds, plan));
+    report.Check("license_empty_key_rejected", !License::ValidateKey("   ", seconds, plan));
+
+    // 10 minute key: play 4 minutes, come back 3 days later -> expired.
+    const long long start = 1700000000LL;
+    const long long afterPlay = start + 240;
+    const long long threeDaysLater = start + 240 + 3 * 86400;
+    const long long effective = EffectiveNow(threeDaysLater, afterPlay, afterPlay);
+    report.Check("license_real_time_expiry_while_closed",
+                 RemainingSeconds(start, 600, effective) == 0, "left=" + std::to_string(RemainingSeconds(start, 600, effective)));
+    report.Check("license_10min_counts_down", RemainingSeconds(start, 600, start + 100) == 500);
+
+    // Clock rollback: system clock goes back to start+1000, but last seen was start+5000.
+    const long long rolledBack = EffectiveNow(start + 1000, start + 5000, start + 5000);
+    report.Check("license_clock_rollback_ignored",
+                 rolledBack == start + 5000 && RemainingSeconds(start, 10000, rolledBack) == 5000,
+                 "effective=" + std::to_string(rolledBack));
+    report.Check("license_lifetime_never_expires", RemainingSeconds(start, -1, start + 999999999LL) < 0);
+    report.Check("license_hash_is_16_hex", ComputeKeyHash(NormalizeKey("P10H-FAT8-KHL9-BDK3")) ==
+                                                   "5ADC870BB2000424");
+}
+
+// Real-time licence check with a real 10 minute key from the table (only its
+// hash is used; no plaintext key is involved) and a simulated clock.
+void TestLicenseRealtime(Report& report) {
+    int tenMinSeconds = 0;
+    for (size_t i = 0; i < KeyTableCount(); ++i) {
+        if (KeyTableSecondsAt(i) == 600) {
+            tenMinSeconds = KeyTableSecondsAt(i);
+            break;
+        }
+    }
+    report.Check("license_table_has_10min_key", tenMinSeconds == 600);
+
+    const long long start = 1800000000LL; // first activation
+    const long long seen0 = start;
+    const long long seen100 = start + 100; // 100 s of real use
+    const long long left0 = RemainingSeconds(start, tenMinSeconds, EffectiveNow(seen0, seen0, seen0));
+    const long long left100 = RemainingSeconds(start, tenMinSeconds, EffectiveNow(seen100, seen100, seen100));
+    report.Check("license_10min_key_shows_full_then_less",
+                 left0 == 600 && left100 == 500 && left100 < left0,
+                 "start=" + std::to_string(left0) + "s after100s=" + std::to_string(left100) + "s");
+
+    // Simulated clock jump forward: system clock jumps 300 s ahead. No real
+    // time played, but the licence counts real time, so 200 s are left.
+    const long long jumpedForward = start + 400;
+    const long long effForward = EffectiveNow(jumpedForward, seen100, seen100);
+    const long long leftJump = RemainingSeconds(start, tenMinSeconds, effForward);
+    report.Check("license_10min_key_clock_jump_forward_shows_less",
+                 effForward == jumpedForward && leftJump == 200 && leftJump < left100,
+                 "afterJump=" + std::to_string(leftJump) + "s");
+
+    // Big jump forward (one hour): the 10 minute key is used up.
+    const long long bigJump = start + 100 + 3600;
+    const long long leftBig = RemainingSeconds(start, tenMinSeconds, EffectiveNow(bigJump, seen100, seen100));
+    report.Check("license_10min_key_big_clock_jump_expires", leftBig == 0,
+                 "left=" + std::to_string(leftBig) + "s");
+
+    // Clock set back to the activation time: the licence must NOT gain time.
+    // The stored last seen (start+400) wins over the earlier system clock.
+    const long long back = start;
+    const long long effBack = EffectiveNow(back, jumpedForward, jumpedForward);
+    const long long leftBack = RemainingSeconds(start, tenMinSeconds, effBack);
+    report.Check("license_10min_key_clock_set_back_adds_no_time",
+                 effBack == jumpedForward && leftBack == leftJump,
+                 "afterBack=" + std::to_string(leftBack) + "s expected=" + std::to_string(leftJump) + "s");
+}
+
+void TestDefaults(Report& report) {
+    const AppConfig cfg;
+    report.Check("defaults_colours_unset", !cfg.target[0].set && !cfg.target[1].set);
+    report.Check("defaults_keybinds_match_documented_defaults",
+                 cfg.shootKey == kDefaultShootKey && cfg.wallKey == kDefaultWallKey &&
+                     cfg.placeKey == kDefaultPlaceKey && cfg.pumpKey == kDefaultPumpKey);
+    report.Check("defaults_from_settings_ini",
+                 cfg.tolerance == 0 && cfg.missThreshold == 2 && !cfg.missThresholdEnabled &&
+                     cfg.triggerDelayMs == 0 && cfg.pumpAfterKill && !cfg.singleShot &&
+                     kCooldownMs == 300);
+    report.Check("defaults_pump_delay_120", cfg.pumpDelayMs == 120);
+    report.Check("defaults_scan_loop_faster_than_old_16ms", cfg.scanIntervalMs == 4 && cfg.scanIntervalMs < 16);
+    report.Check("defaults_hotkeys",
+                 cfg.hkArm == VK_F5 && cfg.hkMenu == VK_F6 && cfg.hkBox == VK_F7 &&
+                     cfg.hkPick1 == VK_F8 && cfg.hkPick2 == VK_F9 && cfg.hkHide == VK_F3);
+    report.Check("defaults_invis_hotkey_f4", cfg.hkInvis == VK_F4);
+    report.Check("defaults_autopick_hotkey_f1", cfg.hkAutoPick == VK_F1);
+    report.Check("defaults_autopick_f1_not_used_by_other_hotkeys",
+                 cfg.hkArm != VK_F1 && cfg.hkMenu != VK_F1 && cfg.hkBox != VK_F1 &&
+                     cfg.hkPick1 != VK_F1 && cfg.hkPick2 != VK_F1 && cfg.hkHide != VK_F1 &&
+                     cfg.hkInvis != VK_F1 && cfg.hkHudLock != VK_F1);
+    report.Check("defaults_setup_position_auto", cfg.setupX == -1 && cfg.setupY == -1);
+    report.Check("defaults_window_section_closed", !cfg.secWindow);
+    report.Check("defaults_tutorial_not_done", !cfg.tutorialDone);
+    report.Check("defaults_language_english", cfg.language == Lang::EN);
+    report.Check("defaults_advanced_closed", !cfg.secAdvanced);
+    report.Check("defaults_window_rounded_and_tracker_sharp",
+                 cfg.windowRounding == kDefaultWindowRounding && cfg.windowRounding >= kMinWindowRounding &&
+                     cfg.trackerRounding == 0 && !cfg.secAppearance);
+    report.Check("defaults_hud_position_auto_and_unlocked", cfg.hudX == -1 && cfg.hudY == -1 && !cfg.hudLocked);
+    report.Check("defaults_tray_off_and_taskbar_hidden", !cfg.hideToTray && cfg.hideFromTaskbar);
+
+    AppConfig bad;
+    bad.tolerance = 999;
+    bad.boxRoundness = 500;
+    bad.windowRounding = 999;
+    bad.hideFromTaskbar = true;
+    bad.hideToTray = true;
+    bad.trackerRounding = -5;
+    bad.hkArm = VK_LBUTTON; // mouse cannot be a hotkey
+    bad.hkInvis = VK_LBUTTON;
+    bad.hkAutoPick = VK_LBUTTON;
+    bad.shootKey = 0x01;    // left click is allowed as a trigger
+    bad.boxThickness = 0;
+    ClampConfig(bad);
+    report.Check("clamp_config", bad.tolerance == 255 && bad.boxRoundness == 100 &&
+                                     bad.windowRounding == kMaxWindowRounding && bad.trackerRounding == 0 &&
+                                     bad.hideFromTaskbar && bad.hideToTray &&
+                                     bad.hkArm == VK_F5 && bad.hkInvis == VK_F4 &&
+                                     bad.hkAutoPick == kDefaultHkAutoPick &&
+                                     bad.shootKey == VK_LBUTTON && bad.boxThickness == 1);
+}
+
+// Auto pixel picker: synthetic screenshots with a fake green bar, a fake orange
+// bar in the middle of the screen, and screens without a health bar.
+void TestAutoPick(Report& report) {
+    const int W = 640;
+    const int H = 480;
+    const int stride = W * 4;
+    auto makeFrame = [&]() {
+        std::vector<std::uint8_t> f(static_cast<size_t>(stride) * H, 0);
+        for (int y = 0; y < H; ++y) {
+            for (int x = 0; x < W; ++x) {
+                std::uint8_t* p = &f[(static_cast<size_t>(y) * W + x) * 4];
+                p[0] = 34; p[1] = 28; p[2] = 22; p[3] = 255; // grey-blue desktop
+            }
+        }
+        return f;
+    };
+    auto put = [W](std::vector<std::uint8_t>& f, int x, int y, std::uint8_t r, std::uint8_t g, std::uint8_t b) {
+        std::uint8_t* p = &f[(static_cast<size_t>(y) * W + x) * 4];
+        p[0] = b; p[1] = g; p[2] = r; p[3] = 255;
+    };
+    auto fillBar = [&](std::vector<std::uint8_t>& f, int left, int top, int bw, int bh, std::uint8_t r,
+                       std::uint8_t g, std::uint8_t b) {
+        for (int y = top; y < top + bh; ++y) {
+            for (int x = left; x < left + bw; ++x) put(f, x, y, r, g, b);
+        }
+    };
+    auto rgb = [](const TargetColor& c) {
+        return std::to_string(c.r) + "," + std::to_string(c.g) + "," + std::to_string(c.b);
+    };
+
+    report.Check("autopick_offset_is_3_right_3_down", kAutoPickOffsetX == 3 && kAutoPickOffsetY == 3);
+
+    // 1) Green health bar in the middle area. The offset pixel has its own
+    //    colour so the test proves the offset pixel is read, not the corner.
+    std::vector<std::uint8_t> frame = makeFrame();
+    fillBar(frame, 220, 220, 180, 18, 40, 200, 60);
+    put(frame, 220 + kAutoPickOffsetX, 220 + kAutoPickOffsetY, 33, 177, 77);
+    AutoPickResult res;
+    const bool greenFound = DetectHealthBar(frame.data(), W, H, stride, res);
+    report.Check("autopick_green_bar_found", greenFound && res.found && res.slot == 0, "slot=" + std::to_string(res.slot));
+    report.Check("autopick_green_bar_top_left_corner",
+                 res.found && res.barLeft == 220 && res.barTop == 220 && res.barWidth == 180 && res.barHeight == 18,
+                 "bar=" + std::to_string(res.barLeft) + "," + std::to_string(res.barTop) + " " +
+                     std::to_string(res.barWidth) + "x" + std::to_string(res.barHeight));
+    report.Check("autopick_green_bar_reads_offset_pixel",
+                 res.found && res.color.set && res.color.r == 33 && res.color.g == 177 && res.color.b == 77 &&
+                     res.sampleX == 223 && res.sampleY == 223,
+                 "picked=" + rgb(res.color) + " at " + std::to_string(res.sampleX) + "," + std::to_string(res.sampleY));
+
+    // 2) Orange health bar, different position and size.
+    frame = makeFrame();
+    fillBar(frame, 180, 200, 260, 22, 255, 128, 0);
+    put(frame, 180 + kAutoPickOffsetX, 200 + kAutoPickOffsetY, 250, 150, 40);
+    res = AutoPickResult{};
+    const bool orangeFound = DetectHealthBar(frame.data(), W, H, stride, res);
+    report.Check("autopick_orange_bar_found", orangeFound && res.found && res.slot == 1,
+                 "slot=" + std::to_string(res.slot));
+    report.Check("autopick_orange_bar_top_left_corner",
+                 res.found && res.barLeft == 180 && res.barTop == 200 && res.barWidth == 260 && res.barHeight == 22,
+                 "bar=" + std::to_string(res.barLeft) + "," + std::to_string(res.barTop) + " " +
+                     std::to_string(res.barWidth) + "x" + std::to_string(res.barHeight));
+    report.Check("autopick_orange_bar_reads_offset_pixel",
+                 res.found && res.color.set && res.color.r == 250 && res.color.g == 150 && res.color.b == 40 &&
+                     res.sampleX == 183 && res.sampleY == 203,
+                 "picked=" + rgb(res.color) + " at " + std::to_string(res.sampleX) + "," + std::to_string(res.sampleY));
+
+    // 3) Screen without a health bar: must not pick anything.
+    frame = makeFrame();
+    res = AutoPickResult{};
+    const bool noneFound = DetectHealthBar(frame.data(), W, H, stride, res);
+    report.Check("autopick_no_bar_does_not_pick", !noneFound && !res.found && res.slot == -1 && !res.color.set);
+
+    // 4) A green bar at the very top-left edge (outside the middle area) is
+    //    not a health bar in the middle of the screen.
+    frame = makeFrame();
+    fillBar(frame, 16, 16, 200, 18, 40, 200, 60);
+    res = AutoPickResult{};
+    const bool edgeFound = DetectHealthBar(frame.data(), W, H, stride, res);
+    report.Check("autopick_bar_outside_middle_area_ignored", !edgeFound && !res.found);
+
+    // 5) Too-short colour run (not a horizontal bar) is ignored.
+    frame = makeFrame();
+    fillBar(frame, 300, 250, 10, 10, 40, 200, 60);
+    res = AutoPickResult{};
+    const bool blobFound = DetectHealthBar(frame.data(), W, H, stride, res);
+    report.Check("autopick_small_green_blob_ignored", !blobFound && !res.found);
+
+    // 6) Analyzer box region: the same scan inside the box finds the bar that
+    //    is inside it and ignores a bar outside it.
+    frame = makeFrame();
+    fillBar(frame, 220, 220, 180, 18, 40, 200, 60);
+    put(frame, 220 + kAutoPickOffsetX, 220 + kAutoPickOffsetY, 33, 177, 77);
+    res = AutoPickResult{};
+    const RECT insideBox{180, 190, 460, 300};
+    const bool boxFound = DetectHealthBar(frame.data(), W, H, stride, res, &insideBox);
+    report.Check("analyzer_box_scan_finds_bar_inside_box",
+                 boxFound && res.found && res.color.r == 33 && res.color.g == 177 && res.color.b == 77);
+    res = AutoPickResult{};
+    const RECT outsideBox{20, 20, 180, 180};
+    const bool boxMissed = DetectHealthBar(frame.data(), W, H, stride, res, &outsideBox);
+    report.Check("analyzer_box_scan_ignores_bar_outside_box", !boxMissed && !res.found);
+}
+
+void TestAnalyzer(Report& report) {
+    // Wall Color Analyzer texts: exact plain wording, no scan details,
+    // no colour names and no values.
+    const Str ids[] = {S_ANALYZER_TITLE, S_ANALYZER_PROMPT1, S_ANALYZER_PROMPT2, S_ANALYZER_DONE1,
+                       S_ANALYZER_DONE2, S_ANALYZER_NOT_FOUND, S_ANALYZER_SCAN};
+    const char* forbidden[] = {"pixel", "offset", "3x3", "3 x 3", "health bar", "green", "orange", "#",
+                               "swatch", "rgb"};
+    bool clean = true;
+    std::string bad;
+    for (Str id : ids) {
+        std::string low = Tr(Lang::EN, id);
+        for (char& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        for (const char* word : forbidden) {
+            if (low.find(word) != std::string::npos) {
+                clean = false;
+                bad = std::string(Tr(Lang::EN, id));
+                break;
+            }
+        }
+        if (!clean) break;
+    }
+    report.Check("analyzer_texts_no_scan_details", clean, clean ? "words=10" : bad);
+    report.Check("analyzer_texts_plain_words",
+                 std::string(Tr(Lang::EN, S_ANALYZER_TITLE)) == "Wall Color Analyzer" &&
+                     std::string(Tr(Lang::EN, S_ANALYZER_PROMPT1)) ==
+                         "Place a wall, put the box around the wall, then press %s to scan." &&
+                     std::string(Tr(Lang::EN, S_ANALYZER_PROMPT2)) ==
+                         "Hit the wall once, put the box around the wall, then press %s to scan." &&
+                     std::string(Tr(Lang::EN, S_ANALYZER_DONE1)) == "1/2 done. Now hit the wall 1 time." &&
+                     std::string(Tr(Lang::EN, S_ANALYZER_DONE2)) == "2/2 done. Wall detected." &&
+                     std::string(Tr(Lang::EN, S_ANALYZER_NOT_FOUND)) ==
+                         "Not found. Move the box onto the wall and press %s again." &&
+                     std::string(Tr(Lang::EN, S_ANALYZER_SCAN)) == "Scan");
+    // The 3x3 / offset detail is in the Advanced Settings manual pick info.
+    report.Check("manual_pick_info_has_3x3_detail",
+                 std::string(Tr(Lang::EN, S_ADV_MANUAL_INFO)).find("3x3") != std::string::npos);
+    // The manual-pick notice no longer prints a colour value.
+    report.Check("manual_pick_notice_no_colour_value",
+                 std::string(Tr(Lang::EN, S_NOTICE_PICKED)).find('#') == std::string::npos &&
+                     std::string(Tr(Lang::EN, S_NOTICE_PICKED)).find("%s") != std::string::npos);
+    // Analyzer window position and box defaults.
+    AppConfig cfg;
+    ClampConfig(cfg);
+    const int vw = std::max(1, static_cast<int>(GetSystemMetrics(SM_CXVIRTUALSCREEN)));
+    const int vh = std::max(1, static_cast<int>(GetSystemMetrics(SM_CYVIRTUALSCREEN)));
+    report.Check("analyzer_default_box_medium_and_on_screen",
+                 BoxWidth(cfg.analyzerBox) >= 48 && BoxHeight(cfg.analyzerBox) >= 48 &&
+                     BoxWidth(cfg.analyzerBox) <= vw && BoxHeight(cfg.analyzerBox) <= vh &&
+                     cfg.analyzerBox.left >= GetSystemMetrics(SM_XVIRTUALSCREEN) &&
+                     cfg.analyzerBox.right <= GetSystemMetrics(SM_XVIRTUALSCREEN) + vw);
+    report.Check("analyzer_window_default_centred", cfg.analyzerX == -1 && cfg.analyzerY == -1);
+}
+
+void TestColours(Report& report) {
+    // 32x4 BGRA8 frame, black.
+    std::vector<std::uint8_t> frame(32 * 4 * 4, 0);
+    auto put = [&frame](int x, int y, std::uint8_t r, std::uint8_t g, std::uint8_t b) {
+        std::uint8_t* p = &frame[(static_cast<size_t>(y) * 32 + x) * 4];
+        p[0] = b;
+        p[1] = g;
+        p[2] = r;
+        p[3] = 255;
+    };
+    put(3, 1, 0, 255, 0);    // green full hp pixel
+    put(20, 2, 255, 128, 0); // orange half hp pixel
+
+    TargetColor green;
+    green.r = 0; green.g = 255; green.b = 0; green.set = true;
+    TargetColor orange;
+    orange.r = 255; orange.g = 128; orange.b = 0; orange.set = true;
+
+    bool a = false, b = false;
+    ScanFrame(frame.data(), 32, 4, 32 * 4, MakeBounds(green, 0), MakeBounds(orange, 0), a, b);
+    report.Check("scan_finds_both_wall_colours", a && b);
+
+    std::memset(&frame[(2 * 32 + 20) * 4], 0, 4);
+    ScanFrame(frame.data(), 32, 4, 32 * 4, MakeBounds(green, 0), MakeBounds(orange, 0), a, b);
+    report.Check("scan_reports_missing_colour", a && !b);
+
+    TargetColor almost;
+    almost.r = 0; almost.g = 250; almost.b = 0; almost.set = true;
+    ScanFrame(frame.data(), 32, 4, 32 * 4, MakeBounds(almost, 0), MakeBounds(orange, 0), a, b);
+    const bool strictMiss = !a;
+    ScanFrame(frame.data(), 32, 4, 32 * 4, MakeBounds(almost, 8), MakeBounds(orange, 0), a, b);
+    report.Check("scan_tolerance_works", strictMiss && a);
+
+    std::vector<std::uint8_t> black(32 * 4 * 4, 0);
+    ScanFrame(black.data(), 32, 4, 32 * 4, MakeBounds(green, 0), MakeBounds(orange, 0), a, b);
+    report.Check("scan_empty_frame", !a && !b);
+}
+
+void TestI18n(Report& report) {
+    bool allPresent = true;
+    for (int lang = 0; lang < 4; ++lang) {
+        for (int id = 0; id < S_COUNT; ++id) {
+            const char* text = Tr(static_cast<Lang>(lang), static_cast<Str>(id));
+            if (text == nullptr || text[0] == '\0') allPresent = false;
+        }
+    }
+    report.Check("i18n_all_strings_in_all_4_languages", allPresent, "strings=" + std::to_string(S_COUNT));
+    report.Check("i18n_languages_differ",
+                 std::string(Tr(Lang::FR, S_REPLAY_TUTORIAL)) != Tr(Lang::EN, S_REPLAY_TUTORIAL) &&
+                     std::string(Tr(Lang::DE, S_REPLAY_TUTORIAL)) != Tr(Lang::EN, S_REPLAY_TUTORIAL) &&
+                     std::string(Tr(Lang::RU, S_REPLAY_TUTORIAL)) != Tr(Lang::EN, S_REPLAY_TUTORIAL));
+    report.Check("i18n_rename_never_uses_color_1",
+                 std::string(Tr(Lang::EN, S_FULL_HP)) == "Full health" &&
+                     std::string(Tr(Lang::EN, S_HALF_HP)) == "Damaged" &&
+                     std::string(Tr(Lang::EN, S_SHOOT_KEY)) == "Shoot keybind" &&
+                     std::string(Tr(Lang::EN, S_WALL_KEY)) == "Wall keybind");
+    bool invisWord = true;
+    for (int lang = 0; lang < 4; ++lang) {
+        if (std::string(Tr(static_cast<Lang>(lang), S_INVIS)).find("Invis") == std::string::npos) invisWord = false;
+        if (std::string(Tr(static_cast<Lang>(lang), S_HK_INVIS)).find("Invis") == std::string::npos) invisWord = false;
+    }
+    report.Check("i18n_invis_word_visible_in_all_languages", invisWord);
+
+    // German uses real umlauts and sharp s: no ae/ue/oe transliteration and no
+    // "ss" spelling of sharp s remains. Words such as "zuerst", "bauen" or
+    // "Feuer" are correct German and are not on this list.
+    const char* forbidden[] = {"waehl", "ausloes", "verzoeger", "laeuft", "fuer", "zurueck", "menue",
+                               "aender", "koennen", "zerstoer", "schiess", "schliess", "oeffn",
+                               "drueck", "drucken", "muessen", "ungueltig", "spaeter", "waende",
+                               "beschaed", "gruenen", "haelt", "enthaelt", "ueberspring", "gewaehlt",
+                               "gezaehlt", "ausgefuehrt", "unvollstaend", "zuruecksetz"};
+    bool spellingClean = true;
+    std::string spellingBad;
+    for (int id = 0; id < S_COUNT && spellingClean; ++id) {
+        std::string low = Tr(Lang::DE, static_cast<Str>(id));
+        for (char& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        for (const char* bad : forbidden) {
+            if (low.find(bad) != std::string::npos) {
+                spellingClean = false;
+                spellingBad = std::string("id=") + std::to_string(id) + " pattern=" + bad + " text=" +
+                              Tr(Lang::DE, static_cast<Str>(id));
+                break;
+            }
+        }
+    }
+    report.Check("i18n_de_no_ae_ue_oe_spelling", spellingClean,
+                 spellingClean ? "patterns=" + std::to_string(sizeof(forbidden) / sizeof(forbidden[0])) : spellingBad);
+
+    // The German table really carries UTF-8 umlauts (ready for the UI font).
+    auto countBytes = [](const std::string& text, const char* needle) {
+        int n = 0;
+        for (size_t pos = text.find(needle); pos != std::string::npos; pos = text.find(needle, pos + 1)) ++n;
+        return n;
+    };
+    int umlauts = 0;
+    for (int id = 0; id < S_COUNT; ++id) {
+        const std::string de = Tr(Lang::DE, static_cast<Str>(id));
+        umlauts += countBytes(de, "\xC3\xA4") + countBytes(de, "\xC3\xB6") + countBytes(de, "\xC3\xBC") +
+                   countBytes(de, "\xC3\x9F") + countBytes(de, "\xC3\x84") + countBytes(de, "\xC3\x96") +
+                   countBytes(de, "\xC3\x9C");
+    }
+    const std::string langTitle = Tr(Lang::DE, S_SETUP_DAMAGED_TITLE);
+    const bool umlautsOk = umlauts >= 50 && langTitle == "Wandfarbe, besch\xC3\xA4" "digt" &&
+                           std::string(Tr(Lang::DE, S_ANIMATIONS)).find("\xC3\x96") == 0 &&
+                           std::string(Tr(Lang::DE, S_ANIMATIONS)).find("Schlie\xC3\x9F") != std::string::npos;
+    report.Check("i18n_de_uses_real_umlauts", umlautsOk,
+                 "umlauts=" + std::to_string(umlauts) + " title=" + langTitle);
+
+    // The embedded UI font (Segoe UI, loaded from the Windows fonts folder) has
+    // glyphs for the German letters.
+    HDC dc = CreateCompatibleDC(nullptr);
+    bool glyphsOk = false;
+    if (dc) {
+        LOGFONTW lf{};
+        lf.lfHeight = -15;
+        lf.lfWeight = FW_NORMAL;
+        wcscpy_s(lf.lfFaceName, LF_FACESIZE, L"Segoe UI");
+        HFONT font = CreateFontIndirectW(&lf);
+        if (font) {
+            HGDIOBJ old = SelectObject(dc, font);
+            const wchar_t chars[] = L"\u00E4\u00F6\u00FC\u00DF\u00C4\u00D6\u00DC";
+            WORD glyphs[8]{};
+            const DWORD count = GetGlyphIndicesW(dc, chars, 7, glyphs, GGI_MARK_NONEXISTING_GLYPHS);
+            glyphsOk = count == 7;
+            for (DWORD i = 0; i < count && glyphsOk; ++i) {
+                if (glyphs[i] == 0xFFFF) glyphsOk = false;
+            }
+            SelectObject(dc, old);
+            DeleteObject(font);
+        }
+        DeleteDC(dc);
+    }
+    report.Check("i18n_de_font_has_umlaut_glyphs", glyphsOk, "font=Segoe UI glyphs=aeoeuessAEOEUE");
+}
+
+void TestSetupStrings(Report& report) {
+    // Setup step texts are plain and short. They never mention how the pick
+    // works, which colours it looks for, or show a colour value.
+    const Str ids[] = {S_SETUP_FULL_TITLE, S_SETUP_FULL_HINT, S_SETUP_DAMAGED_TITLE, S_SETUP_DAMAGED_HINT,
+                       S_SETUP_ANALYZING, S_SETUP_APPLIED, S_SETUP_NOT_FOUND, S_SETUP_NEXT, S_SETUP_SKIP,
+                       S_SETUP_REDO};
+    const char* forbidden[] = {"pixel", "offset", "3x3", "3 x 3", "health bar", "green", "orange", "#",
+                               "swatch", "rgb"};
+    bool clean = true;
+    std::string bad;
+    for (Str id : ids) {
+        std::string low = Tr(Lang::EN, id);
+        for (char& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        for (const char* word : forbidden) {
+            if (low.find(word) != std::string::npos) {
+                clean = false;
+                bad = std::string(Tr(Lang::EN, id));
+                break;
+            }
+        }
+        if (!clean) break;
+    }
+    report.Check("setup_texts_no_pick_details", clean, clean ? "words=10" : bad);
+    report.Check("setup_texts_plain_words",
+                 std::string(Tr(Lang::EN, S_SETUP_FULL_TITLE)) == "Wall colour, full health" &&
+                     std::string(Tr(Lang::EN, S_SETUP_FULL_HINT)) == "Place a wall" &&
+                     std::string(Tr(Lang::EN, S_SETUP_DAMAGED_TITLE)) == "Wall colour, damaged" &&
+                     std::string(Tr(Lang::EN, S_SETUP_DAMAGED_HINT)) == "Hit the wall once with your pickaxe" &&
+                     std::string(Tr(Lang::EN, S_SETUP_ANALYZING)) == "Analyzing" &&
+                     std::string(Tr(Lang::EN, S_SETUP_APPLIED)) == "Applied" &&
+                     std::string(Tr(Lang::EN, S_SETUP_NEXT)) == "Next" &&
+                     std::string(Tr(Lang::EN, S_SETUP_SKIP)) == "Skip" &&
+                     std::string(Tr(Lang::EN, S_SETUP_REDO)) == "Redo");
+    report.Check("setup_menu_button_named_setup",
+                 std::string(Tr(Lang::EN, S_REPLAY_TUTORIAL)) == "Setup");
+    report.Check("autopick_feedback_is_applied_word_only",
+                 std::string(Tr(Lang::EN, S_SETUP_APPLIED)) == "Applied" &&
+                     std::string(Tr(Lang::EN, S_NOTICE_AUTO_NO_BAR)).find("health") == std::string::npos &&
+                     std::string(Tr(Lang::EN, S_AUTO_PICK)).find("health") == std::string::npos &&
+                     std::string(Tr(Lang::EN, S_HK_AUTO_PICK)).find("health") == std::string::npos);
+}
+
+void TestBoxShape(Report& report) {
+    bool circle = false;
+    report.Check("box_sharp_corners", CornerRadiusPx(400, 300, 0, circle) == 0 && !circle);
+    report.Check("box_rounded_corners", CornerRadiusPx(400, 300, 50, circle) == 75 && !circle);
+    const int radius = CornerRadiusPx(400, 300, 100, circle);
+    report.Check("box_full_circle_at_max", circle && radius == 150);
+    report.Check("tracker_rounding_used_only_when_menu_closed",
+                 TrackerRoundnessFor(true, 10, 55) == 55 && TrackerRoundnessFor(false, 10, 55) == 10 &&
+                     TrackerRoundnessFor(true, 10, 150) == 100 && TrackerRoundnessFor(true, 10, -4) == 0);
+}
+
+void TestHud(Report& report) {
+    const LONG_PTR base = WS_EX_TOPMOST | WS_EX_NOACTIVATE;
+    const LONG_PTR locked = HudClickThroughStyle(base, true);
+    const LONG_PTR unlocked = HudClickThroughStyle(locked, false);
+    report.Check("hud_locked_style_is_click_through",
+                 (locked & WS_EX_TRANSPARENT) != 0 && (locked & WS_EX_TOPMOST) != 0);
+    report.Check("hud_unlocked_style_is_not_click_through",
+                 (unlocked & WS_EX_TRANSPARENT) == 0 && (unlocked & WS_EX_TOPMOST) != 0);
+    report.Check("hud_hit_test_passes_clicks_when_locked",
+                 HudHitTestResult(true) == HTTRANSPARENT && HudHitTestResult(false) == HTCLIENT);
+
+    // HUD position stays on the virtual screen; -1 stays "default position".
+    AppConfig autoPos;
+    ClampConfig(autoPos);
+    AppConfig farPos;
+    farPos.hudX = 999999;
+    farPos.hudY = -5; // negative (not -1) clamps to the screen edge only if >= 0
+    ClampConfig(farPos);
+    AppConfig savedPos;
+    savedPos.hudX = 640;
+    savedPos.hudY = 220;
+    ClampConfig(savedPos);
+    report.Check("hud_default_position_kept_as_auto", autoPos.hudX == -1 && autoPos.hudY == -1);
+    report.Check("hud_saved_position_clamped_on_screen",
+                 savedPos.hudX == 640 && savedPos.hudY == 220 &&
+                     farPos.hudX <= GetSystemMetrics(SM_XVIRTUALSCREEN) + GetSystemMetrics(SM_CXVIRTUALSCREEN));
+}
+
+void TestKeys(Report& report) {
+    report.Check("key_recording_allows_mouse_and_keyboard",
+                 IsTriggerKeyBindable(VK_LBUTTON) && IsTriggerKeyBindable(VK_XBUTTON2) &&
+                     IsTriggerKeyBindable('0') && IsTriggerKeyBindable(VK_LSHIFT));
+    report.Check("hotkeys_keyboard_only", IsHotkeyKey(VK_F3) && IsHotkeyKey(VK_F5) && !IsHotkeyKey(VK_LBUTTON));
+    report.Check("key_names",
+                 VirtualKeyName(VK_LBUTTON) == "Left Click" && VirtualKeyName(VK_XBUTTON2) == "Mouse 5" &&
+                     VirtualKeyName(VK_LSHIFT) == "Left Shift" && VirtualKeyName('0') == "0");
+    report.Check("key_time_uses_days_hours_minutes_without_seconds",
+                 gui::Clock(86400.0 + 23.0 * 3600.0 + 58.0 * 60.0 + 8.0) == "1d 23h 58m" &&
+                     gui::Clock(3600.0 + 23.0 * 60.0 + 8.0) == "1h 23m" && gui::Clock(59.0 * 60.0 + 8.0) == "59m");
+}
+
+void TestScanRate(Report& report) {
+    report.Check("scan_rate_default_4ms_is_250hz", ScanMsForIndex(ScanIndexForMs(4)) == 4 && ScanHzForMs(4) == 250);
+    report.Check("scan_rate_slider_maps_ends_to_16ms_and_1ms",
+                 ScanMsForIndex(0) == 16 && ScanMsForIndex(15) == 1 && ScanHzForMs(16) == 63 && ScanHzForMs(1) == 1000);
+    bool roundTrip = true;
+    for (int ms = kMinScanIntervalMs; ms <= kMaxScanIntervalMs; ++ms) {
+        if (ScanMsForIndex(ScanIndexForMs(ms)) != ms) roundTrip = false;
+    }
+    report.Check("scan_rate_every_ms_round_trips", roundTrip);
+}
+
+void TestTutorialFade(Report& report) {
+    // PixelMacro has no open/close animations. Only the tutorial step fade and
+    // the section collapse use AnimApproach.
+    const float half = AnimApproach(0.0f, 1.0f, kTutorialStepSeconds * 0.5f, kTutorialStepSeconds);
+    report.Check("tutorial_fade_reaches_midpoint_at_half_time", half > 0.45f && half < 0.55f, "value=" + Num(half, 2));
+    const float capped = AnimApproach(0.95f, 1.0f, 5.0f, kTutorialStepSeconds);
+    const float floored = AnimApproach(0.05f, 0.0f, 5.0f, kTutorialStepSeconds);
+    report.Check("tutorial_fade_never_overshoots_and_clamps", capped == 1.0f && floored == 0.0f);
+    report.Check("tutorial_step_fade_is_short_and_alpha_clamps",
+                 kTutorialStepSeconds <= 0.2f && AnimAlpha(2.0f) == 1.0f && AnimAlpha(-1.0f) == 0.0f);
+}
+
+LRESULT CALLBACK InvisTestWndProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    return DefWindowProcW(window, message, wParam, lParam);
+}
+
+void TestInvis(Report& report) {
+    static const wchar_t* kClass = L"PixelMacroInvisSelfTest";
+    WNDCLASSEXW wc{};
+    wc.cbSize = sizeof(wc);
+    wc.lpfnWndProc = InvisTestWndProc;
+    wc.hInstance = GetModuleHandleW(nullptr);
+    wc.lpszClassName = kClass;
+    const bool classOk = RegisterClassExW(&wc) != 0 || GetLastError() == ERROR_CLASS_ALREADY_EXISTS;
+    HWND window = nullptr;
+    if (classOk) {
+        window = CreateWindowExW(WS_EX_APPWINDOW | WS_EX_TOPMOST, kClass, L"Pixel Macro", WS_POPUP | WS_VISIBLE,
+                                 120, 100, 580, 700, nullptr, nullptr, wc.hInstance, nullptr);
+    }
+    if (!window) {
+        report.Check("invis_test_window_created", false);
+        return;
+    }
+    const LONG_PTR exBefore = GetWindowLongPtrW(window, GWL_EXSTYLE);
+    RECT before{};
+    GetWindowRect(window, &before);
+    report.Check("invis_prepare_window_visible_with_appwindow",
+                 IsWindowVisible(window) != FALSE && (exBefore & WS_EX_APPWINDOW) != 0);
+
+    InvisState state;
+    ApplyInvis(window, state);
+    const LONG_PTR exHidden = GetWindowLongPtrW(window, GWL_EXSTYLE);
+    RECT hidden{};
+    GetWindowRect(window, &hidden);
+    wchar_t hiddenTitle[64]{};
+    GetWindowTextW(window, hiddenTitle, static_cast<int>(std::size(hiddenTitle)));
+    report.Check("invis_removes_appwindow_adds_toolwindow_noactivate",
+                 (exHidden & WS_EX_APPWINDOW) == 0 && (exHidden & WS_EX_TOOLWINDOW) != 0 &&
+                     (exHidden & WS_EX_NOACTIVATE) != 0);
+    report.Check("invis_window_hidden", IsWindowVisible(window) == FALSE);
+    report.Check("invis_window_moved_offscreen_and_zero_size",
+                 hidden.left <= -30000 && hidden.top <= -30000 &&
+                     (hidden.right - hidden.left) == 0 && (hidden.bottom - hidden.top) == 0,
+                 "rect=" + std::to_string(hidden.left) + "," + std::to_string(hidden.top) + " " +
+                     std::to_string(hidden.right - hidden.left) + "x" + std::to_string(hidden.bottom - hidden.top));
+    report.Check("invis_window_title_blank_while_hidden", hiddenTitle[0] == L'\0');
+    report.Check("invis_state_marked_active", state.active);
+
+    RemoveInvis(window, state);
+    const LONG_PTR exAfter = GetWindowLongPtrW(window, GWL_EXSTYLE);
+    RECT after{};
+    GetWindowRect(window, &after);
+    wchar_t afterTitle[64]{};
+    GetWindowTextW(window, afterTitle, static_cast<int>(std::size(afterTitle)));
+    report.Check("invis_restores_window_style_flags", exAfter == exBefore);
+    report.Check("invis_restores_position_and_size",
+                 after.left == before.left && after.top == before.top &&
+                     after.right == before.right && after.bottom == before.bottom,
+                 "rect=" + std::to_string(after.left) + "," + std::to_string(after.top) + " " +
+                     std::to_string(after.right - after.left) + "x" + std::to_string(after.bottom - after.top));
+    report.Check("invis_restores_visibility_and_title",
+                 IsWindowVisible(window) != FALSE && std::wstring(afterTitle) == L"Pixel Macro");
+    report.Check("invis_state_cleared_after_restore", !state.active);
+
+    // A second Invis on/off cycle works too (one click or key is enough).
+    ApplyInvis(window, state);
+    const bool hidAgain = IsWindowVisible(window) == FALSE && (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) != 0;
+    RemoveInvis(window, state);
+    report.Check("invis_second_cycle_reversible", hidAgain && IsWindowVisible(window) != FALSE &&
+                                                      GetWindowLongPtrW(window, GWL_EXSTYLE) == exBefore);
+
+    DestroyWindow(window);
+    UnregisterClassW(kClass, wc.hInstance);
+}
+
+} // namespace
+
+int RunSelfTest(const std::wstring& outputPath) {
+    Report report;
+    report.text += "PixelMacro self test\n";
+    TestLicense(report);
+    TestLicenseRealtime(report);
+    TestDefaults(report);
+    TestColours(report);
+    TestAutoPick(report);
+    TestI18n(report);
+    TestSetupStrings(report);
+    TestAnalyzer(report);
+    TestBoxShape(report);
+    TestKeys(report);
+    TestScanRate(report);
+    TestTutorialFade(report);
+    TestInvis(report);
+    TestHud(report);
+    report.text += "RESULT: " + std::to_string(report.passed) + " passed, " +
+                   std::to_string(report.failures) + " failed\n";
+    WriteOut(outputPath, report.text);
+    return report.failures;
+}
+
+int RunConfigTest(const std::wstring& directory, const std::wstring& outputPath) {
+    namespace fs = std::filesystem;
+    Report report;
+    report.text += "PixelMacro settings round-trip test (save, then reload as after a restart)\n";
+
+    std::error_code ec;
+    fs::create_directories(fs::path(directory), ec);
+    const std::wstring settingsPath = (fs::path(directory) / L"settings.ini").wstring();
+    DeleteFileW(settingsPath.c_str());
+
+    ConfigManager manager;
+    manager.SetPathForTests(settingsPath);
+
+    auto save = [&manager](const AppConfig& c) {
+        std::string error;
+        return manager.Save(c, error);
+    };
+    auto loadFresh = [&settingsPath](AppConfig& out) {
+        ConfigManager fresh; // fresh object = same as a restart
+        fresh.SetPathForTests(settingsPath);
+        return fresh.Load(out);
+    };
+    auto fileExists = [&settingsPath]() {
+        const DWORD attr = GetFileAttributesW(settingsPath.c_str());
+        return attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY) == 0;
+    };
+    auto fileText = [&settingsPath]() {
+        std::ifstream in(settingsPath.c_str(), std::ios::binary);
+        return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    };
+
+    // 1) Every keybind changed (mouse and keyboard), saved, reloaded.
+    AppConfig cfg;
+    cfg.shootKey = VK_LBUTTON;
+    cfg.wallKey = VK_XBUTTON2;
+    cfg.placeKey = '0';
+    cfg.pumpKey = VK_LSHIFT;
+    const bool saved1 = save(cfg);
+    const std::string ini1 = fileText();
+    AppConfig back;
+    const bool loaded1 = loadFresh(back);
+    report.Check("settings_file_written", saved1 && fileExists(), WideToUtf8(settingsPath));
+    report.Check("settings_file_has_expected_sections_and_values",
+                 ini1.find("[Input]") != std::string::npos && ini1.find("ShootKey=1") != std::string::npos &&
+                     ini1.find("WallKey=6") != std::string::npos && ini1.find("Invis=") != std::string::npos);
+    report.Check("keybind_shoot_mouse_left_click_reads_back_after_reload",
+                 loaded1 && back.shootKey == VK_LBUTTON, "value=" + VirtualKeyName(back.shootKey));
+    report.Check("keybind_wall_mouse_5_reads_back_after_reload",
+                 loaded1 && back.wallKey == VK_XBUTTON2, "value=" + VirtualKeyName(back.wallKey));
+    report.Check("keybind_place_keyboard_0_reads_back_after_reload",
+                 loaded1 && back.placeKey == '0', "value=" + VirtualKeyName(back.placeKey));
+    report.Check("keybind_pump_keyboard_left_shift_reads_back_after_reload",
+                 loaded1 && back.pumpKey == VK_LSHIFT, "value=" + VirtualKeyName(back.pumpKey));
+
+    // 2) Other mouse buttons and a keyboard key.
+    cfg.shootKey = VK_RBUTTON;
+    cfg.wallKey = VK_MBUTTON;
+    cfg.placeKey = 'E';
+    cfg.pumpKey = VK_XBUTTON1;
+    save(cfg);
+    loadFresh(back);
+    report.Check("keybind_mouse_right_middle_4_keyboard_e_read_back_after_reload",
+                 back.shootKey == VK_RBUTTON && back.wallKey == VK_MBUTTON && back.pumpKey == VK_XBUTTON1 &&
+                     back.placeKey == 'E');
+
+    // 3) Hide key, Invis key and arm key changed.
+    cfg.hkHide = VK_F10;
+    cfg.hkInvis = VK_F11;
+    cfg.hkArm = VK_F2;
+    save(cfg);
+    loadFresh(back);
+    report.Check("hide_key_changed_reads_back_after_reload", back.hkHide == VK_F10,
+                 "value=" + VirtualKeyName(back.hkHide));
+    report.Check("invis_key_changed_reads_back_after_reload", back.hkInvis == VK_F11,
+                 "value=" + VirtualKeyName(back.hkInvis));
+    report.Check("arm_key_changed_reads_back_after_reload", back.hkArm == VK_F2,
+                 "value=" + VirtualKeyName(back.hkArm));
+    cfg.hkAutoPick = VK_F12;
+    save(cfg);
+    const std::string iniAutoPick = fileText();
+    loadFresh(back);
+    report.Check("autopick_key_changed_and_saved", back.hkAutoPick == VK_F12 &&
+                                                     iniAutoPick.find("AutoPick=123") != std::string::npos,
+                 "value=" + VirtualKeyName(back.hkAutoPick));
+    // Default Auto Pick key is F1 (F11 is fullscreen in game).
+    {
+        const std::wstring defPath = (fs::path(directory) / L"defaults-hotkey.ini").wstring();
+        DeleteFileW(defPath.c_str());
+        WritePrivateProfileStringW(L"Targets", L"Color1", L"00FF00", defPath.c_str());
+        ConfigManager defMgr;
+        defMgr.SetPathForTests(defPath);
+        AppConfig defCfg;
+        const bool loadedDef = defMgr.Load(defCfg);
+        report.Check("default_autopick_hotkey_is_f1_on_disk",
+                     loadedDef && defCfg.hkAutoPick == VK_F1, "value=" + VirtualKeyName(defCfg.hkAutoPick));
+    }
+
+    // 4) Scan box style values.
+    cfg.box = RECT{100, 90, 500, 390};
+    cfg.boxR = 10;
+    cfg.boxG = 200;
+    cfg.boxB = 30;
+    cfg.boxThickness = 7;
+    cfg.boxRoundness = 55;
+    cfg.drawBox = true;
+    save(cfg);
+    loadFresh(back);
+    report.Check("scanbox_position_and_size_read_back_after_reload",
+                 back.box.left == 100 && back.box.top == 90 && BoxWidth(back.box) == 400 &&
+                     BoxHeight(back.box) == 300);
+    report.Check("scanbox_colour_thickness_roundness_read_back_after_reload",
+                 back.boxR == 10 && back.boxG == 200 && back.boxB == 30 && back.boxThickness == 7 &&
+                     back.boxRoundness == 55 && back.drawBox);
+
+    // 5) Pumpgun setting, detection values, scan rate, language.
+    cfg.tolerance = 12;
+    cfg.triggerDelayMs = 40;
+    cfg.pumpAfterKill = false;
+    cfg.pumpDelayMs = 175;
+    cfg.scanIntervalMs = 6;
+    cfg.language = Lang::DE;
+    cfg.tutorialDone = true;
+    save(cfg);
+    loadFresh(back);
+    report.Check("pumpgun_after_kill_off_and_delay_read_back_after_reload",
+                 !back.pumpAfterKill && back.pumpDelayMs == 175);
+    report.Check("detection_values_read_back_after_reload",
+                 back.tolerance == 12 && back.triggerDelayMs == 40 && back.scanIntervalMs == 6);
+    report.Check("scan_rate_read_back_after_reload", back.scanIntervalMs == 6 && ScanMsForIndex(ScanIndexForMs(6)) == 6);
+    report.Check("language_and_tutorial_flags_read_back_after_reload",
+                 back.language == Lang::DE && back.tutorialDone);
+
+    // 6) Colours.
+    cfg.target[0] = TargetColor{0, 255, 0, true};
+    cfg.target[1] = TargetColor{255, 128, 0, true};
+    cfg.configured = true;
+    save(cfg);
+    loadFresh(back);
+    report.Check("colours_read_back_after_reload",
+                 back.target[0].set && back.target[0].g == 255 && back.target[1].set &&
+                     back.target[1].r == 255 && back.target[1].g == 128);
+
+    // 6b) Appearance: window corners and closed-menu tracker rounding.
+    cfg.windowRounding = 14;
+    cfg.trackerRounding = 62;
+    cfg.secAppearance = true;
+    save(cfg);
+    const std::string iniAppearance = fileText();
+    loadFresh(back);
+    report.Check("appearance_settings_written_and_read_back",
+                 back.windowRounding == 14 && back.trackerRounding == 62 && back.secAppearance &&
+                     iniAppearance.find("WindowRounding=14") != std::string::npos &&
+                     iniAppearance.find("TrackerRounding=62") != std::string::npos);
+
+    // 6b2) Window section tray/taskbar options are saved and restored.
+    cfg.hideToTray = true;
+    cfg.hideFromTaskbar = true;
+    save(cfg);
+    const std::string iniWindowOpts = fileText();
+    loadFresh(back);
+    report.Check("tray_and_taskbar_options_written_and_read_back",
+                 back.hideToTray && back.hideFromTaskbar &&
+                     iniWindowOpts.find("HideToTray=1") != std::string::npos &&
+                     iniWindowOpts.find("HideFromTaskbar=1") != std::string::npos);
+    cfg.hideToTray = false;
+    cfg.hideFromTaskbar = false;
+
+    // 6b3) Setup window position is saved and restored after a restart.
+    cfg.setupX = 300;
+    cfg.setupY = 180;
+    save(cfg);
+    const std::string iniSetup = fileText();
+    loadFresh(back);
+    report.Check("setup_position_read_back_after_reload",
+                 back.setupX == 300 && back.setupY == 180 &&
+                     iniSetup.find("SetupX=300") != std::string::npos &&
+                     iniSetup.find("SetupY=180") != std::string::npos);
+    cfg.setupX = -1;
+    cfg.setupY = -1;
+
+    // 6c) HUD position and lock are saved and restored after a restart.
+    cfg.hudX = 640;
+    cfg.hudY = 220;
+    cfg.hudLocked = true;
+    save(cfg);
+    const std::string iniHud = fileText();
+    loadFresh(back);
+    report.Check("hud_position_and_lock_read_back_after_reload",
+                 back.hudX == 640 && back.hudY == 220 && back.hudLocked &&
+                     iniHud.find("HudX=640") != std::string::npos &&
+                     iniHud.find("HudY=220") != std::string::npos &&
+                     iniHud.find("HudLocked=1") != std::string::npos);
+
+    // Older settings files have no TrackerRounding key: the tracker keeps the
+    // current look set by BoxRoundness.
+    {
+        const std::wstring legacyPath = (fs::path(directory) / L"legacy-settings.ini").wstring();
+        DeleteFileW(legacyPath.c_str());
+        WritePrivateProfileStringW(L"Ui", L"BoxRoundness", L"45", legacyPath.c_str());
+        ConfigManager legacy;
+        legacy.SetPathForTests(legacyPath);
+        AppConfig legacyCfg;
+        const bool loadedLegacy = legacy.Load(legacyCfg);
+        report.Check("appearance_legacy_file_keeps_box_roundness_look",
+                     loadedLegacy && legacyCfg.boxRoundness == 45 && legacyCfg.trackerRounding == 45 &&
+                         legacyCfg.windowRounding == kDefaultWindowRounding);
+        report.Check("legacy_file_turns_taskbar_hiding_on", legacyCfg.hideFromTaskbar);
+        report.Check("legacy_file_defaults_autopick_hotkey", legacyCfg.hkAutoPick == kDefaultHkAutoPick);
+        // A version 2 file that stored the old default (0) is upgraded once.
+        WritePrivateProfileStringW(L"General", L"Version", L"2", legacyPath.c_str());
+        WritePrivateProfileStringW(L"Ui", L"HideFromTaskbar", L"0", legacyPath.c_str());
+        AppConfig v2Cfg;
+        const bool loadedV2 = legacy.Load(v2Cfg);
+        report.Check("version2_settings_upgrade_hides_from_taskbar", loadedV2 && v2Cfg.hideFromTaskbar);
+    }
+
+    // 7) Reset to defaults is written and reloaded (tutorialDone is kept).
+    AppConfig defaults;
+    defaults.tutorialDone = true;
+    AppConfig expected = defaults;
+    ClampConfig(expected);
+    save(defaults);
+    AppConfig afterReset;
+    const bool loadedReset = loadFresh(afterReset);
+    report.Check("reset_to_defaults_written_and_reloaded",
+                 loadedReset && SameSettings(afterReset, expected) &&
+                     afterReset.shootKey == kDefaultShootKey && afterReset.wallKey == kDefaultWallKey &&
+                     afterReset.placeKey == kDefaultPlaceKey && afterReset.pumpKey == kDefaultPumpKey &&
+                     !afterReset.target[0].set && !afterReset.target[1].set && afterReset.scanIntervalMs == 4 &&
+                     !afterReset.drawBox && afterReset.hkHide == kDefaultHkHide &&
+                     afterReset.hkInvis == kDefaultHkInvis && afterReset.boxRoundness == 0 &&
+                     afterReset.windowRounding == kDefaultWindowRounding && afterReset.trackerRounding == 0 &&
+                     !afterReset.hideToTray && afterReset.hideFromTaskbar &&
+                     afterReset.hkAutoPick == kDefaultHkAutoPick &&
+                     !afterReset.secAppearance && afterReset.pumpDelayMs == 120 &&
+                     afterReset.hudX == -1 && afterReset.hudY == -1 && !afterReset.hudLocked &&
+                     afterReset.setupX == -1 && afterReset.setupY == -1);
+
+    report.text += "RESULT: " + std::to_string(report.passed) + " passed, " +
+                   std::to_string(report.failures) + " failed\n";
+    WriteOut(outputPath, report.text);
+    return report.failures;
+}
+
+int RunBenchmark(const std::wstring& outputPath) {
+    using Clock = std::chrono::steady_clock;
+    Report report;
+    report.text += "PixelMacro speed benchmark (synthetic frames, measured on this machine)\n";
+
+    timeBeginPeriod(1);
+
+    const int W = 980;
+    const int H = 821;
+    const int stride = W * 4;
+    std::vector<std::uint8_t> frame(static_cast<size_t>(stride) * H, 0);
+    for (int y = 0; y < H; ++y) {
+        for (int x = 0; x < W; ++x) {
+            std::uint8_t* p = &frame[(static_cast<size_t>(y) * W + x) * 4];
+            p[0] = static_cast<std::uint8_t>(40 + ((x * 3 + y) & 31));
+            p[1] = static_cast<std::uint8_t>(50 + ((x + y * 5) & 31));
+            p[2] = static_cast<std::uint8_t>(60 + ((x * 7 + y * 3) & 31));
+            p[3] = 255;
+        }
+    }
+    auto put = [W](std::vector<std::uint8_t>& f, int x, int y, std::uint8_t r, std::uint8_t g, std::uint8_t b) {
+        std::uint8_t* p = &f[(static_cast<size_t>(y) * W + x) * 4];
+        p[0] = b; p[1] = g; p[2] = r; p[3] = 255;
+    };
+    TargetColor green{0, 255, 0, true};
+    TargetColor orange{255, 128, 0, true};
+    const ColorBounds boundsGreen = MakeBounds(green, 0);
+    const ColorBounds boundsOrange = MakeBounds(orange, 0);
+    const size_t orangeOffset = (static_cast<size_t>(120) * W + 500) * 4;
+    std::uint8_t background[4];
+    std::memcpy(background, &frame[orangeOffset], 4); // plain frame bytes, no wall colour
+    put(frame, 500, 100, 0, 255, 0);
+    put(frame, 500, 120, 255, 128, 0);
+
+    // 1) Real scan cost: average ScanFrame time on a 980x821 frame.
+    bool foundGreen = false, foundOrange = false;
+    for (int i = 0; i < 20; ++i) {
+        ScanFrame(frame.data(), W, H, stride, boundsGreen, boundsOrange, foundGreen, foundOrange);
+    }
+    const bool frameOk = foundGreen && foundOrange;
+    const auto scanStart = Clock::now();
+    const int scanRuns = 400;
+    for (int i = 0; i < scanRuns; ++i) {
+        ScanFrame(frame.data(), W, H, stride, boundsGreen, boundsOrange, foundGreen, foundOrange);
+    }
+    const double scanAvgUs =
+        std::chrono::duration<double, std::micro>(Clock::now() - scanStart).count() / scanRuns;
+
+    // 2) Scan loop pacing: same steady_clock loop shape as the engine.
+    auto measureLoop = [&](int intervalMs, int iterations) {
+        std::vector<double> gaps;
+        long long nextSlot = MsNow();
+        auto slotStart = Clock::now();
+        for (int i = 0; i < iterations; ++i) {
+            ScanFrame(frame.data(), W, H, stride, boundsGreen, boundsOrange, foundGreen, foundOrange);
+            nextSlot += intervalMs;
+            for (;;) {
+                const long long now = MsNow();
+                if (now >= nextSlot) break;
+                const long long remaining = nextSlot - now;
+                if (remaining > 1) Sleep(static_cast<DWORD>(remaining - 1));
+                else Sleep(0);
+            }
+            const auto nowPoint = Clock::now();
+            gaps.push_back(std::chrono::duration<double, std::milli>(nowPoint - slotStart).count());
+            slotStart = nowPoint;
+        }
+        double sum = 0.0;
+        for (size_t i = 4; i < gaps.size(); ++i) sum += gaps[i]; // skip start-up
+        const double avg = sum / static_cast<double>(gaps.size() - 4);
+        double worst = 0.0;
+        for (size_t i = 4; i < gaps.size(); ++i) worst = std::max(worst, gaps[i]);
+        return std::make_pair(avg, worst);
+    };
+    const auto loopNew = measureLoop(kDefaultScanIntervalMs, 160);
+    const auto loopOld = measureLoop(16, 80);
+
+    // 3) Time from a colour disappearing to the engine sending the action.
+    //    The colour disappears at a varied point in the gap between scans.
+    //    Trigger delay is 0 and the cooldown is clear, so the action is sent
+    //    right when the scan reports the missing colour.
+    auto measureLatency = [&](int intervalMs, int trials) {
+        std::vector<std::uint8_t> probe = frame;
+        std::vector<double> samples;
+        for (int trial = 0; trial < trials; ++trial) {
+            std::memcpy(&probe[orangeOffset], background, 4);
+            put(probe, 500, 120, 255, 128, 0);
+            bool seenGreen = false, seenOrange = false;
+            ScanFrame(probe.data(), W, H, stride, boundsGreen, boundsOrange, seenGreen, seenOrange);
+            // Let some time pass in the gap between scans, then remove the colour.
+            const int phase = intervalMs <= 1 ? 0 : (trial % intervalMs);
+            if (phase > 0) Sleep(static_cast<DWORD>(phase));
+            std::memcpy(&probe[orangeOffset], background, 4);
+            const auto lostAt = Clock::now();
+            bool noticed = false;
+            int guard = 0; // safety cap: never hang even if a scan misbehaves
+            do {
+                const long long target = MsNow() + intervalMs;
+                while (MsNow() < target) Sleep(0);
+                ScanFrame(probe.data(), W, H, stride, boundsGreen, boundsOrange, seenGreen, seenOrange);
+                noticed = !seenOrange;
+                ++guard;
+            } while (!noticed && guard < 200);
+            // Cooldown is clear, trigger delay is 0: the action is sent now.
+            const double ms = std::chrono::duration<double, std::milli>(Clock::now() - lostAt).count();
+            samples.push_back(ms);
+        }
+        double sum = 0.0, worst = 0.0;
+        for (const double v : samples) {
+            sum += v;
+            worst = std::max(worst, v);
+        }
+        return std::make_pair(sum / static_cast<double>(samples.size()), worst);
+    };
+    const auto latNew = measureLatency(kDefaultScanIntervalMs, 40);
+    const auto latOld = measureLatency(16, 24);
+
+    // 4) End-to-end click test with the real engine loop, state machine and
+    //    click injection. Frames come from a synthetic source (see the note in
+    //    the output): green + orange are shown inside the scan box, the engine
+    //    arms, the colours are removed, and the observer timestamps the real
+    //    left-button click that FireMacro sends.
+    struct E2eStats {
+        int trials = 0;
+        int fired = 0;
+        double avg = 0.0;
+        double best = 0.0;
+        double worst = 0.0;
+    };
+    const int e2eWidth = 240;
+    const int e2eHeight = 160;
+    TestFrameSource source(e2eWidth, e2eHeight);
+    for (int y = 30; y < 34; ++y)
+        for (int x = 30; x < 34; ++x) source.PutColoured(x, y, 0, 255, 0);
+    for (int y = 90; y < 94; ++y)
+        for (int x = 140; x < 144; ++x) source.PutColoured(x, y, 255, 128, 0);
+    const RECT e2eBox{200, 150, 200 + e2eWidth, 150 + e2eHeight};
+
+    auto pressKey = [](UINT vk, bool down) {
+        INPUT input{};
+        input.type = INPUT_KEYBOARD;
+        input.ki.wVk = static_cast<WORD>(vk);
+        input.ki.dwFlags = down ? 0 : KEYEVENTF_KEYUP;
+        SendInput(1, &input, sizeof(INPUT));
+    };
+
+    auto measureE2e = [&](int intervalMs, int trials, const char* label) {
+        E2eStats stats;
+        AppConfig ecfg;
+        ecfg.target[0] = green;
+        ecfg.target[1] = orange;
+        ecfg.configured = true;
+        ecfg.tolerance = 0;
+        ecfg.triggerDelayMs = 0;
+        ecfg.missThresholdEnabled = false;
+        ecfg.missThreshold = 1;
+        ecfg.pumpAfterKill = false;
+        ecfg.singleShot = false;
+        ecfg.scanIntervalMs = intervalMs;
+        ecfg.box = e2eBox;
+        ecfg.autoShootKey = 0;
+        ecfg.autoWallKey = VK_F12;
+        ecfg.shootKey = VK_LBUTTON;
+        ecfg.wallKey = VK_F11;
+        ecfg.wallDelayMs = 0;
+        ecfg.placeKey = 0;
+        ecfg.pumpKey = 0;
+
+        source.SetShow(false);
+        SetFrameSource(&source);
+        MacroEngine e2e;
+        e2e.SetConfig(ecfg);
+        e2e.Start(nullptr);
+        pressKey(VK_F12, true);
+        Sleep(30);
+        e2e.SetEnabled(true);
+
+        std::vector<double> samples;
+        for (int trial = 0; trial < trials; ++trial) {
+            source.SetShow(true);
+            const auto armDeadline = Clock::now() + std::chrono::milliseconds(1500);
+            bool armed = false;
+            while (Clock::now() < armDeadline) {
+                if (e2e.Status().armed) {
+                    armed = true;
+                    break;
+                }
+                Sleep(1);
+            }
+            if (!armed) {
+                source.SetShow(false);
+                Sleep(360);
+                continue;
+            }
+
+            std::atomic<bool> ready{false};
+            std::atomic<bool> stopWatch{false};
+            std::atomic<long long> clickNs{-1};
+            std::thread watcher([&]() {
+                ready.store(true, std::memory_order_release);
+                while (!stopWatch.load(std::memory_order_relaxed)) {
+                    if ((GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0) {
+                        clickNs.store(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                          Clock::now().time_since_epoch())
+                                          .count(),
+                                      std::memory_order_release);
+                        break;
+                    }
+                    YieldProcessor();
+                }
+            });
+            while (!ready.load(std::memory_order_acquire)) YieldProcessor();
+            const int phase = intervalMs <= 1 ? 0 : (trial % intervalMs);
+            if (phase > 0) Sleep(static_cast<DWORD>(phase));
+            const auto lostAt = Clock::now();
+            source.SetShow(false);
+            const auto clickDeadline = Clock::now() + std::chrono::milliseconds(1500);
+            while (clickNs.load(std::memory_order_acquire) < 0 && Clock::now() < clickDeadline) Sleep(0);
+            stopWatch.store(true, std::memory_order_relaxed);
+            watcher.join();
+            const long long ns = clickNs.load(std::memory_order_acquire);
+            if (ns >= 0) {
+                const auto clickAt = Clock::time_point(std::chrono::nanoseconds(ns));
+                samples.push_back(std::chrono::duration<double, std::milli>(clickAt - lostAt).count());
+                ++stats.fired;
+            }
+            // Let FireMacro finish its 6 ms click and the 300 ms cooldown clear.
+            Sleep(360);
+            while ((GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0) Sleep(5);
+        }
+
+        pressKey(VK_F12, false);
+        e2e.SetEnabled(false);
+        e2e.Stop();
+        SetFrameSource(nullptr);
+        source.SetShow(false);
+
+        stats.trials = trials;
+        if (!samples.empty()) {
+            double sum = 0.0;
+            stats.worst = samples[0];
+            stats.best = samples[0];
+            for (const double v : samples) {
+                sum += v;
+                stats.worst = std::max(stats.worst, v);
+                stats.best = std::min(stats.best, v);
+            }
+            stats.avg = sum / static_cast<double>(samples.size());
+        }
+        char line[512]{};
+        std::snprintf(line, sizeof(line),
+                      "bench_e2e_%s_trials=%d fired=%d avg_ms=%.2f min_ms=%.2f max_ms=%.2f\n", label, trials,
+                      stats.fired, stats.avg, stats.best, stats.worst);
+        report.text += line;
+        return stats;
+    };
+    const E2eStats e2eNew = measureE2e(kDefaultScanIntervalMs, 25, "new_4ms");
+    const E2eStats e2eOld = measureE2e(16, 12, "oldref16_16ms");
+    report.text += "bench_e2e_note=old exe cannot run headless on this runner (it needs GUI key entry and DXGI "
+                   "Desktop Duplication), so the old reference is the same engine, state machine and click path "
+                   "with the old 16 ms loop; frames are synthetic (green+orange blocks inside the scan box)\n";
+
+    timeEndPeriod(1);
+
+    report.text += "bench_frame_found_both_colours=" + std::string(frameOk ? "yes" : "no") + "\n";
+    report.text += "bench_scan_frame_avg_us=" + Num(scanAvgUs, 1) + "\n";
+    report.text += "bench_scan_interval_new_setting_ms=4\n";
+    report.text += "bench_scan_interval_old_setting_ms=16\n";
+    report.text += "bench_loop_interval_new_avg_ms=" + Num(loopNew.first, 2) +
+                   " max_ms=" + Num(loopNew.second, 2) + "\n";
+    report.text += "bench_loop_interval_oldstyle16_avg_ms=" + Num(loopOld.first, 2) +
+                   " max_ms=" + Num(loopOld.second, 2) + "\n";
+    report.text += "bench_latency_colour_lost_to_action_new_avg_ms=" + Num(latNew.first, 2) +
+                   " max_ms=" + Num(latNew.second, 2) + "\n";
+    report.text += "bench_latency_colour_lost_to_action_oldstyle16_avg_ms=" + Num(latOld.first, 2) +
+                   " max_ms=" + Num(latOld.second, 2) + "\n";
+    report.text += "bench_e2e_new_faster_than_oldref16=" + std::string(e2eNew.avg < e2eOld.avg ? "yes" : "no") + "\n";
+
+    report.Check("bench_scan_finds_both_colours", frameOk);
+    report.Check("bench_scan_frame_faster_than_1ms", scanAvgUs < 1000.0, Num(scanAvgUs, 1) + " us");
+    report.Check("bench_new_loop_interval_faster_than_oldstyle16",
+                 loopNew.first < loopOld.first && loopNew.first < 10.0,
+                 Num(loopNew.first, 2) + " ms vs " + Num(loopOld.first, 2) + " ms");
+    report.Check("bench_new_latency_faster_than_oldstyle16",
+                 latNew.first < latOld.first && latNew.first < 10.0,
+                 Num(latNew.first, 2) + " ms vs " + Num(latOld.first, 2) + " ms");
+    report.Check("bench_e2e_all_clicks_sent",
+                 e2eNew.fired == e2eNew.trials && e2eOld.fired == e2eOld.trials,
+                 std::to_string(e2eNew.fired) + "/" + std::to_string(e2eNew.trials) + " vs " +
+                     std::to_string(e2eOld.fired) + "/" + std::to_string(e2eOld.trials));
+    // End-to-end includes real SendInput and OS scheduling, so on a shared
+    // runner the absolute time is noisy; the check is that the new 4 ms loop
+    // stays faster than the old 16 ms reference on the same machine.
+    report.Check("bench_e2e_new_click_faster_than_oldref16",
+                 e2eNew.avg < e2eOld.avg,
+                 Num(e2eNew.avg, 2) + " ms vs " + Num(e2eOld.avg, 2) + " ms");
+    report.text += "RESULT: " + std::to_string(report.passed) + " passed, " +
+                   std::to_string(report.failures) + " failed\n";
+    WriteOut(outputPath, report.text);
+    return report.failures;
+}
+
+} // namespace pm

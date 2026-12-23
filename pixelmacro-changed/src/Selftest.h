@@ -1,0 +1,20 @@
+#pragma once
+
+#include <string>
+
+namespace pm {
+
+// Headless self test (PixelMacro.exe --selftest <file>). Writes PASS/FAIL
+// lines to <file> and returns the number of failures (0 = all passed).
+int RunSelfTest(const std::wstring& outputPath);
+
+// Settings round-trip test (PixelMacro.exe --autotest <dir> <file>). Saves each
+// change to a real INI file, loads it back in a fresh ConfigManager (same as
+// after a restart) and prints one PASS/FAIL line per test.
+int RunConfigTest(const std::wstring& directory, const std::wstring& outputPath);
+
+// Synthetic speed benchmark (PixelMacro.exe --bench <file>): measures the scan
+// frame time, the scan loop interval and the time from lost colour to action.
+int RunBenchmark(const std::wstring& outputPath);
+
+} // namespace pm

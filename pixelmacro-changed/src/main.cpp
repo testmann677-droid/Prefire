@@ -1,0 +1,1841 @@
+#include <windows.h>
+#include <d3d11.h>
+#include <dxgi.h>
+#include <dwmapi.h>
+#include <shellapi.h>
+#include <timeapi.h>
+#include <wrl/client.h>
+
+#include "imgui.h"
+#include "backends/imgui_impl_win32.h"
+#include "backends/imgui_impl_dx11.h"
+
+#include "AppIdentity.h"
+#include "AutoPick.h"
+#include "ConfigManager.h"
+#include "GUI.h"
+#include "HotkeyManager.h"
+#include "I18n.h"
+#include "Invis.h"
+#include "License.h"
+#include "MacroEngine.h"
+#include "ScanBoxOverlay.h"
+#include "ScreenColorPicker.h"
+#include "Selftest.h"
+#include "Types.h"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <iterator>
+#include <string>
+#include <vector>
+
+extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+
+namespace pm {
+
+// Command line options:
+//   --config <settings.ini>  use a specific settings file
+//   --hud                    open in the compact HUD instead of the menu
+struct LaunchOptions {
+    std::wstring configPath;
+    bool hudMode = false;
+};
+LaunchOptions g_launch;
+
+namespace {
+
+constexpr wchar_t kWindowClass[] = PM_WINDOW_CLASS;
+constexpr wchar_t kWindowTitle[] = PM_WINDOW_TITLE;
+constexpr float kMenuWidth = 540.0f;
+constexpr float kMenuHeight = 720.0f;
+constexpr float kGateWidth = 480.0f;
+constexpr float kGateHeight = 340.0f;
+constexpr float kSetupWidth = 460.0f;
+constexpr float kSetupHeight = 252.0f;
+// How long "Analyzing" stays visible before "Applied" / "Not found." shows.
+constexpr long long kSetupAnalyzeMs = 1200;
+constexpr float kHudWidth = 384.0f;
+constexpr float kHudHeight = 148.0f;
+
+// Read-only queries for the build runner (SendMessageW).
+// WM_APP+1 armed, +2 Invis on, +3 rendered frames, +4 successful macro fires,
+// +5 last trigger outcome, +6 HUD mode, +7 HUD locked. They change nothing.
+constexpr UINT kMsgQueryArmed = WM_APP + 1;
+constexpr UINT kMsgQueryInvis = WM_APP + 2;
+constexpr UINT kMsgQueryFrames = WM_APP + 3;
+constexpr UINT kMsgQueryFires = WM_APP + 4;
+constexpr UINT kMsgQueryOutcome = WM_APP + 5;
+constexpr UINT kMsgQueryHud = WM_APP + 6;
+constexpr UINT kMsgQueryHudLock = WM_APP + 7;
+constexpr UINT kMsgQueryTray = WM_APP + 8;
+constexpr UINT kMsgQueryTaskbarHidden = WM_APP + 9;
+constexpr UINT kTrayCallbackMessage = WM_APP + 20;
+
+std::wstring DirectoryOf(const std::wstring& path) {
+    const size_t slash = path.find_last_of(L"\\/");
+    return slash == std::wstring::npos ? std::wstring() : path.substr(0, slash);
+}
+
+// Work area of the monitor nearest to a window rectangle. This keeps saved
+// menu/HUD positions on second monitors (including monitors with negative
+// coordinates) instead of clamping them to the primary monitor.
+RECT WorkAreaForWindowAt(int x, int y, int width, int height) {
+    RECT rect{x, y, x + std::max(1, width), y + std::max(1, height)};
+    HMONITOR monitor = MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    if (monitor && GetMonitorInfoW(monitor, &info)) return info.rcWork;
+    RECT fallback{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &fallback, 0);
+    return fallback;
+}
+
+std::string Narrow(const std::wstring& text) {
+    if (text.empty()) return {};
+    const int size = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), -1, nullptr, 0, nullptr, nullptr);
+    if (size <= 1) return {};
+    std::string out(static_cast<size_t>(size - 1), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, text.c_str(), -1, out.data(), size, nullptr, nullptr);
+    return out;
+}
+
+std::string Fmt(Str id, const std::string& a) {
+    char buffer[1024]{};
+    std::snprintf(buffer, sizeof(buffer), T(id), a.c_str());
+    return buffer;
+}
+
+// Segoe UI keeps the menu crisp and includes the Cyrillic glyphs needed for
+// Russian plus the accented glyphs for French and German.
+void AddUiFont(ImGuiIO& io, float scale) {
+    wchar_t windowsDirectory[MAX_PATH]{};
+    if (GetWindowsDirectoryW(windowsDirectory, static_cast<UINT>(std::size(windowsDirectory))) > 0) {
+        const std::wstring path = std::wstring(windowsDirectory) + L"\\Fonts\\segoeui.ttf";
+        char utf8Path[MAX_PATH * 4]{};
+        if (WideCharToMultiByte(CP_UTF8, 0, path.c_str(), -1, utf8Path,
+                                static_cast<int>(sizeof(utf8Path)), nullptr, nullptr) > 0) {
+            // Only the glyphs the UI can show: Latin (EN/FR/DE) and basic
+            // Cyrillic (RU). No oversampling: smaller atlas, same sharp text.
+            static const ImWchar ranges[] = {
+                0x0020, 0x00FF, // Basic Latin + Latin Supplement
+                0x0400, 0x045F, // Cyrillic
+                0,
+            };
+            ImFontConfig config;
+            config.OversampleH = 1;
+            config.OversampleV = 1;
+            if (io.Fonts->AddFontFromFileTTF(utf8Path, 15.0f * scale, &config, ranges) != nullptr) {
+                return;
+            }
+        }
+    }
+    ImFontConfig fallback;
+    fallback.SizePixels = 15.0f * scale;
+    io.Fonts->AddFontDefault(&fallback);
+}
+
+bool SameHotkeys(const AppConfig& a, const AppConfig& b) {
+    return a.hkArm == b.hkArm && a.hkMenu == b.hkMenu && a.hkBox == b.hkBox && a.hkPick1 == b.hkPick1 &&
+           a.hkPick2 == b.hkPick2 && a.hkHide == b.hkHide && a.hkInvis == b.hkInvis &&
+           a.hkHudLock == b.hkHudLock && a.hkAutoPick == b.hkAutoPick;
+}
+
+long long MsNow() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
+// Waits until a window message arrives or the timeout ends. Replaces fixed
+// Sleep polling: idle CPU drops to almost zero while input stays instant.
+void WaitForMessages(DWORD timeoutMs) {
+    MsgWaitForMultipleObjects(0, nullptr, FALSE, timeoutMs, QS_ALLINPUT);
+}
+
+// Releases untouched pages from the working set. Called a few times per
+// minute so idle RAM stays low without touching the private commit.
+void TrimWorkingSet() {
+    SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));
+}
+
+// Dark, calm ImGui palette: neutral surfaces, hairline borders, one accent.
+void ApplyDarkStyle(float scale) {
+    ImGui::StyleColorsDark();
+    ImGuiStyle& style = ImGui::GetStyle();
+    style.WindowRounding = 0.0f;
+    style.ChildRounding = 8.0f;
+    style.FrameRounding = 6.0f;
+    style.GrabRounding = 6.0f;
+    style.PopupRounding = 8.0f;
+    style.ScrollbarRounding = 4.0f;
+    style.WindowBorderSize = 0.0f;
+    style.FrameBorderSize = 1.0f;
+    style.PopupBorderSize = 1.0f;
+    style.ScrollbarSize = 8.0f;
+    style.GrabMinSize = 10.0f;
+    style.WindowPadding = ImVec2(16.0f, 12.0f);
+    style.FramePadding = ImVec2(8.0f, 4.0f);
+    style.ItemSpacing = ImVec2(8.0f, 4.0f);
+    style.ItemInnerSpacing = ImVec2(6.0f, 4.0f);
+
+    // Write the palette straight into the style. Pushing and popping a partial
+    // stack left ImGui's default blue buttons in place; every widget now keeps
+    // the neutral dark surfaces and only the primary action uses the accent.
+    auto col = [&style](ImGuiCol index, float r, float g, float b, float a = 1.0f) {
+        style.Colors[index] = ImVec4(r, g, b, a);
+    };
+    col(ImGuiCol_Text, 0.90f, 0.92f, 0.95f);
+    col(ImGuiCol_TextDisabled, 0.37f, 0.40f, 0.45f);
+    // Graphite window background with darker content cards on top.
+    col(ImGuiCol_WindowBg, 0.070f, 0.074f, 0.084f);
+    col(ImGuiCol_ChildBg, 0.043f, 0.047f, 0.056f);
+    col(ImGuiCol_PopupBg, 0.070f, 0.075f, 0.086f, 0.99f);
+    col(ImGuiCol_Border, 0.160f, 0.172f, 0.196f);
+    col(ImGuiCol_BorderShadow, 0.0f, 0.0f, 0.0f, 0.0f);
+    col(ImGuiCol_FrameBg, 0.086f, 0.093f, 0.108f);
+    col(ImGuiCol_FrameBgHovered, 0.112f, 0.120f, 0.138f);
+    col(ImGuiCol_FrameBgActive, 0.142f, 0.172f, 0.210f);
+    col(ImGuiCol_TitleBg, 0.070f, 0.074f, 0.084f);
+    col(ImGuiCol_TitleBgActive, 0.070f, 0.074f, 0.084f);
+    col(ImGuiCol_TitleBgCollapsed, 0.070f, 0.074f, 0.084f);
+    col(ImGuiCol_MenuBarBg, 0.043f, 0.047f, 0.056f);
+    // A visible scrollbar makes it clear when a long section scrolls.
+    col(ImGuiCol_ScrollbarBg, 0.058f, 0.063f, 0.074f, 1.0f);
+    col(ImGuiCol_ScrollbarGrab, 0.270f, 0.290f, 0.335f);
+    col(ImGuiCol_ScrollbarGrabHovered, 0.340f, 0.370f, 0.420f);
+    col(ImGuiCol_ScrollbarGrabActive, 0.470f, 0.630f, 0.790f);
+    col(ImGuiCol_CheckMark, 0.47f, 0.63f, 0.79f);
+    col(ImGuiCol_SliderGrab, 0.47f, 0.63f, 0.79f);
+    col(ImGuiCol_SliderGrabActive, 0.58f, 0.72f, 0.86f);
+    col(ImGuiCol_Button, 0.092f, 0.099f, 0.114f);
+    col(ImGuiCol_ButtonHovered, 0.118f, 0.128f, 0.148f);
+    col(ImGuiCol_ButtonActive, 0.140f, 0.175f, 0.215f);
+    col(ImGuiCol_Header, 0.070f, 0.080f, 0.100f);
+    col(ImGuiCol_HeaderHovered, 0.100f, 0.116f, 0.144f);
+    col(ImGuiCol_HeaderActive, 0.086f, 0.100f, 0.124f);
+    col(ImGuiCol_Separator, 0.160f, 0.172f, 0.196f);
+    col(ImGuiCol_SeparatorHovered, 0.30f, 0.40f, 0.51f);
+    col(ImGuiCol_SeparatorActive, 0.47f, 0.63f, 0.79f);
+    col(ImGuiCol_ResizeGrip, 0.200f, 0.218f, 0.255f);
+    col(ImGuiCol_ResizeGripHovered, 0.30f, 0.40f, 0.51f);
+    col(ImGuiCol_ResizeGripActive, 0.47f, 0.63f, 0.79f);
+    col(ImGuiCol_TextSelectedBg, 0.47f, 0.63f, 0.79f, 0.35f);
+    col(ImGuiCol_ModalWindowDimBg, 0.0f, 0.0f, 0.0f, 0.55f);
+    col(ImGuiCol_NavHighlight, 0.47f, 0.63f, 0.79f, 0.60f);
+    style.DisabledAlpha = 0.45f;
+    style.ScaleAllSizes(scale);
+}
+
+} // namespace
+
+class App;
+App* g_app = nullptr;
+
+class App {
+public:
+    bool Initialize(HINSTANCE instance, HWND window);
+    void Tick();
+    bool HandleMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam, LRESULT& result);
+    void Shutdown();
+    bool QuitRequested() const { return quit_; }
+
+private:
+    bool CreateDevice();
+    void CreateRenderTarget();
+    void CleanupRenderTarget();
+    void ResizeSwapChain();
+    void ApplyWindowLayout();
+    void ApplyGateWindow();
+    void ApplyWindowRounding();
+    void StartFeatures();
+    void LockForLicense();
+    void TickGate();
+    void ToggleMenu();
+    void ToggleHidden();
+    void ToggleInvis();
+    void ToggleEnabled();
+    void ToggleScanBox();
+    void OpenColorPicker(int slot);
+    void TriggerAnalyzer();
+    void StartAnalyzerScan();
+    void RunAnalyzerScan();
+    void UpdateAnalyzer();
+    void CloseAnalyzer();
+    void StartSetupStep(int step);
+    void RunSetupPick();
+    void UpdateSetup();
+    void CloseSetup(bool finished);
+    void ProcessHotkeys();
+    void ApplyGuiOutputs(const GuiOutputs& outputs);
+    void ApplyClickThroughState();
+    void UpdateEngineConfig();
+    void UpdateScanBox();
+    void UpdatePanelFromWindow();
+    void SaveConfig(bool announce);
+    void SetNotice(std::string text);
+    void TryAutoArm();
+    void ApplyTrayState();
+    void AddTrayIcon();
+    void RemoveTrayIcon();
+    void ShowFromTray();
+    void ApplyTaskbarStyle();
+
+    HINSTANCE instance_ = nullptr;
+    HWND hwnd_ = nullptr;
+    bool quit_ = false;
+    bool hidden_ = false;
+    bool invis_ = false;
+    bool hudMode_ = false;
+    bool tutorialActive_ = false;
+    int setupStep_ = 0;       // 0 = full health, 1 = damaged
+    int setupStatus_ = 0;     // 0 = Analyzing, 1 = Applied, 2 = Not found
+    bool setupFound_ = false;
+    bool setupPickQueued_ = false;
+    long long setupStartMs_ = 0;
+    bool analyzerActive_ = false;
+    int analyzerStep_ = 0;   // 0 = full health, 1 = damaged
+    int analyzerStatus_ = 0; // kAnalyzer* constants from GUI.h
+    bool analyzerFound_ = false;
+    long long analyzerStartMs_ = 0;
+    bool wantAutoArm_ = false;
+    bool clickThrough_ = false;
+    bool appliedHudLocked_ = false;
+    bool trayHidden_ = false;
+    bool trayAdded_ = false;
+    bool appliedHideToTray_ = false;
+    bool appliedHideFromTaskbar_ = false;
+    UINT taskbarCreatedMsg_ = 0;
+    HICON trayIcon_ = nullptr;
+    bool resizePending_ = false;
+    int appliedWindowRounding_ = -1;
+    long long nextTrimMs_ = 0;
+    float scale_ = 1.0f;
+    std::chrono::steady_clock::time_point lastRender_{};
+    std::chrono::steady_clock::time_point uiActiveUntil_{};
+    std::chrono::steady_clock::time_point uiWarmUntil_{};
+    DWORD lastInputTick_ = 0;
+    unsigned long long framesRendered_ = 0;
+
+    License license_;
+    bool locked_ = true;
+    bool featuresStarted_ = false;
+    std::string gateMessage_;
+    ConfigManager config_;
+    AppConfig cfg_{};
+    AppConfig lastSaved_{};
+    AppConfig engineCfg_{};
+    AppConfig hotkeysCfg_{};
+    AppConfig autoSaveRef_{};
+    long long dirtySinceMs_ = 0;
+    GUI gui_;
+    MacroEngine engine_;
+    ScanBoxOverlay boxOverlay_;
+    AnalyzerBoxOverlay analyzerBox_;
+    HotkeyStatus hotkeys_{};
+
+    Microsoft::WRL::ComPtr<ID3D11Device> device_;
+    Microsoft::WRL::ComPtr<ID3D11DeviceContext> context_;
+    Microsoft::WRL::ComPtr<IDXGISwapChain> swapChain_;
+    Microsoft::WRL::ComPtr<ID3D11RenderTargetView> renderTarget_;
+
+    std::string configPathUtf8_;
+    std::string notice_;
+    std::atomic<bool> requestToggle_{false};
+    std::atomic<bool> requestBox_{false};
+    std::atomic<int> requestPickSlot_{-1};
+    std::atomic<bool> requestAutoPick_{false};
+    std::atomic<bool> requestMenu_{false};
+    std::atomic<bool> requestHide_{false};
+    std::atomic<bool> requestInvis_{false};
+    std::atomic<bool> requestHudLock_{false};
+};
+
+namespace {
+
+LRESULT CALLBACK OverlayWndProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    // The window carries WS_CAPTION | WS_THICKFRAME only so DWM treats it as
+    // a framed top-level window and rounds its corners smoothly. The client
+    // area still covers the whole window, so no system frame is visible.
+    if (message == WM_NCCALCSIZE && wParam) return 0;
+    if (g_app) {
+        LRESULT result = 0;
+        if (g_app->HandleMessage(window, message, wParam, lParam, result)) return result;
+    }
+    if (ImGui_ImplWin32_WndProcHandler(window, message, wParam, lParam)) return 1;
+    return DefWindowProcW(window, message, wParam, lParam);
+}
+
+} // namespace
+
+int Run(HINSTANCE instance) {
+    const HICON iconBig = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON,
+                                                        GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), 0));
+    const HICON iconSmall = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON,
+                                                          GetSystemMetrics(SM_CXSMICON),
+                                                          GetSystemMetrics(SM_CYSMICON), 0));
+
+    WNDCLASSEXW windowClass{};
+    windowClass.cbSize = sizeof(windowClass);
+    windowClass.style = CS_HREDRAW | CS_VREDRAW;
+    windowClass.lpfnWndProc = OverlayWndProc;
+    windowClass.hInstance = instance;
+    windowClass.hIcon = iconBig;
+    windowClass.hIconSm = iconSmall;
+    windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    windowClass.lpszClassName = kWindowClass;
+    if (!RegisterClassExW(&windowClass)) return 1;
+
+    const DWORD exStyle = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT;
+    // WS_THICKFRAME | WS_CAPTION give DWM the frame styles it asks for before
+    // it will round a window smoothly; WM_NCCALCSIZE and WM_NCHITTEST below
+    // remove the system frame itself.
+    const DWORD style = WS_POPUP | WS_THICKFRAME | WS_CAPTION;
+    HWND window = CreateWindowExW(exStyle, kWindowClass, kWindowTitle, style, 16, 16, 420, 180,
+                                  nullptr, nullptr, instance, nullptr);
+    if (!window) return 1;
+    // Window icon (big and small) for the title bar, task switcher and shell.
+    if (iconBig) SendMessageW(window, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(iconBig));
+    if (iconSmall) SendMessageW(window, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(iconSmall));
+
+    App app;
+    g_app = &app;
+    if (!app.Initialize(instance, window)) {
+        MessageBoxW(window, PM_WINDOW_TITLE L" could not initialise Direct3D 11.", kWindowTitle, MB_ICONERROR | MB_OK);
+        app.Shutdown();
+        g_app = nullptr;
+        DestroyWindow(window);
+        UnregisterClassW(kWindowClass, instance);
+        return 1;
+    }
+
+    MSG message{};
+    bool running = true;
+    while (running) {
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+            if (message.message == WM_QUIT) {
+                running = false;
+                break;
+            }
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+        if (!running || app.QuitRequested()) break;
+        app.Tick();
+    }
+
+    app.Shutdown();
+    g_app = nullptr;
+    UnregisterClassW(kWindowClass, instance);
+    return 0;
+}
+
+} // namespace pm
+
+int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
+    // Headless command line tools used by the build/test workflow.
+    int argc = 0;
+    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (argv) {
+#if !PM_SECRET
+        if (argc >= 2 && std::wstring(argv[1]) == L"--selftest") {
+            const std::wstring outPath = argc >= 3 ? std::wstring(argv[2]) : L"";
+            const int failures = pm::RunSelfTest(outPath);
+            LocalFree(argv);
+            return failures;
+        }
+        if (argc >= 3 && std::wstring(argv[1]) == L"--activate") {
+            pm::License license;
+            std::string errorCode;
+            const std::string key = pm::Narrow(std::wstring(argv[2]));
+            const bool ok = license.Activate(key, errorCode);
+            LocalFree(argv);
+            return ok ? 0 : 2;
+        }
+        if (argc >= 3 && std::wstring(argv[1]) == L"--autotest") {
+            const std::wstring dir = std::wstring(argv[2]);
+            const std::wstring outPath = argc >= 4 ? std::wstring(argv[3]) : L"";
+            const int failures = pm::RunConfigTest(dir, outPath);
+            LocalFree(argv);
+            return failures;
+        }
+        if (argc >= 3 && std::wstring(argv[1]) == L"--bench") {
+            const std::wstring outPath = std::wstring(argv[2]);
+            const int failures = pm::RunBenchmark(outPath);
+            LocalFree(argv);
+            return failures;
+        }
+#endif
+        for (int i = 1; i < argc; ++i) {
+            const std::wstring arg = argv[i];
+            if (arg == L"--config" && i + 1 < argc) {
+                pm::g_launch.configPath = argv[++i];
+            } else if (arg == L"--hud") {
+                pm::g_launch.hudMode = true;
+            } else if (arg == L"--restore-exe" && i + 1 < argc) {
+                ++i; // old Invis option, ignored
+            }
+        }
+        LocalFree(argv);
+    }
+
+    {
+        HWND existing = pm::g_launch.configPath.empty() ? FindWindowW(PM_WINDOW_CLASS, nullptr) : nullptr;
+        if (existing) {
+#if !PM_SECRET
+            ShowWindow(existing, SW_SHOWNOACTIVATE);
+            SetForegroundWindow(existing);
+#endif
+            return 0;
+        }
+    }
+
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    const int result = pm::Run(instance);
+    CoUninitialize();
+    return result;
+}
+
+namespace pm {
+
+bool App::Initialize(HINSTANCE instance, HWND window) {
+    instance_ = instance;
+    hwnd_ = window;
+    scale_ = std::clamp(GetDpiForWindow(window) / 96.0f, 1.0f, 2.0f);
+
+    if (!g_launch.configPath.empty()) config_.SetPath(g_launch.configPath);
+    taskbarCreatedMsg_ = RegisterWindowMessageW(L"TaskbarCreated");
+    if (!config_.Load(cfg_)) cfg_ = AppConfig{};
+    ClampConfig(cfg_);
+    SetLanguage(cfg_.language);
+    lastSaved_ = cfg_;
+    engineCfg_ = cfg_;
+    hotkeysCfg_ = cfg_;
+    autoSaveRef_ = cfg_;
+    configPathUtf8_ = config_.PathUtf8();
+    license_.Load();
+
+    if (!CreateDevice()) return false;
+    CreateRenderTarget();
+
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.LogFilename = nullptr;
+    ApplyDarkStyle(scale_);
+    AddUiFont(io, scale_);
+
+    ImGui_ImplWin32_Init(window);
+    ImGui_ImplDX11_Init(device_.Get(), context_.Get());
+    gui_.Initialize(scale_);
+
+    boxOverlay_.Initialize(instance_);
+    analyzerBox_.Initialize(instance_);
+    resizePending_ = true;
+
+    if (license_.Unlocked()) {
+        StartFeatures();
+    } else {
+        const LicenseStatus status = license_.Status();
+        if (status.state == LicenseState::Expired) {
+            gateMessage_ = T(S_ERR_EXPIRED_KEY);
+        } else if (status.state == LicenseState::Tampered) {
+            gateMessage_ = T(S_ERR_TAMPER);
+        }
+        ApplyGateWindow();
+    }
+    return true;
+}
+
+bool App::CreateDevice() {
+    DXGI_SWAP_CHAIN_DESC description{};
+    description.BufferCount = 1;
+    description.BufferDesc.Width = 0;
+    description.BufferDesc.Height = 0;
+    description.BufferDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    description.BufferDesc.RefreshRate.Numerator = 60;
+    description.BufferDesc.RefreshRate.Denominator = 1;
+    description.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    description.OutputWindow = hwnd_;
+    description.SampleDesc.Count = 1;
+    description.Windowed = TRUE;
+    description.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
+
+    D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_0};
+    const UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+
+    HRESULT result = D3D11CreateDeviceAndSwapChain(
+        nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, levels, 2, D3D11_SDK_VERSION, &description,
+        swapChain_.GetAddressOf(), device_.GetAddressOf(), nullptr, context_.GetAddressOf());
+    if (FAILED(result)) {
+        result = D3D11CreateDeviceAndSwapChain(
+            nullptr, D3D_DRIVER_TYPE_WARP, nullptr, flags, levels, 2, D3D11_SDK_VERSION, &description,
+            swapChain_.GetAddressOf(), device_.GetAddressOf(), nullptr, context_.GetAddressOf());
+    }
+    return SUCCEEDED(result);
+}
+
+void App::CreateRenderTarget() {
+    if (!swapChain_ || !device_) return;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> backBuffer;
+    if (FAILED(swapChain_->GetBuffer(0, IID_PPV_ARGS(backBuffer.GetAddressOf())))) return;
+    device_->CreateRenderTargetView(backBuffer.Get(), nullptr, renderTarget_.GetAddressOf());
+}
+
+void App::CleanupRenderTarget() { renderTarget_.Reset(); }
+
+void App::ResizeSwapChain() {
+    if (!swapChain_) return;
+    ImGui_ImplDX11_InvalidateDeviceObjects();
+    CleanupRenderTarget();
+    RECT client{};
+    GetClientRect(hwnd_, &client);
+    const UINT width = static_cast<UINT>(std::max<int>(1, client.right - client.left));
+    const UINT height = static_cast<UINT>(std::max<int>(1, client.bottom - client.top));
+    swapChain_->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0);
+    CreateRenderTarget();
+    ImGui_ImplDX11_CreateDeviceObjects();
+}
+
+// One layout function for every visible state: centred tutorial card, full
+// menu, or the compact F6 small window. No open/close animation.
+void App::ApplyWindowLayout() {
+    if (!hwnd_ || invis_ || locked_) return;
+    if (hidden_ || trayHidden_) {
+        ShowWindow(hwnd_, SW_HIDE);
+        return;
+    }
+
+    // Visible windows are normal app windows (taskbar entry, Alt-Tab), except
+    // when "Hide from taskbar" is on: WS_EX_TOOLWINDOW removes the taskbar
+    // button and Alt-Tab entry and keeps the window usable. Invis and F3
+    // remove them from view too. A locked HUD stays click-through so mouse
+    // input goes to the game under it.
+    LONG_PTR exStyle = GetWindowLongPtrW(hwnd_, GWL_EXSTYLE);
+    exStyle &= ~(WS_EX_TRANSPARENT | WS_EX_NOACTIVATE);
+    if (cfg_.hideFromTaskbar) {
+        exStyle |= WS_EX_TOOLWINDOW;
+    } else {
+        exStyle &= ~static_cast<LONG_PTR>(WS_EX_TOOLWINDOW);
+    }
+    clickThrough_ = hudMode_ && cfg_.hudLocked;
+    exStyle = HudClickThroughStyle(exStyle, clickThrough_);
+    SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, exStyle);
+    if (clickThrough_) SetLayeredWindowAttributes(hwnd_, 0, 255, LWA_ALPHA);
+    appliedHudLocked_ = cfg_.hudLocked;
+    appliedHideFromTaskbar_ = cfg_.hideFromTaskbar;
+
+    // The Setup window is a normal draggable window: it opens centred the
+    // first time, then reopens where it was left, anywhere on the monitor.
+    // The full menu and HUD use the monitor that owns their saved position.
+    RECT primaryWork{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &primaryWork, 0);
+
+    int width = 0;
+    int height = 0;
+    int x = primaryWork.left;
+    int y = primaryWork.top;
+
+    if (tutorialActive_ || analyzerActive_) {
+        // Setup and the Wall Color Analyzer are normal draggable windows:
+        // centred the first time, then reopened where they were left.
+        const bool analyzer = analyzerActive_;
+        const int savedPosX = analyzer ? cfg_.analyzerX : cfg_.setupX;
+        const int savedPosY = analyzer ? cfg_.analyzerY : cfg_.setupY;
+        const bool setupSaved = !(savedPosX == -1 && savedPosY == -1);
+        RECT work = setupSaved ? WorkAreaForWindowAt(savedPosX, savedPosY,
+                                                     static_cast<int>(std::lround(kSetupWidth * scale_)),
+                                                     static_cast<int>(std::lround(kSetupHeight * scale_)))
+                               : primaryWork;
+        if (!setupSaved) work = primaryWork;
+        const int workW = std::max<int>(240, work.right - work.left);
+        const int workH = std::max<int>(200, work.bottom - work.top);
+        width = std::min(static_cast<int>(std::lround(kSetupWidth * scale_)), std::max(240, workW));
+        height = std::min(static_cast<int>(std::lround(kSetupHeight * scale_)), std::max(200, workH));
+        if (setupSaved) {
+            x = std::clamp(savedPosX, static_cast<int>(work.left),
+                           static_cast<int>(work.left) + workW - width);
+            y = std::clamp(savedPosY, static_cast<int>(work.top),
+                           static_cast<int>(work.top) + workH - height);
+        } else {
+            x = work.left + (workW - width) / 2;
+            y = work.top + (workH - height) / 2;
+        }
+        if (analyzer) {
+            cfg_.analyzerX = x;
+            cfg_.analyzerY = y;
+        } else {
+            cfg_.setupX = x;
+            cfg_.setupY = y;
+        }
+    } else {
+        // Minimums are logical (100% DPI) sizes, scaled to the current DPI and
+        // then capped to the monitor work area. A window restored on another
+        // monitor or DPI can therefore never become smaller than its content.
+        int menuW = cfg_.panelW > 0 ? cfg_.panelW : static_cast<int>(std::lround(kMenuWidth * scale_));
+        int menuH = cfg_.panelH > 0 ? cfg_.panelH : static_cast<int>(std::lround(kMenuHeight * scale_));
+        const RECT menuWork = WorkAreaForWindowAt(cfg_.panelX, cfg_.panelY, menuW, menuH);
+        const int menuWorkWidth = std::max<int>(240, menuWork.right - menuWork.left);
+        const int menuWorkHeight = std::max<int>(240, menuWork.bottom - menuWork.top);
+        const int menuMaxW = std::max(1, menuWorkWidth - 16);
+        const int menuMaxH = std::max(1, menuWorkHeight - 16);
+        const int menuMinW = std::min(
+            menuMaxW, std::max(kMinPanelW, static_cast<int>(std::lround(kMinPanelW * scale_))));
+        const int menuMinH = std::min(
+            menuMaxH, std::max(kMinPanelH, static_cast<int>(std::lround(kMinPanelH * scale_))));
+        menuW = std::clamp(menuW, menuMinW, menuMaxW);
+        menuH = std::clamp(menuH, menuMinH, menuMaxH);
+        const int panelX = std::clamp(cfg_.panelX, static_cast<int>(menuWork.left),
+                                      static_cast<int>(menuWork.left) + menuWorkWidth - menuW);
+        const int panelY = std::clamp(cfg_.panelY, static_cast<int>(menuWork.top),
+                                      static_cast<int>(menuWork.top) + menuWorkHeight - menuH);
+        cfg_.panelX = panelX;
+        cfg_.panelY = panelY;
+        if (hudMode_) {
+            const bool hudSaved = !(cfg_.hudX == -1 && cfg_.hudY == -1);
+            int hudWantedW = cfg_.hudW > 0 ? cfg_.hudW : static_cast<int>(std::lround(kHudWidth * scale_));
+            int hudWantedH = cfg_.hudH > 0 ? cfg_.hudH : static_cast<int>(std::lround(kHudHeight * scale_));
+            const RECT hudWork = hudSaved ? WorkAreaForWindowAt(cfg_.hudX, cfg_.hudY, hudWantedW, hudWantedH)
+                                          : menuWork;
+            const int hudWorkWidth = std::max<int>(240, hudWork.right - hudWork.left);
+            const int hudWorkHeight = std::max<int>(240, hudWork.bottom - hudWork.top);
+            const int hudMinW = std::min(
+                hudWorkWidth, std::max(kMinHudW, static_cast<int>(std::lround(kMinHudW * scale_))));
+            const int hudMinH = std::min(
+                hudWorkHeight, std::max(kMinHudH, static_cast<int>(std::lround(kMinHudH * scale_))));
+            width = std::clamp(hudWantedW, hudMinW, hudWorkWidth);
+            height = std::clamp(hudWantedH, hudMinH, hudWorkHeight);
+            if (hudSaved) {
+                // Saved HUD position from the last drag (restored on launch),
+                // including negative coordinates on a left-side monitor.
+                x = std::clamp(cfg_.hudX, static_cast<int>(hudWork.left),
+                               static_cast<int>(hudWork.left) + hudWorkWidth - width);
+                y = std::clamp(cfg_.hudY, static_cast<int>(hudWork.top),
+                               static_cast<int>(hudWork.top) + hudWorkHeight - height);
+            } else {
+                x = std::clamp(panelX + menuW - width, static_cast<int>(menuWork.left),
+                               static_cast<int>(menuWork.left) + menuWorkWidth - width);
+                y = std::clamp(panelY, static_cast<int>(menuWork.top),
+                               static_cast<int>(menuWork.top) + menuWorkHeight - height);
+            }
+            cfg_.hudX = x;
+            cfg_.hudY = y;
+        } else {
+            width = menuW;
+            height = menuH;
+            x = panelX;
+            y = panelY;
+        }
+    }
+
+    SetWindowPos(hwnd_, HWND_TOPMOST, x, y, width, height, SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
+    resizePending_ = true;
+    ApplyWindowRounding();
+    ShowWindow(hwnd_, SW_SHOWNORMAL);
+    SetForegroundWindow(hwnd_);
+    SetFocus(hwnd_);
+}
+
+// Main window corners. On Windows 11 (build 22000+) DWM can round an opaque
+// borderless window itself, and those corners are antialiased and smooth. A
+// Win32 window region has hard pixel edges, so it is only the fallback for
+// older Windows versions where DWM corner rounding is not available.
+void App::ApplyWindowRounding() {
+    if (!hwnd_ || invis_ || hidden_) return;
+    const bool rounded = cfg_.windowRounding > 0;
+    const DWORD cornerPref =
+        !rounded ? 1u /* DWMWCP_DONOTROUND */
+                 : (cfg_.windowRounding >= 12 ? 2u /* DWMWCP_ROUND */ : 3u /* DWMWCP_ROUNDSMALL */);
+    const HRESULT hr = DwmSetWindowAttribute(hwnd_, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &cornerPref,
+                                             sizeof(cornerPref));
+    if (SUCCEEDED(hr)) {
+        // No hairline system border around the rounded shape.
+        const DWORD borderColor = 0xFFFFFFFEu; // DWMWA_COLOR_NONE
+        DwmSetWindowAttribute(hwnd_, 34 /* DWMWA_BORDER_COLOR */, &borderColor, sizeof(borderColor));
+        // Let DWM draw the corners: old region shapes must be removed.
+        SetWindowRgn(hwnd_, nullptr, TRUE);
+    } else if (!rounded) {
+        SetWindowRgn(hwnd_, nullptr, TRUE);
+    } else {
+        RECT rectangle{};
+        if (!GetWindowRect(hwnd_, &rectangle)) return;
+        const int width = std::max(1, static_cast<int>(rectangle.right - rectangle.left));
+        const int height = std::max(1, static_cast<int>(rectangle.bottom - rectangle.top));
+        const int radius = std::clamp(static_cast<int>(std::lround(cfg_.windowRounding * scale_)), 1,
+                                      std::min(width, height) / 2);
+        HRGN region = CreateRoundRectRgn(0, 0, width + 1, height + 1, radius * 2, radius * 2);
+        if (region && !SetWindowRgn(hwnd_, region, TRUE)) DeleteObject(region);
+    }
+    // Force DWM to recompute the non-client frame after changing the corner
+    // attributes on a window whose size did not change.
+    SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    SendMessageW(hwnd_, WM_NCACTIVATE, TRUE, 0);
+    appliedWindowRounding_ = cfg_.windowRounding;
+}
+
+void App::ApplyGateWindow() {
+    if (!hwnd_) return;
+
+    LONG_PTR exStyle = GetWindowLongPtrW(hwnd_, GWL_EXSTYLE);
+    exStyle &= ~(WS_EX_TRANSPARENT | WS_EX_NOACTIVATE);
+    if (cfg_.hideFromTaskbar) {
+        exStyle |= WS_EX_TOOLWINDOW;
+    } else {
+        exStyle &= ~static_cast<LONG_PTR>(WS_EX_TOOLWINDOW);
+    }
+    SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, exStyle);
+    appliedHideFromTaskbar_ = cfg_.hideFromTaskbar;
+    clickThrough_ = false;
+
+    RECT work{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    const int workWidth = std::max<int>(240, work.right - work.left);
+    const int workHeight = std::max<int>(240, work.bottom - work.top);
+    int width = std::min(static_cast<int>(std::lround(kGateWidth * scale_)), std::max(240, workWidth - 16));
+    int height = std::min(static_cast<int>(std::lround(kGateHeight * scale_)), std::max(240, workHeight - 16));
+    const int x = work.left + (workWidth - width) / 2;
+    const int y = work.top + (workHeight - height) / 2;
+
+    SetWindowPos(hwnd_, HWND_TOPMOST, x, y, width, height, SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
+    resizePending_ = true;
+    ApplyWindowRounding();
+    ShowWindow(hwnd_, SW_SHOWNORMAL);
+    SetForegroundWindow(hwnd_);
+    SetFocus(hwnd_);
+}
+
+// Auto-arm: the app arms itself as soon as the key is accepted (returning
+// user) and after the tutorial is done or skipped. F5 stays a manual toggle.
+void App::TryAutoArm() {
+    if (!wantAutoArm_) return;
+    wantAutoArm_ = false;
+    if (!engine_.Enabled()) engine_.SetEnabled(true);
+}
+
+void App::StartFeatures() {
+    if (featuresStarted_) return;
+    hotkeys_ = HotkeyManager::RegisterAll(hwnd_, cfg_);
+    hotkeysCfg_ = cfg_;
+    engine_.SetConfig(cfg_);
+    engineCfg_ = cfg_;
+    engine_.Start(hwnd_);
+    featuresStarted_ = true;
+    locked_ = false;
+    hidden_ = false;
+    invis_ = false;
+    trayHidden_ = false;
+    hudMode_ = g_launch.hudMode;
+    analyzerActive_ = false;
+    analyzerStep_ = 0;
+    analyzerStatus_ = kAnalyzerPrompt;
+#if PM_SECRET
+    // Runtime Broker starts hidden so Task Manager shows it under background
+    // processes. Hotkeys still work; F6 opens the menu.
+    tutorialActive_ = false;
+    wantAutoArm_ = true;
+    TryAutoArm();
+    hidden_ = true;
+    ShowWindow(hwnd_, SW_HIDE);
+#else
+    tutorialActive_ = !cfg_.tutorialDone;
+    wantAutoArm_ = !tutorialActive_;
+    if (tutorialActive_) {
+        setupStep_ = 0;
+        setupStatus_ = 0;
+        setupFound_ = false;
+        setupStartMs_ = MsNow();
+        setupPickQueued_ = true;
+    }
+    TryAutoArm();
+    ApplyWindowLayout();
+#endif
+    resizePending_ = true;
+    nextTrimMs_ = MsNow() + 2500;
+}
+
+void App::LockForLicense() {
+    invis_ = false;
+    if (hwnd_) {
+        RemovePropW(hwnd_, PM_INVIS_PROP);
+        ShowWindow(hwnd_, SW_HIDE);
+    }
+    wantAutoArm_ = false;
+    engine_.SetEnabled(false);
+    engine_.Stop();
+    if (featuresStarted_) {
+        HotkeyManager::UnregisterAll(hwnd_);
+        featuresStarted_ = false;
+    }
+    boxOverlay_.SetVisible(false);
+    analyzerBox_.SetVisible(false);
+    locked_ = true;
+    hidden_ = false;
+    hudMode_ = false;
+    tutorialActive_ = false;
+    analyzerActive_ = false;
+    setupPickQueued_ = false;
+    const LicenseStatus status = license_.Status();
+    gateMessage_ = status.state == LicenseState::Tampered ? T(S_ERR_TAMPER) : T(S_ERR_EXPIRED_KEY);
+    gui_.ResetGate();
+    ApplyGateWindow();
+}
+
+void App::TickGate() {
+    if (!renderTarget_) return;
+
+    ImGui_ImplDX11_NewFrame();
+    ImGui_ImplWin32_NewFrame();
+    ImGui::NewFrame();
+    GuiOutputs outputs;
+    gui_.DrawGate(gateMessage_.c_str(), outputs);
+    ImGui::Render();
+
+    const float clear[4] = {0.070f, 0.074f, 0.084f, 1.0f};
+    context_->OMSetRenderTargets(1, renderTarget_.GetAddressOf(), nullptr);
+    context_->ClearRenderTargetView(renderTarget_.Get(), clear);
+    ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+    swapChain_->Present(1, 0);
+    ++framesRendered_;
+    lastRender_ = std::chrono::steady_clock::now();
+
+    if (outputs.activate) {
+        std::string errorCode;
+        if (license_.Activate(outputs.activationKey, errorCode)) {
+            gateMessage_.clear();
+            gui_.ResetGate();
+            StartFeatures();
+        } else {
+            gateMessage_ = errorCode == "empty" ? T(S_ERR_EMPTY_KEY) : T(S_ERR_INVALID_KEY);
+        }
+    }
+    if (outputs.requestExit) PostMessageW(hwnd_, WM_CLOSE, 0, 0);
+}
+
+// F6: switch between the full menu and the compact small window. If the
+// window was hidden with F3, F6 brings it back.
+void App::ToggleMenu() {
+    if (invis_ || locked_ || trayHidden_) return;
+    if (hidden_) {
+        hidden_ = false;
+        notice_.clear();
+        ApplyWindowLayout();
+        return;
+    }
+    if (hwnd_) {
+        // Remember where the window was before switching between menu and HUD.
+        RECT wr{};
+        if (GetWindowRect(hwnd_, &wr)) {
+            if (hudMode_) {
+                cfg_.hudX = wr.left;
+                cfg_.hudY = wr.top;
+            } else {
+                cfg_.panelX = wr.left;
+                cfg_.panelY = wr.top;
+            }
+        }
+    }
+    hudMode_ = !hudMode_;
+    notice_.clear();
+    ApplyWindowLayout();
+}
+
+// Applies the HUD lock style without moving or resizing the window.
+void App::ApplyClickThroughState() {
+    if (!hwnd_ || invis_ || hidden_ || locked_) return;
+    clickThrough_ = hudMode_ && cfg_.hudLocked;
+    LONG_PTR exStyle = GetWindowLongPtrW(hwnd_, GWL_EXSTYLE);
+    exStyle &= ~static_cast<LONG_PTR>(WS_EX_NOACTIVATE);
+    if (cfg_.hideFromTaskbar) {
+        exStyle |= WS_EX_TOOLWINDOW;
+    } else {
+        exStyle &= ~static_cast<LONG_PTR>(WS_EX_TOOLWINDOW);
+    }
+    exStyle = HudClickThroughStyle(exStyle, clickThrough_);
+    SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, exStyle);
+    if (clickThrough_) SetLayeredWindowAttributes(hwnd_, 0, 255, LWA_ALPHA);
+    SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    appliedHudLocked_ = cfg_.hudLocked;
+    appliedHideFromTaskbar_ = cfg_.hideFromTaskbar;
+}
+
+void App::ToggleInvis() {
+    if (!hwnd_ || hidden_ || locked_ || trayHidden_) return;
+    requestToggle_ = false;
+    requestBox_ = false;
+    requestPickSlot_ = -1;
+    requestMenu_ = false;
+    if (!invis_) {
+        // Save the current menu/HUD position before the window is hidden.
+        SaveConfig(false);
+        // Invis on: only hide the app/HUD in place. The normal process stays
+        // listed in Task Manager with its normal name and icon; macros and
+        // hotkeys keep working. F4 brings the window back.
+        invis_ = true;
+        SetNotice(T(S_NOTICE_INVIS_ON));
+        boxOverlay_.SetVisible(false);
+        ShowWindow(hwnd_, SW_HIDE);
+    } else {
+        invis_ = false;
+        ApplyWindowRounding();
+        if (!hidden_ && !trayHidden_) {
+            ApplyWindowLayout();
+            SetForegroundWindow(hwnd_);
+            SetFocus(hwnd_);
+        }
+        SetNotice(T(S_NOTICE_INVIS_OFF));
+    }
+    UpdateScanBox();
+}
+
+void App::AddTrayIcon() {
+    if (trayAdded_ || !hwnd_) return;
+    NOTIFYICONDATAW data{};
+    data.cbSize = sizeof(data);
+    data.hWnd = hwnd_;
+    data.uID = 1;
+    data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+    data.uCallbackMessage = kTrayCallbackMessage;
+    if (!trayIcon_) {
+        trayIcon_ = static_cast<HICON>(LoadImageW(instance_, MAKEINTRESOURCEW(1), IMAGE_ICON,
+                                                 GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON),
+                                                 LR_DEFAULTCOLOR));
+        if (!trayIcon_) trayIcon_ = LoadIconW(nullptr, IDI_APPLICATION);
+    }
+    data.hIcon = trayIcon_;
+    lstrcpynW(data.szTip, kWindowTitle, static_cast<int>(std::size(data.szTip)));
+    if (Shell_NotifyIconW(NIM_ADD, &data) || Shell_NotifyIconW(NIM_MODIFY, &data)) trayAdded_ = true;
+}
+
+void App::RemoveTrayIcon() {
+    if (!trayAdded_ || !hwnd_) {
+        trayAdded_ = false;
+        return;
+    }
+    NOTIFYICONDATAW data{};
+    data.cbSize = sizeof(data);
+    data.hWnd = hwnd_;
+    data.uID = 1;
+    Shell_NotifyIconW(NIM_DELETE, &data);
+    trayAdded_ = false;
+}
+
+// Hide to system tray: the window, taskbar button and tray icon follow the
+// option both ways. While hidden to the tray nothing renders (0 frames).
+void App::ApplyTrayState() {
+    if (!hwnd_) return;
+    if (cfg_.hideToTray && !invis_ && !hidden_ && !locked_) {
+        if (!trayHidden_) {
+            trayHidden_ = true;
+            AddTrayIcon();
+            ShowWindow(hwnd_, SW_HIDE);
+        }
+    } else {
+        RemoveTrayIcon();
+        if (trayHidden_) {
+            trayHidden_ = false;
+            if (!hidden_ && !invis_ && !locked_) ApplyWindowLayout();
+        }
+    }
+    appliedHideToTray_ = cfg_.hideToTray;
+}
+
+void App::ShowFromTray() {
+    cfg_.hideToTray = false;
+    appliedHideToTray_ = false;
+    RemoveTrayIcon();
+    trayHidden_ = false;
+    SaveConfig(false);
+    if (!hidden_ && !invis_ && !locked_) {
+        ApplyWindowLayout();
+        SetForegroundWindow(hwnd_);
+    }
+}
+
+// Hide from taskbar: WS_EX_TOOLWINDOW removes the taskbar button and the
+// Alt-Tab entry; the window stays visible and usable. Reversed when off.
+void App::ApplyTaskbarStyle() {
+    if (!hwnd_ || invis_ || hidden_ || locked_ || trayHidden_) return;
+    LONG_PTR exStyle = GetWindowLongPtrW(hwnd_, GWL_EXSTYLE);
+    exStyle &= ~static_cast<LONG_PTR>(WS_EX_NOACTIVATE);
+    if (cfg_.hideFromTaskbar) {
+        exStyle |= WS_EX_TOOLWINDOW;
+    } else {
+        exStyle &= ~static_cast<LONG_PTR>(WS_EX_TOOLWINDOW);
+    }
+    exStyle = HudClickThroughStyle(exStyle, hudMode_ && cfg_.hudLocked);
+    SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, exStyle);
+    // Re-show so the shell adds or removes the taskbar button right away.
+    ShowWindow(hwnd_, SW_HIDE);
+    ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+    SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    appliedHideFromTaskbar_ = cfg_.hideFromTaskbar;
+}
+
+// F3: hide/show the window. The scan box stays visible if it is switched on.
+void App::ToggleHidden() {
+    if (invis_ || locked_ || trayHidden_) return;
+    // Save the current menu/HUD position before the window is hidden.
+    if (!hidden_) SaveConfig(false);
+    hidden_ = !hidden_;
+    notice_.clear();
+    if (hidden_) {
+        ShowWindow(hwnd_, SW_HIDE);
+    } else {
+        ApplyWindowLayout();
+    }
+    UpdateScanBox();
+    requestToggle_ = false;
+    requestBox_ = false;
+    requestPickSlot_ = -1;
+    requestMenu_ = false;
+}
+
+void App::ToggleEnabled() {
+    if (!cfg_.configured || !cfg_.target[0].set || !cfg_.target[1].set) {
+        SetNotice(T(S_SETUP_INCOMPLETE));
+        return;
+    }
+    wantAutoArm_ = false; // manual choice wins over auto-arm
+    const bool enable = !engine_.Enabled();
+    engine_.SetEnabled(enable);
+    if (enable) {
+        SetNotice(T(S_NOTICE_ARMED));
+    } else {
+        SetNotice(T(S_NOTICE_DISARMED));
+    }
+}
+
+void App::ToggleScanBox() {
+    cfg_.drawBox = !cfg_.drawBox;
+    UpdateScanBox();
+}
+
+void App::SetNotice(std::string text) { notice_ = std::move(text); }
+
+void App::OpenColorPicker(int slot) {
+    const bool wasVisible = IsWindowVisible(hwnd_) != FALSE;
+    const bool boxWasVisible = cfg_.drawBox && boxOverlay_.Visible();
+    const bool macroWasEnabled = engine_.Enabled();
+    slot = std::clamp(slot, 0, 1);
+
+    if (macroWasEnabled) engine_.SetEnabled(false);
+    engine_.Stop();
+    if (wasVisible) ShowWindow(hwnd_, SW_HIDE);
+    if (boxWasVisible) boxOverlay_.SetVisible(false);
+    DwmFlush();
+    Sleep(90);
+
+    TargetColor color;
+    std::string error;
+    const bool picked = PickScreenColor(instance_, slot, color, error);
+
+    if (wasVisible && !hidden_) {
+        ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+    }
+    if (boxWasVisible) boxOverlay_.SetVisible(true);
+
+    if (picked) {
+        cfg_.target[slot] = color;
+        // No colour value in the notice line: values live only in Advanced
+        // Settings with the manual picker.
+        SetNotice(Fmt(S_NOTICE_PICKED, T(slot == 0 ? S_FULL_HP : S_HALF_HP)));
+    } else {
+        SetNotice(error.empty() ? T(S_NOTICE_PICK_CANCELLED) : Fmt(S_NOTICE_PICK_FAILED, error));
+    }
+
+    engine_.SetConfig(cfg_);
+    engineCfg_ = cfg_;
+    engine_.Start(hwnd_);
+    if (macroWasEnabled) engine_.SetEnabled(true);
+    TryAutoArm();
+
+    requestToggle_ = false;
+    requestBox_ = false;
+    requestMenu_ = false;
+    requestHide_ = false;
+    requestPickSlot_ = -1;
+}
+
+// Wall Color Analyzer (F1): the key no longer runs the old silent instant
+// pick. The first F1 press opens the analyzer window and shows a movable,
+// resizable box on screen. F1 (or the Scan button) then runs the same Auto
+// Pick scan inside the box: step 1 sets the full health colour, step 2 sets
+// the damaged colour. The colours save exactly as Auto Pick saved them.
+void App::TriggerAnalyzer() {
+    if (locked_ || invis_ || tutorialActive_) return;
+    if (!analyzerActive_) {
+        if (trayHidden_) {
+            RemoveTrayIcon();
+            trayHidden_ = false;
+        }
+        hidden_ = false;
+        analyzerActive_ = true;
+        analyzerStatus_ = kAnalyzerPrompt;
+        analyzerFound_ = false;
+        analyzerStartMs_ = MsNow();
+        ApplyWindowLayout();
+        UpdateScanBox();
+        return;
+    }
+    switch (analyzerStatus_) {
+    case kAnalyzerPrompt:
+    case kAnalyzerNotFound:
+        StartAnalyzerScan();
+        break;
+    case kAnalyzerStep1Done:
+        // Reopen for step 2: the box comes back where it was left.
+        analyzerStep_ = 1;
+        analyzerStatus_ = kAnalyzerPrompt;
+        analyzerFound_ = false;
+        analyzerStartMs_ = MsNow();
+        UpdateScanBox();
+        break;
+    case kAnalyzerStep2Done:
+        CloseAnalyzer();
+        break;
+    default:
+        break; // already analyzing
+    }
+}
+
+void App::StartAnalyzerScan() {
+    analyzerStatus_ = kAnalyzerAnalyzing;
+    analyzerFound_ = false;
+    RunAnalyzerScan();
+    analyzerStartMs_ = MsNow();
+    UpdateScanBox();
+}
+
+// One analyzer scan run: same capture and detection as Auto Pick, limited to
+// the analyzer box. The picked colour is stored in the step's slot and saved
+// the same way Auto Pick saves it.
+void App::RunAnalyzerScan() {
+    if (!hwnd_) return;
+    const bool wasVisible = IsWindowVisible(hwnd_) != FALSE;
+    const bool macroWasEnabled = engine_.Enabled();
+    if (macroWasEnabled) engine_.SetEnabled(false);
+    engine_.Stop();
+    if (wasVisible) ShowWindow(hwnd_, SW_HIDE);
+    analyzerBox_.SetVisible(false);
+    DwmFlush();
+    Sleep(90);
+
+    int originX = 0, originY = 0, width = 0, height = 0, stride = 0;
+    std::vector<std::uint8_t> pixels;
+    std::string error;
+    AutoPickResult result;
+    const bool captured = CaptureScreenForAutoPick(originX, originY, width, height, pixels, stride, error);
+    if (captured) {
+        const RECT roi{cfg_.analyzerBox.left - originX, cfg_.analyzerBox.top - originY,
+                       cfg_.analyzerBox.right - originX, cfg_.analyzerBox.bottom - originY};
+        DetectHealthBar(pixels.data(), width, height, stride, result, &roi);
+    }
+
+    if (wasVisible && !hidden_) {
+        ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+        SetForegroundWindow(hwnd_);
+        SetFocus(hwnd_);
+    }
+
+    if (result.found) {
+        cfg_.target[analyzerStep_ == 0 ? 0 : 1] = result.color;
+        analyzerFound_ = true;
+        SaveConfig(false);
+    }
+
+    engine_.SetConfig(cfg_);
+    engineCfg_ = cfg_;
+    engine_.Start(hwnd_);
+    if (macroWasEnabled) engine_.SetEnabled(true);
+    TryAutoArm();
+}
+
+void App::UpdateAnalyzer() {
+    if (!analyzerActive_) return;
+    if (analyzerStatus_ == kAnalyzerAnalyzing && MsNow() - analyzerStartMs_ >= kSetupAnalyzeMs) {
+        analyzerStatus_ = analyzerFound_ ? (analyzerStep_ == 0 ? kAnalyzerStep1Done : kAnalyzerStep2Done)
+                                         : kAnalyzerNotFound;
+    }
+    // Keep the saved analyzer box in sync with the on-screen drag/resize.
+    const RECT& b = analyzerBox_.Box();
+    if (b.right > b.left && b.bottom > b.top) cfg_.analyzerBox = b;
+}
+
+// Esc or Close: the box hides. Colours already detected stay. Step 1 done
+// means the next F1 opens at step 2; step 2 done means the next F1 starts again.
+void App::CloseAnalyzer() {
+    if (!analyzerActive_) {
+        analyzerBox_.SetVisible(false);
+        return;
+    }
+    const RECT& b = analyzerBox_.Box();
+    if (b.right > b.left && b.bottom > b.top) cfg_.analyzerBox = b;
+    analyzerActive_ = false;
+    if (analyzerStep_ == 0 && analyzerStatus_ == kAnalyzerStep1Done) {
+        analyzerStep_ = 1;
+    } else if (analyzerStatus_ == kAnalyzerStep2Done) {
+        analyzerStep_ = 0;
+    } // analyzing or not found keeps the current step
+    analyzerStatus_ = kAnalyzerPrompt;
+    analyzerFound_ = false;
+    analyzerBox_.SetVisible(false);
+    if (hwnd_ && !locked_ && !hidden_ && !invis_ && !trayHidden_) {
+        ApplyWindowLayout();
+        SetForegroundWindow(hwnd_);
+        SetFocus(hwnd_);
+    }
+    UpdateScanBox();
+    SaveConfig(false);
+}
+
+// Setup wizard step start: shows "Analyzing" and queues one Auto Pick run for
+// the current step (step 0 = full health colour, step 1 = damaged colour).
+void App::StartSetupStep(int step) {
+    setupStep_ = std::clamp(step, 0, 1);
+    setupStatus_ = 0;
+    setupFound_ = false;
+    setupStartMs_ = MsNow();
+    setupPickQueued_ = true;
+}
+
+// One Setup Auto Pick run. The window hides for the screenshot, the scan box
+// stays visible on screen. The step decides the colour slot; the picked colour
+// is never shown in Setup.
+void App::RunSetupPick() {
+    if (!hwnd_) return;
+    const bool wasVisible = IsWindowVisible(hwnd_) != FALSE;
+    const bool macroWasEnabled = engine_.Enabled();
+    if (macroWasEnabled) engine_.SetEnabled(false);
+    engine_.Stop();
+    if (wasVisible) ShowWindow(hwnd_, SW_HIDE);
+    DwmFlush();
+    Sleep(90);
+
+    int originX = 0, originY = 0, width = 0, height = 0, stride = 0;
+    std::vector<std::uint8_t> pixels;
+    std::string error;
+    AutoPickResult result;
+    const bool captured = CaptureScreenForAutoPick(originX, originY, width, height, pixels, stride, error);
+    if (captured) DetectHealthBar(pixels.data(), width, height, stride, result);
+
+    if (wasVisible && !hidden_) {
+        ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+        SetForegroundWindow(hwnd_);
+    }
+
+    if (result.found) {
+        cfg_.target[setupStep_ == 0 ? 0 : 1] = result.color;
+        setupFound_ = true;
+        SaveConfig(false);
+    } else {
+        setupFound_ = false;
+    }
+
+    engine_.SetConfig(cfg_);
+    engineCfg_ = cfg_;
+    engine_.Start(hwnd_);
+    if (macroWasEnabled) engine_.SetEnabled(true);
+}
+
+void App::UpdateSetup() {
+    if (!tutorialActive_) return;
+    if (setupPickQueued_) {
+        setupPickQueued_ = false;
+        RunSetupPick();
+    }
+    if (setupStatus_ == 0 && MsNow() - setupStartMs_ >= kSetupAnalyzeMs) {
+        setupStatus_ = setupFound_ ? 1 : 2;
+    }
+}
+
+void App::CloseSetup(bool finished) {
+    tutorialActive_ = false;
+    setupPickQueued_ = false;
+    cfg_.tutorialDone = true;
+    if (finished) SetNotice(T(S_NOTICE_TUTORIAL_DONE));
+    hudMode_ = false;
+    wantAutoArm_ = true; // arm right after Setup is done or skipped
+    TryAutoArm();
+    ApplyWindowLayout(); // move back to the menu's saved position first
+    UpdateScanBox();
+    SaveConfig(false);
+}
+
+void App::ProcessHotkeys() {
+    if (gui_.RecordingKey()) {
+        requestToggle_ = false;
+        requestBox_ = false;
+        requestPickSlot_ = -1;
+        requestAutoPick_ = false;
+        requestMenu_ = false;
+        requestHide_ = false;
+        requestInvis_ = false;
+        requestHudLock_ = false;
+        return;
+    }
+    if (requestHide_.exchange(false)) {
+        ToggleHidden();
+        return;
+    }
+    if (requestInvis_.exchange(false)) {
+        ToggleInvis();
+        if (invis_) return;
+    }
+    if (requestHudLock_.exchange(false)) {
+        cfg_.hudLocked = !cfg_.hudLocked;
+        ApplyClickThroughState();
+        SaveConfig(false);
+    }
+    if (requestToggle_.exchange(false)) ToggleEnabled();
+    if (requestBox_.exchange(false)) ToggleScanBox();
+    if (requestAutoPick_.exchange(false)) {
+        TriggerAnalyzer();
+        return;
+    }
+    const int pickSlot = requestPickSlot_.exchange(-1);
+    if (pickSlot >= 0) OpenColorPicker(pickSlot);
+    if (requestMenu_.exchange(false)) ToggleMenu();
+}
+
+void App::ApplyGuiOutputs(const GuiOutputs& outputs) {
+    if (outputs.requestExit) {
+        PostMessageW(hwnd_, WM_CLOSE, 0, 0);
+        return;
+    }
+    if (outputs.toggleInvis) {
+        ToggleInvis();
+        return;
+    }
+    if (outputs.toggleHud) {
+        ToggleMenu();
+        return;
+    }
+    if (outputs.toggleHudLock) {
+        cfg_.hudLocked = !cfg_.hudLocked;
+        ApplyClickThroughState();
+        SaveConfig(false);
+    }
+    if (outputs.toggleEnabled) ToggleEnabled();
+    if (outputs.requestReset) {
+        SetNotice(T(S_NOTICE_RESET));
+        engineCfg_ = AppConfig{};
+        engine_.SetConfig(cfg_);
+        engineCfg_ = cfg_;
+        hotkeys_ = HotkeyManager::RegisterAll(hwnd_, cfg_);
+        hotkeysCfg_ = cfg_;
+        UpdateScanBox();
+    }
+    if (outputs.setupNext) {
+        if (setupStep_ < 1) StartSetupStep(setupStep_ + 1);
+        else CloseSetup(true);
+    } else if (outputs.setupSkip) {
+        if (setupStep_ < 1) StartSetupStep(setupStep_ + 1);
+        else CloseSetup(false);
+    } else if (outputs.setupRedo) {
+        StartSetupStep(setupStep_);
+    }
+    if (outputs.pickColorSlot >= 0) {
+        OpenColorPicker(outputs.pickColorSlot);
+    }
+    if (outputs.autoPick) {
+        TriggerAnalyzer();
+    }
+    if (outputs.analyzerScan) TriggerAnalyzer();
+    if (outputs.analyzerClose) CloseAnalyzer();
+    // Opening or closing a menu section must not resize the whole app window.
+    // The window keeps its saved size and the section list scrolls inside it.
+}
+
+void App::UpdateEngineConfig() {
+    if (!SameSettings(cfg_, engineCfg_)) {
+        const bool boxMoved = cfg_.box.left != engineCfg_.box.left || cfg_.box.top != engineCfg_.box.top ||
+                              cfg_.box.right != engineCfg_.box.right || cfg_.box.bottom != engineCfg_.box.bottom;
+        engine_.SetConfig(cfg_);
+        engineCfg_ = cfg_;
+        if (boxMoved) engine_.RequestReinit();
+    }
+    if (!SameHotkeys(cfg_, hotkeysCfg_)) {
+        HotkeyManager::UnregisterAll(hwnd_);
+        hotkeys_ = HotkeyManager::RegisterAll(hwnd_, cfg_);
+        hotkeysCfg_ = cfg_;
+    }
+}
+
+// The scan box follows the DrawBox switch and Invis only. F3 (hide window)
+// leaves the scan box on screen so the macro can run with a clean desktop.
+void App::UpdateScanBox() {
+    const bool setupBox = tutorialActive_ && !invis_ && !locked_;
+    const bool analyzerOn = analyzerActive_ && !invis_ && !locked_;
+    const bool show = setupBox || (!analyzerOn && cfg_.drawBox && !invis_ && !locked_);
+    if (show) {
+        boxOverlay_.SetVisible(true);
+        const bool menuClosed = hidden_ || hudMode_;
+        const int roundness = TrackerRoundnessFor(menuClosed, cfg_.boxRoundness, cfg_.trackerRounding);
+        const bool triggerHeld = IsTriggerKeyDown(cfg_.autoShootKey) || IsTriggerKeyDown(cfg_.autoWallKey);
+        COLORREF colour = (cfg_.boxActiveColor && triggerHeld)
+                              ? RGB(cfg_.boxActiveR, cfg_.boxActiveG, cfg_.boxActiveB)
+                              : RGB(cfg_.boxR, cfg_.boxG, cfg_.boxB);
+        int thickness = cfg_.boxThickness;
+        if (setupBox) {
+            // Setup shows the scan box clearly on screen in red.
+            colour = RGB(255, 40, 40);
+            thickness = std::max(3, cfg_.boxThickness);
+        }
+        boxOverlay_.Update(cfg_.box, colour, thickness, roundness);
+    } else {
+        boxOverlay_.SetVisible(false);
+    }
+    // Wall Color Analyzer box: movable/resizable frame with handles. It is
+    // shown while the analyzer waits for a scan, while it analyzes and after
+    // a failed scan, and hidden after a found scan or when the analyzer closes.
+    const bool analyzerBoxShow =
+        analyzerOn && !hidden_ &&
+        (analyzerStatus_ == kAnalyzerPrompt || analyzerStatus_ == kAnalyzerAnalyzing ||
+         analyzerStatus_ == kAnalyzerNotFound);
+    if (analyzerBoxShow) {
+        // The on-screen box is the live source of truth (move/resize); it is
+        // saved to the config and re-applied from there after a drag ends.
+        if (analyzerBox_.Visible()) {
+            const RECT& liveBox = analyzerBox_.Box();
+            if (liveBox.right > liveBox.left && liveBox.bottom > liveBox.top) cfg_.analyzerBox = liveBox;
+        }
+        analyzerBox_.Update(cfg_.analyzerBox, scale_, RGB(255, 40, 40), 3);
+        analyzerBox_.SetVisible(true);
+    } else {
+        analyzerBox_.SetVisible(false);
+    }
+}
+
+void App::UpdatePanelFromWindow() {
+    if (!hwnd_ || !IsWindow(hwnd_)) return;
+    if (locked_ || hidden_ || invis_ || trayHidden_) return;
+    RECT rectangle{};
+    if (GetWindowRect(hwnd_, &rectangle)) {
+        if (tutorialActive_) {
+            // The Setup window keeps its own saved position.
+            cfg_.setupX = rectangle.left;
+            cfg_.setupY = rectangle.top;
+        } else if (analyzerActive_) {
+            // The Wall Color Analyzer window keeps its own saved position.
+            cfg_.analyzerX = rectangle.left;
+            cfg_.analyzerY = rectangle.top;
+        } else if (hudMode_) {
+            // The HUD keeps its own saved position.
+            cfg_.hudX = rectangle.left;
+            cfg_.hudY = rectangle.top;
+        } else {
+            cfg_.panelX = rectangle.left;
+            cfg_.panelY = rectangle.top;
+        }
+    }
+}
+
+void App::SaveConfig(bool announce) {
+    UpdatePanelFromWindow();
+    cfg_.configured = cfg_.target[0].set && cfg_.target[1].set;
+    std::string error;
+    if (!config_.Save(cfg_, error)) {
+        if (announce) SetNotice("Save failed: " + error);
+        return;
+    }
+    lastSaved_ = cfg_;
+    autoSaveRef_ = cfg_;
+    dirtySinceMs_ = 0;
+    if (announce) SetNotice(T(S_NOTICE_SAVED));
+}
+
+void App::Tick() {
+    if (resizePending_) {
+        resizePending_ = false;
+        ResizeSwapChain();
+        ApplyWindowRounding();
+    }
+    if (locked_) {
+        TickGate();
+        return;
+    }
+    if (!license_.Unlocked()) {
+        LockForLicense();
+        TickGate();
+        return;
+    }
+    license_.Heartbeat();
+
+    // Release unused pages now and then. Keeps idle RAM low while the private
+    // commit and the hot render path stay untouched. One early trim after start
+    // and then a sparse repeat, so the trim itself costs no measurable CPU.
+    const long long trimNow = MsNow();
+    if (nextTrimMs_ == 0) nextTrimMs_ = trimNow + 2500;
+    if (trimNow >= nextTrimMs_) {
+        TrimWorkingSet();
+        nextTrimMs_ = trimNow + 30000;
+    }
+
+    ProcessHotkeys();
+    if (invis_) {
+        WaitForMessages(1000);
+        return;
+    }
+    if (trayHidden_) {
+        WaitForMessages(1000);
+        return;
+    }
+    if (hidden_ && !cfg_.drawBox) {
+        // Window hidden and nothing on screen: sleep until a hotkey/message.
+        WaitForMessages(1000);
+        return;
+    }
+    const bool triggerHeld = IsTriggerKeyDown(cfg_.autoShootKey) || IsTriggerKeyDown(cfg_.autoWallKey);
+    if (hidden_) {
+        // Window hidden, scan box visible: redraw on config change, then sleep.
+        UpdateScanBox();
+        WaitForMessages(triggerHeld ? 15 : 500);
+        return;
+    }
+
+    if (appliedHideToTray_ != cfg_.hideToTray) {
+        ApplyTrayState();
+        if (trayHidden_ || invis_) return;
+    }
+    if (appliedHideFromTaskbar_ != cfg_.hideFromTaskbar) ApplyTaskbarStyle();
+    UpdateEngineConfig();
+    UpdateScanBox();
+    TryAutoArm();
+    if (appliedHudLocked_ != cfg_.hudLocked || clickThrough_ != (hudMode_ && cfg_.hudLocked)) {
+        ApplyClickThroughState();
+    }
+    if (cfg_.windowRounding != appliedWindowRounding_) ApplyWindowRounding();
+
+    if (gui_.TakeTutorialRequest()) {
+        tutorialActive_ = true;
+        hudMode_ = false;
+        ApplyWindowLayout();
+        StartSetupStep(0);
+    }
+    if (tutorialActive_) UpdateSetup();
+    if (analyzerActive_) UpdateAnalyzer();
+
+    // Track drags of the menu/HUD so auto-save persists their exact position,
+    // including positions on a second monitor.
+    UpdatePanelFromWindow();
+
+    // Auto-save shortly after any change so settings survive a crash or a
+    // forced close, and remember everything on the next launch.
+    if (!SameSettings(cfg_, autoSaveRef_)) {
+        autoSaveRef_ = cfg_;
+        dirtySinceMs_ = MsNow();
+    }
+    if (dirtySinceMs_ != 0 && MsNow() - dirtySinceMs_ > 600) {
+        SaveConfig(false);
+    }
+
+    const EngineStatus status = engine_.Status();
+    if (status.autoDisarmed) {
+        engine_.ClearAutoDisarmed();
+        wantAutoArm_ = false;
+        if (!engine_.Enabled()) SetNotice(Fmt(S_NOTICE_SINGLE_SHOT, VirtualKeyName(cfg_.hkArm)));
+    }
+
+    if (!renderTarget_) return;
+
+    // Frame pacing: keep the CPU load low. The window renders smoothly (about
+    // 60 fps) while the tutorial is open, a section is sliding, or the user is
+    // giving input; after 2 s without input it drops to one frame every 5 s
+    // (the licence line only changes once a minute). A message wakes the loop
+    // at once, so input and hotkeys are never blocked or late.
+    const auto frameNow = std::chrono::steady_clock::now();
+    LASTINPUTINFO lastInput{};
+    lastInput.cbSize = sizeof(lastInput);
+    if (GetLastInputInfo(&lastInput) && lastInput.dwTime != lastInputTick_) {
+        lastInputTick_ = lastInput.dwTime;
+        uiActiveUntil_ = frameNow + std::chrono::milliseconds(600);
+        uiWarmUntil_ = frameNow + std::chrono::milliseconds(2000);
+    }
+    const auto renderNow = std::chrono::steady_clock::now();
+    const bool smoothNow = tutorialActive_ || analyzerActive_ || gui_.RecordingKey() || gui_.Animating() ||
+                           renderNow < uiActiveUntil_ || triggerHeld;
+    const auto minFrame = smoothNow ? std::chrono::milliseconds(16)
+                                    : (renderNow < uiWarmUntil_ ? std::chrono::milliseconds(100)
+                                                                : std::chrono::milliseconds(5000));
+    if (lastRender_.time_since_epoch().count() != 0 && renderNow - lastRender_ < minFrame) {
+        const long long remainMs =
+            std::chrono::duration_cast<std::chrono::milliseconds>(minFrame - (renderNow - lastRender_)).count();
+        WaitForMessages(static_cast<DWORD>(std::clamp<long long>(remainMs, 1, 5000)));
+        return;
+    }
+
+    const LicenseStatus licenseStatus = license_.Status();
+    GuiInputs inputs;
+    inputs.hwnd = hwnd_;
+    inputs.scale = scale_;
+    inputs.enabled = engine_.Enabled();
+    inputs.hotkeys = &hotkeys_;
+    inputs.status = &status;
+    inputs.configPath = configPathUtf8_.c_str();
+    inputs.notice = notice_.c_str();
+    inputs.licensePlan = licenseStatus.plan.c_str();
+    inputs.licenseSeconds = licenseStatus.lifetime ? -1.0 : licenseStatus.secondsLeft;
+    inputs.tutorialActive = tutorialActive_;
+    inputs.invis = invis_;
+    inputs.hudMode = hudMode_;
+    inputs.setupStep = setupStep_;
+    inputs.setupStatus = setupStatus_;
+    inputs.analyzerActive = analyzerActive_;
+    inputs.analyzerStep = analyzerStep_;
+    inputs.analyzerStatus = analyzerStatus_;
+
+    GuiOutputs outputs;
+    ImGui_ImplDX11_NewFrame();
+    ImGui_ImplWin32_NewFrame();
+    ImGui::NewFrame();
+    gui_.Draw(cfg_, inputs, outputs);
+    ImGui::Render();
+
+    const float clear[4] = {0.070f, 0.074f, 0.084f, 1.0f};
+    context_->OMSetRenderTargets(1, renderTarget_.GetAddressOf(), nullptr);
+    context_->ClearRenderTargetView(renderTarget_.Get(), clear);
+    ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+    swapChain_->Present(1, 0);
+    ++framesRendered_;
+    lastRender_ = std::chrono::steady_clock::now();
+
+    ApplyGuiOutputs(outputs);
+    UpdateScanBox();
+}
+
+bool App::HandleMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam, LRESULT& result) {
+    (void)window;
+    // While a keybind is recording, the next key or mouse button is captured
+    // here so it never clicks a menu button or misses a fast press.
+    if (gui_.HandleRecordingMessage(message, wParam)) return true;
+    if (message == kTrayCallbackMessage && trayAdded_) {
+        if (lParam == WM_LBUTTONUP || lParam == WM_LBUTTONDBLCLK) ShowFromTray();
+        return true;
+    }
+    if (taskbarCreatedMsg_ != 0 && message == taskbarCreatedMsg_) {
+        if (cfg_.hideToTray) {
+            trayAdded_ = false;
+            AddTrayIcon();
+        }
+        return true;
+    }
+    switch (message) {
+    case kMsgQueryArmed:
+        result = (!locked_ && engine_.Enabled()) ? 1 : 0;
+        return true;
+    case kMsgQueryInvis:
+        result = invis_ ? 1 : 0;
+        return true;
+    case kMsgQueryFrames:
+        result = static_cast<LRESULT>(framesRendered_ & 0x7FFFFFFF);
+        return true;
+    case kMsgQueryFires:
+        result = locked_ ? 0 : engine_.FireCount();
+        return true;
+    case kMsgQueryOutcome:
+        result = static_cast<LRESULT>(engine_.Status().lastOutcome);
+        return true;
+    case kMsgQueryHud:
+        result = hudMode_ ? 1 : 0;
+        return true;
+    case kMsgQueryHudLock:
+        result = cfg_.hudLocked ? 1 : 0;
+        return true;
+    case kMsgQueryTray:
+        result = trayAdded_ ? 1 : 0;
+        return true;
+    case kMsgQueryTaskbarHidden:
+        result = (GetWindowLongPtrW(hwnd_, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) ? 1 : 0;
+        return true;
+    case WM_KEYDOWN:
+    case WM_SYSKEYDOWN:
+        if (analyzerActive_ && wParam == VK_ESCAPE) {
+            CloseAnalyzer();
+            result = 0;
+            return true;
+        }
+        return false;
+    case WM_HOTKEY:
+        switch (static_cast<int>(wParam)) {
+        case HotkeyManager::kToggleMacro: requestToggle_ = true; break;
+        case HotkeyManager::kToggleBox: requestBox_ = true; break;
+        case HotkeyManager::kPick1: requestPickSlot_ = 0; break;
+        case HotkeyManager::kPick2: requestPickSlot_ = 1; break;
+        case HotkeyManager::kToggleMenu: requestMenu_ = true; break;
+        case HotkeyManager::kHideAll: requestHide_ = true; break;
+        case HotkeyManager::kInvis: requestInvis_ = true; break;
+        case HotkeyManager::kHudLock: requestHudLock_ = true; break;
+        case HotkeyManager::kAutoPick: requestAutoPick_ = true; break;
+        default: break;
+        }
+        return true;
+    case WM_NCHITTEST:
+        // Never let the hidden frame take clicks for caption drag or resize:
+        // the app owns dragging and resizing.
+        result = clickThrough_ ? HudHitTestResult(true) : HTCLIENT;
+        return true;
+    case WM_CLOSE:
+        DestroyWindow(hwnd_);
+        return true;
+    case WM_SIZE:
+        resizePending_ = true;
+        return false;
+    case WM_DISPLAYCHANGE:
+        engine_.RequestReinit();
+        resizePending_ = true;
+        return false;
+    case WM_DESTROY:
+        quit_ = true;
+        RemoveTrayIcon();
+        RemovePropW(hwnd_, PM_INVIS_PROP);
+        PostQuitMessage(0);
+        return true;
+    default:
+        return false;
+    }
+}
+
+void App::Shutdown() {
+    engine_.Stop();
+    RemoveTrayIcon();
+    UpdatePanelFromWindow();
+
+    // Always persist changed settings (including window positions), even if
+    // the user has not finished colour setup yet.
+    if (!SameSettings(cfg_, lastSaved_)) {
+        std::string error;
+        config_.Save(cfg_, error);
+    }
+    license_.Shutdown();
+
+    boxOverlay_.Shutdown();
+    analyzerBox_.Shutdown();
+    if (hwnd_) HotkeyManager::UnregisterAll(hwnd_);
+
+    if (ImGui::GetCurrentContext()) {
+        ImGui_ImplDX11_Shutdown();
+        ImGui_ImplWin32_Shutdown();
+        ImGui::DestroyContext();
+    }
+
+    renderTarget_.Reset();
+    swapChain_.Reset();
+    context_.Reset();
+    device_.Reset();
+
+    if (hwnd_ && IsWindow(hwnd_)) {
+        RemovePropW(hwnd_, PM_INVIS_PROP);
+        DestroyWindow(hwnd_);
+    }
+    hwnd_ = nullptr;
+}
+
+} // namespace pm

@@ -1,0 +1,411 @@
+#pragma once
+
+#include "I18n.h"
+#include "KeyUtils.h"
+
+#include <windows.h>
+#include <algorithm>
+#include <cstdint>
+#include <string>
+
+namespace pm {
+
+// Fixed macro cooldown required by the specification.
+constexpr int kCooldownMs = 300;
+
+// Defaults taken from the owner's saved settings (pixelmacro/build/settings.ini).
+constexpr int kDefaultTolerance = 0;        // Targets/Tolerance=0
+constexpr int kDefaultMissThreshold = 2;    // Scan/MissThreshold=2
+constexpr bool kDefaultMissThresholdOn = false; // Scan/UseMissThreshold=0
+constexpr int kDefaultTriggerDelayMs = 0;   // Input/TriggerDelayMs=0
+constexpr bool kDefaultPumpAfterKill = true;   // Input/ShiftAfterShot=1
+constexpr bool kDefaultSingleShot = false;  // Input/SingleShot=0
+constexpr int kMaxTriggerDelayMs = 500;
+
+// New pumpgun setting: default delay 120 ms.
+constexpr int kDefaultPumpDelayMs = 120;
+constexpr int kMaxPumpDelayMs = 500;
+
+// Delay from Shoot to Wall for the Autoshoot + Wall trigger (0..100 ms).
+// 10 ms matches the old working combo timing.
+constexpr int kDefaultWallDelayMs = 10;
+constexpr int kMaxWallDelayMs = 100;
+
+// Default in-game output keybinds (same as the old working build).
+inline constexpr UINT kDefaultShootKey = VK_LBUTTON;   // Left Click
+inline constexpr UINT kDefaultWallKey = VK_XBUTTON2;   // Mouse 5
+inline constexpr UINT kDefaultPlaceKey = '0';          // Place building
+inline constexpr UINT kDefaultPumpKey = VK_LSHIFT;     // Pumpgun
+// Default trigger keys (old defaults: Left Shift click, Left Alt combo).
+inline constexpr UINT kDefaultAutoShootKey = VK_LSHIFT;
+inline constexpr UINT kDefaultAutoWallKey = VK_LMENU;
+
+// Active scan box colour while a trigger key is held (green by default).
+constexpr std::uint8_t kDefaultBoxActiveR = 40;
+constexpr std::uint8_t kDefaultBoxActiveG = 255;
+constexpr std::uint8_t kDefaultBoxActiveB = 90;
+
+// Smallest resized menu / HUD size in logical pixels. The layout code scales
+// these with the monitor DPI and clamps them to the monitor work area so a
+// saved size can never make rows, buttons or the reset link clip. A stored
+// size of 0 means the built-in default size.
+constexpr int kMinPanelW = 420;
+constexpr int kMinPanelH = 460;
+constexpr int kMinHudW = 280;
+constexpr int kMinHudH = 144;
+
+// Tighter scan loop for lower latency (was a fixed 16 ms).
+constexpr int kDefaultScanIntervalMs = 4;
+constexpr int kMinScanIntervalMs = 1;
+constexpr int kMaxScanIntervalMs = 16;
+constexpr UINT kAcquireTimeoutMs = 1; // was 4 ms
+
+// Appearance defaults: the main window and the HUD always have real rounded
+// corners (8..24 px). The closed-menu tracker keeps its own setting.
+constexpr int kMinWindowRounding = 8;      // px, smallest visible rounding
+constexpr int kDefaultWindowRounding = 12; // px, rounded by default
+constexpr int kMaxWindowRounding = 24;    // px
+constexpr int kDefaultTrackerRounding = 0; // 0..100 %, 100 = circle
+
+// Hotkey defaults.
+inline constexpr UINT kDefaultHkArm = VK_F5;
+inline constexpr UINT kDefaultHkMenu = VK_F6;
+inline constexpr UINT kDefaultHkBox = VK_F7;
+inline constexpr UINT kDefaultHkPick1 = VK_F8;
+inline constexpr UINT kDefaultHkPick2 = VK_F9;
+inline constexpr UINT kDefaultHkHide = VK_F3;
+inline constexpr UINT kDefaultHkInvis = VK_F4;
+inline constexpr UINT kDefaultHkHudLock = VK_F10;
+inline constexpr UINT kDefaultHkAutoPick = VK_F1; // F1: F11 is fullscreen in game
+
+// Tutorial step fade (seconds). Short on purpose so input is never blocked.
+constexpr float kTutorialStepSeconds = 0.15f;
+
+// One user-selected target colour. Values are raw sRGB bytes exactly as DXGI
+// delivers them (B8G8R8A8), so no colour-space conversion is applied.
+struct TargetColor {
+    std::uint8_t r = 0;
+    std::uint8_t g = 0;
+    std::uint8_t b = 0;
+    bool set = false;
+};
+
+struct AppConfig {
+    // Colour 1 = "Wall healthbar at full hp" (green pixel), colour 2 =
+    // "Wall healthbar at half hp" (orange pixel). Both start unset.
+    TargetColor target[2];
+    int tolerance = kDefaultTolerance;
+    int missThreshold = kDefaultMissThreshold;
+    bool missThresholdEnabled = kDefaultMissThresholdOn;
+    int triggerDelayMs = kDefaultTriggerDelayMs;
+    // "Pull out pumpgun after every kill" (was Tap Shift after each shot).
+    bool pumpAfterKill = kDefaultPumpAfterKill;
+    int pumpDelayMs = kDefaultPumpDelayMs;
+    bool singleShot = kDefaultSingleShot;
+
+    // In-game output keybinds the macro sends (all rebindable).
+    UINT shootKey = kDefaultShootKey;   // Shoot (Left Click)
+    UINT wallKey = kDefaultWallKey;     // Wall (Mouse 5)
+    UINT placeKey = kDefaultPlaceKey;   // Place building (0)
+    UINT pumpKey = kDefaultPumpKey;     // Pumpgun (Left Shift)
+
+    // Top trigger keys. Both use the old pixel scan: when the wall colours
+    // disappear, fire the output sequence below.
+    UINT autoShootKey = kDefaultAutoShootKey; // Autoshoot key (Click trigger)
+    UINT autoWallKey = kDefaultAutoWallKey;   // Autoshoot + Wall key (Combo trigger)
+    int wallDelayMs = kDefaultWallDelayMs;    // Shoot -> Wall delay, 0..100 ms
+
+    RECT box{470, 130, 1450, 951}; // X=470 Y=130 W=980 H=821 from settings.ini
+    bool drawBox = false;
+    bool configured = false;
+    int panelX = 16;
+    int panelY = 16;
+
+    Lang language = Lang::EN;
+    bool tutorialDone = false; // setup wizard done
+    // Setup wizard window position. -1 means the default centred position.
+    int setupX = -1;
+    int setupY = -1;
+
+    // Wall Color Analyzer (F1) window position and its box on screen.
+    // -1 position means centred; an empty box means the default centred box.
+    int analyzerX = -1;
+    int analyzerY = -1;
+    RECT analyzerBox{0, 0, 0, 0};
+
+    // Remappable hotkeys (keyboard keys only).
+    UINT hkArm = kDefaultHkArm;
+    UINT hkMenu = kDefaultHkMenu;
+    UINT hkBox = kDefaultHkBox;
+    UINT hkPick1 = kDefaultHkPick1;
+    UINT hkPick2 = kDefaultHkPick2;
+    UINT hkHide = kDefaultHkHide;
+    UINT hkInvis = kDefaultHkInvis;
+    UINT hkHudLock = kDefaultHkHudLock; // Lock / unlock the HUD position
+    UINT hkAutoPick = kDefaultHkAutoPick; // Auto pick the wall colour from the health bar
+
+    // Scan box style.
+    std::uint8_t boxR = 255;
+    std::uint8_t boxG = 40;
+    std::uint8_t boxB = 40;
+    // Second scan box colour while a trigger key is held (green by default).
+    bool boxActiveColor = true;
+    std::uint8_t boxActiveR = kDefaultBoxActiveR;
+    std::uint8_t boxActiveG = kDefaultBoxActiveG;
+    std::uint8_t boxActiveB = kDefaultBoxActiveB;
+    int boxThickness = 2;
+    int boxRoundness = 0; // 0 = sharp corners, 100 = full circle
+    int windowRounding = kDefaultWindowRounding;   // main window corner radius in px
+    int trackerRounding = kDefaultTrackerRounding; // closed-menu tracker (0..100 %)
+
+    int scanIntervalMs = kDefaultScanIntervalMs;
+
+    // HUD (F6 small window) position and click-through lock. -1 means the
+    // default position (next to the menu); a dragged HUD stores its own
+    // position so the next launch / F6 returns it to the same place.
+    int hudX = -1;
+    int hudY = -1;
+    bool hudLocked = false;
+    // User-resized window sizes in pixels; 0 means the built-in default.
+    int panelW = 0;
+    int panelH = 0;
+    int hudW = 0;
+    int hudH = 0;
+
+    // Window section options: hide to the system tray and hide from the
+    // taskbar (the window stays usable). Hidden from the taskbar is the
+    // default; both options are switchable on and off.
+    bool hideToTray = false;
+    bool hideFromTaskbar = true;
+
+    // Collapsible section state.
+    bool secColours = true;
+    bool secDetection = true;
+    bool secScanBox = false;
+    bool secAdvanced = false;
+    bool secHotkeys = false;
+    bool secKeybinds = false;
+    bool secWindow = false;
+    bool secAppearance = false;
+};
+
+enum class TriggerOutcome : int {
+    None = 0,
+    FiredCombo,
+    FiredClick,
+    NoModifier,
+    Cooldown,
+    ForegroundBlocked,
+    SendFailed,
+};
+
+struct HotkeyStatus {
+    bool arm = false;
+    bool menu = false;
+    bool box = false;
+    bool pick1 = false;
+    bool pick2 = false;
+    bool hide = false;
+    bool invis = false;
+    bool hudLock = false;
+    bool autoPick = false;
+    std::string error;
+};
+
+struct EngineStatus {
+    bool scanning = false;
+    bool armed = false;
+    bool autoDisarmed = false;
+    bool captureOk = false;
+    bool waitingForTrigger = false;
+    float scanHz = 0.0f;
+    double secondsSinceLastTrigger = -1.0;
+    TriggerOutcome lastTriggerKind = TriggerOutcome::None;
+    double secondsSinceLastEvent = -1.0;
+    TriggerOutcome lastOutcome = TriggerOutcome::None;
+    std::string captureError;
+    std::string inputError;
+};
+
+inline int BoxWidth(const RECT& r) { return r.right - r.left; }
+inline int BoxHeight(const RECT& r) { return r.bottom - r.top; }
+
+// The tracker uses its own rounding while the menu is closed (hidden with F3
+// or the F6 small window). With the menu open the scan box keeps the Scan box
+// section setting.
+inline int TrackerRoundnessFor(bool menuClosed, int boxRoundness, int trackerRounding) {
+    return std::clamp(menuClosed ? trackerRounding : boxRoundness, 0, 100);
+}
+
+// Corner radius helper shared by the overlay renderer and the self test.
+// Returns the corner radius in pixels and sets `circle` when roundness is 100.
+inline int CornerRadiusPx(int width, int height, int roundness, bool& circle) {
+    const int half = std::max(0, std::min(width, height) / 2);
+    roundness = std::clamp(roundness, 0, 100);
+    circle = roundness >= 100;
+    if (circle) return half;
+    return static_cast<int>(half * (static_cast<double>(roundness) / 100.0) + 0.5);
+}
+
+// Moves an animation value toward `target` at `durationSec` per full 0..1
+// sweep. Never overshoots. A zero duration jumps straight to the target.
+inline float AnimApproach(float value, float target, float dt, float durationSec) {
+    if (durationSec <= 0.0f) return target;
+    if (dt < 0.0f) dt = 0.0f;
+    const float step = dt / durationSec;
+    if (value < target) return std::min(target, value + step);
+    return std::max(target, value - step);
+}
+
+// Fade helper for the tutorial step fade: 0 = invisible, 1 = solid.
+inline float AnimAlpha(float anim) { return std::clamp(anim, 0.0f, 1.0f); }
+
+// Scan rate slider: index 0 = slowest (16 ms), index 15 = fastest (1 ms).
+inline int ScanMsForIndex(int index) {
+    return std::clamp(kMaxScanIntervalMs - index, kMinScanIntervalMs, kMaxScanIntervalMs);
+}
+inline int ScanIndexForMs(int ms) {
+    return std::clamp(kMaxScanIntervalMs - std::clamp(ms, kMinScanIntervalMs, kMaxScanIntervalMs), 0,
+                      kMaxScanIntervalMs - kMinScanIntervalMs);
+}
+inline int ScanHzForMs(int ms) {
+    const int m = std::clamp(ms, kMinScanIntervalMs, kMaxScanIntervalMs);
+    return (1000 + m / 2) / m;
+}
+
+inline void ClampConfig(AppConfig& c) {
+    c.tolerance = std::clamp(c.tolerance, 0, 255);
+    c.missThreshold = std::clamp(c.missThreshold, 1, 10);
+    c.triggerDelayMs = std::clamp(c.triggerDelayMs, 0, kMaxTriggerDelayMs);
+    c.pumpDelayMs = std::clamp(c.pumpDelayMs, 0, kMaxPumpDelayMs);
+    c.wallDelayMs = std::clamp(c.wallDelayMs, 0, kMaxWallDelayMs);
+    c.scanIntervalMs = std::clamp(c.scanIntervalMs, kMinScanIntervalMs, kMaxScanIntervalMs);
+    c.boxThickness = std::clamp(c.boxThickness, 1, 16);
+    c.boxRoundness = std::clamp(c.boxRoundness, 0, 100);
+    c.windowRounding = std::clamp(c.windowRounding, kMinWindowRounding, kMaxWindowRounding);
+    c.trackerRounding = std::clamp(c.trackerRounding, 0, 100);
+    c.language = static_cast<Lang>(std::clamp(static_cast<int>(c.language), 0, 3));
+
+    // Trigger keybinds: any recordable keyboard/mouse key. Empty or invalid
+    // values fall back to the old working defaults so nothing is left blank.
+    if (!IsTriggerKeyBindable(c.shootKey)) c.shootKey = kDefaultShootKey;
+    if (!IsTriggerKeyBindable(c.wallKey)) c.wallKey = kDefaultWallKey;
+    if (!IsTriggerKeyBindable(c.placeKey)) c.placeKey = kDefaultPlaceKey;
+    if (!IsTriggerKeyBindable(c.pumpKey)) c.pumpKey = kDefaultPumpKey;
+    if (!IsTriggerKeyBindable(c.autoShootKey)) c.autoShootKey = kDefaultAutoShootKey;
+    if (!IsTriggerKeyBindable(c.autoWallKey)) c.autoWallKey = kDefaultAutoWallKey;
+
+    // Hotkeys are keyboard keys only.
+    if (!IsHotkeyKey(c.hkArm)) c.hkArm = kDefaultHkArm;
+    if (!IsHotkeyKey(c.hkMenu)) c.hkMenu = kDefaultHkMenu;
+    if (!IsHotkeyKey(c.hkBox)) c.hkBox = kDefaultHkBox;
+    if (!IsHotkeyKey(c.hkPick1)) c.hkPick1 = kDefaultHkPick1;
+    if (!IsHotkeyKey(c.hkPick2)) c.hkPick2 = kDefaultHkPick2;
+    if (!IsHotkeyKey(c.hkHide)) c.hkHide = kDefaultHkHide;
+    if (!IsHotkeyKey(c.hkInvis)) c.hkInvis = kDefaultHkInvis;
+    if (!IsHotkeyKey(c.hkHudLock)) c.hkHudLock = kDefaultHkHudLock;
+    if (!IsHotkeyKey(c.hkAutoPick)) c.hkAutoPick = kDefaultHkAutoPick;
+
+    const int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+    const int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    const int vw = std::max(1, GetSystemMetrics(SM_CXVIRTUALSCREEN));
+    const int vh = std::max(1, GetSystemMetrics(SM_CYVIRTUALSCREEN));
+
+    int w = std::clamp(BoxWidth(c.box), 1, vw);
+    int h = std::clamp(BoxHeight(c.box), 1, vh);
+    int x = std::clamp(static_cast<int>(c.box.left), vx, vx + vw - w);
+    int y = std::clamp(static_cast<int>(c.box.top), vy, vy + vh - h);
+    c.box = RECT{x, y, x + w, y + h};
+
+    c.panelX = std::clamp(c.panelX, vx, vx + vw - 64);
+    c.panelY = std::clamp(c.panelY, vy, vy + vh - 64);
+    // -1 is the unset HUD sentinel. A saved HUD can have negative coordinates
+    // on a monitor left of the primary, so only -1 means unset.
+    if (c.hudX != -1) c.hudX = std::clamp(c.hudX, vx, vx + vw - 64);
+    if (c.hudY != -1) c.hudY = std::clamp(c.hudY, vy, vy + vh - 64);
+    if (c.setupX != -1) c.setupX = std::clamp(c.setupX, vx, vx + vw - 64);
+    if (c.setupY != -1) c.setupY = std::clamp(c.setupY, vy, vy + vh - 64);
+    if (c.analyzerX != -1) c.analyzerX = std::clamp(c.analyzerX, vx, vx + vw - 64);
+    if (c.analyzerY != -1) c.analyzerY = std::clamp(c.analyzerY, vy, vy + vh - 64);
+    {
+        // Analyzer box: min 48 px, default is a medium-size centred box.
+        int aw = BoxWidth(c.analyzerBox);
+        int ah = BoxHeight(c.analyzerBox);
+        if (aw <= 0 || ah <= 0) {
+            aw = std::clamp(vw * 40 / 100, 240, 520);
+            ah = std::clamp(vh * 35 / 100, 180, 360);
+            aw = std::min(aw, vw);
+            ah = std::min(ah, vh);
+            const int ax = vx + (vw - aw) / 2;
+            const int ay = vy + (vh - ah) / 2;
+            c.analyzerBox = RECT{ax, ay, ax + aw, ay + ah};
+        } else {
+            aw = std::clamp(aw, 48, vw);
+            ah = std::clamp(ah, 48, vh);
+            const int ax = std::clamp(static_cast<int>(c.analyzerBox.left), vx, vx + vw - aw);
+            const int ay = std::clamp(static_cast<int>(c.analyzerBox.top), vy, vy + vh - ah);
+            c.analyzerBox = RECT{ax, ay, ax + aw, ay + ah};
+        }
+    }
+    if (c.panelW > 0) c.panelW = std::clamp(c.panelW, kMinPanelW, std::max(kMinPanelW, vw));
+    else c.panelW = 0;
+    if (c.panelH > 0) c.panelH = std::clamp(c.panelH, kMinPanelH, std::max(kMinPanelH, vh));
+    else c.panelH = 0;
+    if (c.hudW > 0) c.hudW = std::clamp(c.hudW, kMinHudW, std::max(kMinHudW, vw));
+    else c.hudW = 0;
+    if (c.hudH > 0) c.hudH = std::clamp(c.hudH, kMinHudH, std::max(kMinHudH, vh));
+    else c.hudH = 0;
+}
+
+// HUD lock styles: locked = click-through (mouse input passes to the game
+// under the HUD); unlocked = a normal draggable window.
+inline LONG_PTR HudClickThroughStyle(LONG_PTR exStyle, bool locked) {
+    // WS_EX_LAYERED is needed together with WS_EX_TRANSPARENT so Windows
+    // passes mouse input to the window of another process under the HUD.
+    if (locked) return exStyle | static_cast<LONG_PTR>(WS_EX_TRANSPARENT | WS_EX_LAYERED);
+    return exStyle & ~static_cast<LONG_PTR>(WS_EX_TRANSPARENT | WS_EX_LAYERED);
+}
+
+// Hit-test result for the HUD: locked passes the hit to the window below.
+inline LRESULT HudHitTestResult(bool locked) { return locked ? HTTRANSPARENT : HTCLIENT; }
+
+inline bool SameSettings(const AppConfig& a, const AppConfig& b) {
+    return a.tolerance == b.tolerance && a.missThreshold == b.missThreshold &&
+           a.missThresholdEnabled == b.missThresholdEnabled &&
+           a.triggerDelayMs == b.triggerDelayMs &&
+           a.pumpAfterKill == b.pumpAfterKill && a.pumpDelayMs == b.pumpDelayMs &&
+           a.singleShot == b.singleShot && a.wallDelayMs == b.wallDelayMs &&
+           a.shootKey == b.shootKey && a.wallKey == b.wallKey && a.placeKey == b.placeKey &&
+           a.pumpKey == b.pumpKey && a.autoShootKey == b.autoShootKey && a.autoWallKey == b.autoWallKey &&
+           a.box.left == b.box.left && a.box.top == b.box.top &&
+           a.box.right == b.box.right && a.box.bottom == b.box.bottom &&
+           a.drawBox == b.drawBox && a.configured == b.configured &&
+           a.panelX == b.panelX && a.panelY == b.panelY &&
+           a.language == b.language && a.tutorialDone == b.tutorialDone &&
+           a.setupX == b.setupX && a.setupY == b.setupY &&
+           a.analyzerX == b.analyzerX && a.analyzerY == b.analyzerY &&
+           a.analyzerBox.left == b.analyzerBox.left && a.analyzerBox.top == b.analyzerBox.top &&
+           a.analyzerBox.right == b.analyzerBox.right && a.analyzerBox.bottom == b.analyzerBox.bottom &&
+           a.hkArm == b.hkArm && a.hkMenu == b.hkMenu && a.hkBox == b.hkBox &&
+           a.hkPick1 == b.hkPick1 && a.hkPick2 == b.hkPick2 && a.hkHide == b.hkHide &&
+           a.hkInvis == b.hkInvis && a.hkHudLock == b.hkHudLock && a.hkAutoPick == b.hkAutoPick &&
+           a.boxR == b.boxR && a.boxG == b.boxG && a.boxB == b.boxB &&
+           a.boxActiveColor == b.boxActiveColor &&
+           a.boxActiveR == b.boxActiveR && a.boxActiveG == b.boxActiveG && a.boxActiveB == b.boxActiveB &&
+           a.boxThickness == b.boxThickness && a.boxRoundness == b.boxRoundness &&
+           a.windowRounding == b.windowRounding && a.trackerRounding == b.trackerRounding &&
+           a.scanIntervalMs == b.scanIntervalMs &&
+           a.hudX == b.hudX && a.hudY == b.hudY && a.hudLocked == b.hudLocked &&
+           a.panelW == b.panelW && a.panelH == b.panelH && a.hudW == b.hudW && a.hudH == b.hudH &&
+           a.hideToTray == b.hideToTray && a.hideFromTaskbar == b.hideFromTaskbar &&
+           a.secColours == b.secColours && a.secDetection == b.secDetection &&
+           a.secScanBox == b.secScanBox && a.secAdvanced == b.secAdvanced &&
+           a.secHotkeys == b.secHotkeys && a.secKeybinds == b.secKeybinds &&
+           a.secWindow == b.secWindow && a.secAppearance == b.secAppearance &&
+           a.target[0].r == b.target[0].r && a.target[0].g == b.target[0].g &&
+           a.target[0].b == b.target[0].b && a.target[0].set == b.target[0].set &&
+           a.target[1].r == b.target[1].r && a.target[1].g == b.target[1].g &&
+           a.target[1].b == b.target[1].b && a.target[1].set == b.target[1].set;
+}
+
+} // namespace pm
