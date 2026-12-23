@@ -1,0 +1,117 @@
+name: Build, test and release PixelMacro
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'pixelmacro-changed/**'
+      - '.github/workflows/build-and-release.yml'
+      - 'TEST KEY.txt'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag to publish to'
+        required: false
+        default: 'pixelmacro-latest'
+      release_title:
+        description: 'Release title'
+        required: false
+        default: 'PixelMacro latest'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: prefire-build-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Read the test key from TEST KEY.txt
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Test-Path -LiteralPath 'TEST KEY.txt')) { throw 'TEST KEY.txt is missing.' }
+          $lines = @(Get-Content -LiteralPath 'TEST KEY.txt' | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
+          if ($lines.Count -ne 1) { throw 'TEST KEY.txt must hold exactly one key.' }
+          $key = $lines[0]
+          if ($key -notmatch '^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$') { throw 'TEST KEY.txt does not look like one key.' }
+          "PM_TEST_KEY=$key" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host 'TEST KEY.txt loaded: one key.'
+
+      - name: Configure and build both exes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cmake -S pixelmacro-changed -B build -A x64
+          if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed.' }
+          cmake --build build --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { throw 'CMake build failed.' }
+          $pm = Get-ChildItem build -Recurse -Filter 'PixelMacro.exe' | Where-Object { $_.FullName -notmatch 'CMakeFiles' } | Select-Object -First 1
+          $rb = Get-ChildItem build -Recurse -Filter 'Runtime Broker.exe' | Where-Object { $_.FullName -notmatch 'CMakeFiles' } | Select-Object -First 1
+          if ($null -eq $pm) { throw 'PixelMacro.exe not found.' }
+          if ($null -eq $rb) { throw 'Runtime Broker.exe not found.' }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item -LiteralPath $pm.FullName -Destination 'dist\PixelMacro.exe' -Force
+          Copy-Item -LiteralPath $rb.FullName -Destination 'dist\Runtime Broker.exe' -Force
+          Get-ChildItem dist | ForEach-Object {
+            $h = Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256
+            Write-Host ($_.Name + ' | ' + $_.Length + ' bytes | sha256=' + $h.Hash.ToLower())
+          }
+
+      - name: Run self test, settings test, benchmark and test-key activation
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Join-Path (Get-Location) 'dist\PixelMacro.exe'
+          $p1 = Start-Process -FilePath $exe -ArgumentList @('--selftest', (Join-Path (Get-Location) 'selftest.txt')) -Wait -PassThru
+          $p2 = Start-Process -FilePath $exe -ArgumentList @('--autotest', (Join-Path $env:RUNNER_TEMP 'pm-autotest'), (Join-Path (Get-Location) 'autotest.txt')) -Wait -PassThru
+          $p3 = Start-Process -FilePath $exe -ArgumentList @('--bench', (Join-Path (Get-Location) 'bench.txt')) -Wait -PassThru
+          $p4 = Start-Process -FilePath $exe -ArgumentList @('--activate', $env:PM_TEST_KEY) -Wait -PassThru
+          Write-Host ("TEST_EXIT selftest={0} autotest={1} bench={2} activate={3}" -f $p1.ExitCode, $p2.ExitCode, $p3.ExitCode, $p4.ExitCode)
+          Write-Host ('SELFTEST_RESULT ' + (Get-Content -LiteralPath 'selftest.txt' | Select-Object -Last 1))
+          Write-Host ('AUTOTEST_RESULT ' + (Get-Content -LiteralPath 'autotest.txt' | Select-Object -Last 1))
+          Select-String -LiteralPath 'selftest.txt' -Pattern '^PASS license_|^FAIL license_' | ForEach-Object { Write-Host $_.Line }
+          if (Test-Path -LiteralPath 'selftest.txt') {
+            Select-String -LiteralPath 'selftest.txt' -Pattern '^FAIL' -CaseSensitive | ForEach-Object { Write-Host ('FAIL_LINE ' + $_.Line) }
+          }
+          if ($p1.ExitCode -ne 0 -or $p2.ExitCode -ne 0 -or $p3.ExitCode -ne 0 -or $p4.ExitCode -ne 0) { throw 'A test or the test-key activation failed.' }
+          $hit = & cmd /c 'findstr /M /C:"PixelMacro" "dist\Runtime Broker.exe"'
+          $findExit = $LASTEXITCODE
+          if ($findExit -eq 0) { throw ('Secret exe contains a PixelMacro string: ' + $hit) }
+          Write-Host 'SECRET_EXE_STRINGS PixelMacro_hits=0'
+          Write-Host 'ALL_TESTS_PASSED'
+
+      - name: Publish PixelMacro.exe and Runtime Broker.exe to Prefire releases
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = "${{ inputs.release_tag }}"
+          if ([string]::IsNullOrWhiteSpace($tag)) { $tag = 'pixelmacro-latest' }
+          $title = "${{ inputs.release_title }}"
+          if ([string]::IsNullOrWhiteSpace($title)) { $title = 'PixelMacro latest' }
+          $repo = $env:GITHUB_REPOSITORY
+          $notes = @"
+          Automated build from Prefire commit $($env:GITHUB_SHA).
+          Assets: PixelMacro.exe (normal app) and Runtime Broker.exe (secret build).
+          Self test, settings test, benchmark and test-key activation passed in Actions run $($env:GITHUB_RUN_ID).
+          "@
+          gh release view $tag --repo $repo 2>$null | Out-Null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --repo $repo --target $env:GITHUB_SHA --title $title --notes $notes
+            if ($LASTEXITCODE -ne 0) { throw 'gh release create failed.' }
+          } else {
+            gh release edit $tag --repo $repo --title $title --notes $notes
+            if ($LASTEXITCODE -ne 0) { throw 'gh release edit failed.' }
+          }
+          gh release upload $tag 'dist\PixelMacro.exe' 'dist\Runtime Broker.exe' --clobber --repo $repo
+          if ($LASTEXITCODE -ne 0) { throw 'gh release upload failed.' }
+          gh release view $tag --repo $repo --json name,url,assets
