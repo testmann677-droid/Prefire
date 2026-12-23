@@ -10,13 +10,13 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Release tag to publish to'
+        description: 'Release tag to publish to (empty = v + version in AppIdentity.h)'
         required: false
-        default: 'pixelmacro-latest'
+        default: ''
       release_title:
-        description: 'Release title'
+        description: 'Release title (empty = PixelMacro v + version in AppIdentity.h)'
         required: false
-        default: 'PixelMacro latest'
+        default: ''
 
 permissions:
   contents: write
@@ -95,13 +95,21 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $version = (Select-String -LiteralPath 'pixelmacro-changed/src/AppIdentity.h' -Pattern 'PM_APP_VERSION_ASCII "([^"]+)"').Matches[0].Groups[1].Value
+          if ([string]::IsNullOrWhiteSpace($version)) { throw 'App version not found in AppIdentity.h.' }
           $tag = "${{ inputs.release_tag }}"
-          if ([string]::IsNullOrWhiteSpace($tag)) { $tag = 'pixelmacro-latest' }
+          if ([string]::IsNullOrWhiteSpace($tag)) { $tag = 'v' + $version }
           $title = "${{ inputs.release_title }}"
-          if ([string]::IsNullOrWhiteSpace($title)) { $title = 'PixelMacro latest' }
+          if ([string]::IsNullOrWhiteSpace($title)) { $title = 'PixelMacro v' + $version }
           $repo = $env:GITHUB_REPOSITORY
           $notes = @"
-          Automated build from Prefire commit $($env:GITHUB_SHA).
+          PixelMacro v$version - built from Prefire commit $($env:GITHUB_SHA).
+
+          Changes in this version:
+          - Built-in updater: Check for updates inside the app, red banner when a new version is available.
+          - Update location choice: same folder as the app or the Downloads folder. The old app file is deleted automatically.
+          - Content tab: Download hidden version, Install hidden version too checkmark, Close this and open hidden button, faint version text and short changelog.
+
           Assets: PixelMacro.exe (normal app) and Runtime Broker.exe (secret build).
           Self test, settings test, benchmark and test-key activation passed in Actions run $($env:GITHUB_RUN_ID).
           "@
