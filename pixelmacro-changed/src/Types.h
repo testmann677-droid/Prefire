@@ -187,6 +187,12 @@ struct AppConfig {
     bool secKeybinds = false;
     bool secWindow = false;
     bool secAppearance = false;
+    bool secUpdates = false;
+    bool secContent = false;
+    // Updates: 0 = same folder as this app, 1 = Downloads folder.
+    int updateChoice = 0;
+    // Content tab: also install the hidden version with an update.
+    bool installHidden = false;
 };
 
 enum class TriggerOutcome : int {
@@ -402,6 +408,8 @@ inline bool SameSettings(const AppConfig& a, const AppConfig& b) {
            a.secScanBox == b.secScanBox && a.secAdvanced == b.secAdvanced &&
            a.secHotkeys == b.secHotkeys && a.secKeybinds == b.secKeybinds &&
            a.secWindow == b.secWindow && a.secAppearance == b.secAppearance &&
+           a.secUpdates == b.secUpdates && a.secContent == b.secContent &&
+           a.updateChoice == b.updateChoice && a.installHidden == b.installHidden &&
            a.target[0].r == b.target[0].r && a.target[0].g == b.target[0].g &&
            a.target[0].b == b.target[0].b && a.target[0].set == b.target[0].set &&
            a.target[1].r == b.target[1].r && a.target[1].g == b.target[1].g &&

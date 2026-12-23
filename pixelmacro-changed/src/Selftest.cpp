@@ -10,6 +10,7 @@
 #include "MacroEngine.h"
 #include "InputSimulator.h"
 #include "Types.h"
+#include "Update.h"
 
 #include <windows.h>
 #include <timeapi.h>
@@ -738,6 +739,28 @@ void TestInvis(Report& report) {
 
 } // namespace
 
+void TestUpdate(Report& report) {
+    report.Check("version_compare_newer", CompareVersions("v1.7.4", "1.7.3") > 0);
+    report.Check("version_compare_same", CompareVersions("v1.7.3", "1.7.3") == 0);
+    report.Check("version_compare_older", CompareVersions("v1.7.2", "1.7.3") < 0);
+    report.Check("version_normalize_tag", NormalizeVersion("v1.7.3") == "1.7.3");
+    const std::string json =
+        "{\"tag_name\":\"v1.7.4\",\"assets\":["
+        "{\"name\":\"PixelMacro.exe\",\"browser_download_url\":\"https://example.com/v1.7.4/PixelMacro.exe\"},"
+        "{\"name\":\"Runtime.Broker.exe\",\"browser_download_url\":\"https://example.com/v1.7.4/Runtime.Broker.exe\"}]}";
+    UpdateInfo info;
+    report.Check("update_parse_release_json",
+                 ParseLatestReleaseJson(json, info) && info.version == "1.7.4" &&
+                     info.exeUrl.find("PixelMacro.exe") != std::string::npos &&
+                     info.hiddenUrl.find("Runtime.Broker.exe") != std::string::npos,
+                 "version=" + info.version);
+    UpdateInfo bad;
+    report.Check("update_parse_release_no_asset_fails",
+                 !ParseLatestReleaseJson("{\"tag_name\":\"v1.7.4\",\"assets\":[]}", bad));
+    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.3",
+                 std::string("version=") + CurrentVersion());
+}
+
 int RunSelfTest(const std::wstring& outputPath) {
     Report report;
     report.text += "PixelMacro self test\n";
@@ -755,6 +778,7 @@ int RunSelfTest(const std::wstring& outputPath) {
     TestTutorialFade(report);
     TestInvis(report);
     TestHud(report);
+    TestUpdate(report);
     report.text += "RESULT: " + std::to_string(report.passed) + " passed, " +
                    std::to_string(report.failures) + " failed\n";
     WriteOut(outputPath, report.text);

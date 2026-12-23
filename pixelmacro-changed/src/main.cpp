@@ -23,6 +23,7 @@
 #include "ScreenColorPicker.h"
 #include "Selftest.h"
 #include "Types.h"
+#include "Update.h"
 
 #include <algorithm>
 #include <atomic>
@@ -30,6 +31,9 @@
 #include <cmath>
 #include <cstdio>
 #include <iterator>
+#include <memory>
+#include <mutex>
+#include <thread>
 #include <string>
 #include <vector>
 
@@ -74,6 +78,7 @@ constexpr UINT kMsgQueryHudLock = WM_APP + 7;
 constexpr UINT kMsgQueryTray = WM_APP + 8;
 constexpr UINT kMsgQueryTaskbarHidden = WM_APP + 9;
 constexpr UINT kTrayCallbackMessage = WM_APP + 20;
+constexpr UINT kMsgUpdateWake = WM_APP + 21;
 
 std::wstring DirectoryOf(const std::wstring& path) {
     const size_t slash = path.find_last_of(L"\\/");
@@ -232,6 +237,21 @@ void ApplyDarkStyle(float scale) {
 
 } // namespace
 
+struct UpdateShared {
+    std::mutex mutex;
+    int state = 0; // 0 idle, 1 checking, 2 latest, 3 available, 4 downloading, 5 check failed, 6 download failed, 7 ready same folder, 8 saved to Downloads
+    std::string version;
+    std::string savedPath;
+    bool banner = false;
+    bool busy = false;
+    std::string exeUrl;
+    std::string hiddenUrl;
+    int hiddenState = 0; // 0 idle, 1 downloading, 2 ready, 3 failed
+    bool hiddenBusy = false;
+    std::atomic<int> progress{0};
+    std::atomic<int> hiddenProgress{0};
+};
+
 class App;
 App* g_app = nullptr;
 
@@ -283,6 +303,11 @@ private:
     void RemoveTrayIcon();
     void ShowFromTray();
     void ApplyTaskbarStyle();
+    void StartUpdateCheck();
+    void StartUpdateDownload();
+    void ApplyUpdateNow();
+    void StartHiddenDownload();
+    void OpenHiddenApp();
 
     HINSTANCE instance_ = nullptr;
     HWND hwnd_ = nullptr;
@@ -352,6 +377,9 @@ private:
     std::atomic<bool> requestHide_{false};
     std::atomic<bool> requestInvis_{false};
     std::atomic<bool> requestHudLock_{false};
+    std::shared_ptr<UpdateShared> update_ = std::make_shared<UpdateShared>();
+    std::string updateVersionShown_;
+    std::string updateSavedShown_;
 };
 
 namespace {
@@ -854,6 +882,10 @@ void App::StartFeatures() {
     }
     TryAutoArm();
     ApplyWindowLayout();
+#endif
+#if !PM_SECRET
+    // Check the Prefire release on open. A newer version shows a red banner.
+    StartUpdateCheck();
 #endif
     resizePending_ = true;
     nextTrimMs_ = MsNow() + 2500;
@@ -1405,11 +1437,176 @@ void App::ProcessHotkeys() {
     if (requestMenu_.exchange(false)) ToggleMenu();
 }
 
+void App::StartUpdateCheck() {
+    {
+        std::lock_guard<std::mutex> lock(update_->mutex);
+        if (update_->busy || update_->hiddenBusy) return;
+        update_->busy = true;
+        update_->state = 1;
+    }
+    if (hwnd_) PostMessageW(hwnd_, kMsgUpdateWake, 0, 0);
+    auto shared = update_;
+    HWND hwnd = hwnd_;
+    std::thread([shared, hwnd]() {
+        UpdateInfo info;
+        const bool ok = FetchLatestRelease(info);
+        {
+            std::lock_guard<std::mutex> lock(shared->mutex);
+            shared->busy = false;
+            if (!ok) {
+                shared->state = 5;
+            } else if (CompareVersions(info.version, CurrentVersion()) > 0) {
+                shared->state = 3;
+                shared->version = info.tag;
+                shared->exeUrl = info.exeUrl;
+                shared->hiddenUrl = info.hiddenUrl;
+                shared->banner = true;
+            } else {
+                shared->state = 2;
+                shared->banner = false;
+            }
+        }
+        if (hwnd) PostMessageW(hwnd, kMsgUpdateWake, 0, 0);
+    }).detach();
+}
+
+void App::StartUpdateDownload() {
+    std::string exeUrl;
+    std::string hiddenUrl;
+    std::string version;
+    bool toDownloads = false;
+    bool installHidden = false;
+    std::wstring targetPath;
+    {
+        std::lock_guard<std::mutex> lock(update_->mutex);
+        if (update_->busy || update_->hiddenBusy || update_->state != 3 || update_->exeUrl.empty()) return;
+        update_->busy = true;
+        update_->state = 4;
+        update_->progress.store(0);
+        exeUrl = update_->exeUrl;
+        hiddenUrl = update_->hiddenUrl;
+        version = update_->version;
+        toDownloads = cfg_.updateChoice != 0;
+        installHidden = cfg_.installHidden;
+        if (toDownloads) {
+            targetPath = DownloadsDirectory() + L"\PixelMacro " + std::wstring(version.begin(), version.end()) + L".exe";
+        } else {
+            targetPath = ExeDirectory() + L"\PixelMacro.new.exe";
+        }
+    }
+    if (hwnd_) PostMessageW(hwnd_, kMsgUpdateWake, 0, 0);
+    auto shared = update_;
+    HWND hwnd = hwnd_;
+    std::thread([shared, hwnd, exeUrl, hiddenUrl, toDownloads, installHidden, targetPath]() {
+        std::string error;
+        DownloadToFile(exeUrl, targetPath, &shared->progress, error);
+        bool ok = error.empty() && FileExistsW(targetPath);
+        if (ok && installHidden && !hiddenUrl.empty()) {
+            {
+                std::lock_guard<std::mutex> lock(shared->mutex);
+                shared->hiddenState = 1;
+            }
+            shared->hiddenProgress.store(0);
+            std::string hiddenError;
+            const std::wstring hiddenPath = ExeDirectory() + L"\Runtime Broker.exe";
+            DownloadToFile(hiddenUrl, hiddenPath, &shared->hiddenProgress, hiddenError);
+            const bool hiddenOk = hiddenError.empty() && FileExistsW(hiddenPath);
+            std::lock_guard<std::mutex> lock(shared->mutex);
+            shared->hiddenState = hiddenOk ? 2 : 3;
+        }
+        {
+            std::lock_guard<std::mutex> lock(shared->mutex);
+            shared->busy = false;
+            if (!ok) {
+                shared->state = 6;
+            } else {
+                shared->state = toDownloads ? 8 : 7;
+                shared->savedPath = Narrow(targetPath);
+                shared->progress.store(100);
+            }
+        }
+        if (hwnd) PostMessageW(hwnd, kMsgUpdateWake, 0, 0);
+    }).detach();
+}
+
+void App::ApplyUpdateNow() {
+    if (update_->busy) return;
+    std::string error;
+    const std::wstring newExe = ExeDirectory() + L"\PixelMacro.new.exe";
+    if (ApplySameFolderUpdate(newExe, error)) {
+        PostMessageW(hwnd_, WM_CLOSE, 0, 0);
+    } else {
+        {
+            std::lock_guard<std::mutex> lock(update_->mutex);
+            update_->state = 6;
+        }
+        SetNotice(error);
+    }
+}
+
+void App::StartHiddenDownload() {
+    std::string url;
+    {
+        std::lock_guard<std::mutex> lock(update_->mutex);
+        if (update_->hiddenBusy || update_->busy) return;
+        update_->hiddenBusy = true;
+        update_->hiddenState = 1;
+        url = update_->hiddenUrl;
+    }
+    update_->hiddenProgress.store(0);
+    if (hwnd_) PostMessageW(hwnd_, kMsgUpdateWake, 0, 0);
+    auto shared = update_;
+    HWND hwnd = hwnd_;
+    std::thread([shared, hwnd, url]() {
+        std::string useUrl = url;
+        if (useUrl.empty()) {
+            UpdateInfo info;
+            if (FetchLatestRelease(info)) useUrl = info.hiddenUrl;
+        }
+        bool ok = false;
+        if (!useUrl.empty()) {
+            std::string error;
+            const std::wstring hiddenPath = ExeDirectory() + L"\Runtime Broker.exe";
+            DownloadToFile(useUrl, hiddenPath, &shared->hiddenProgress, error);
+            ok = error.empty() && FileExistsW(hiddenPath);
+        }
+        {
+            std::lock_guard<std::mutex> lock(shared->mutex);
+            shared->hiddenBusy = false;
+            shared->hiddenState = ok ? 2 : 3;
+        }
+        if (hwnd) PostMessageW(hwnd, kMsgUpdateWake, 0, 0);
+    }).detach();
+}
+
+void App::OpenHiddenApp() {
+    const std::wstring hidden = ExeDirectory() + L"\Runtime Broker.exe";
+    if (FileExistsW(hidden) && LaunchDetached(hidden)) {
+        PostMessageW(hwnd_, WM_CLOSE, 0, 0);
+        return;
+    }
+    const std::wstring downloads = DownloadsDirectory() + L"\Runtime Broker.exe";
+    if (FileExistsW(downloads) && LaunchDetached(downloads)) {
+        PostMessageW(hwnd_, WM_CLOSE, 0, 0);
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lock(update_->mutex);
+        update_->hiddenState = 3;
+    }
+    SetNotice(T(S_CONTENT_HIDDEN_FAILED));
+}
+
 void App::ApplyGuiOutputs(const GuiOutputs& outputs) {
     if (outputs.requestExit) {
         PostMessageW(hwnd_, WM_CLOSE, 0, 0);
         return;
     }
+    if (outputs.checkUpdate) StartUpdateCheck();
+    if (outputs.downloadUpdate) StartUpdateDownload();
+    if (outputs.applyUpdate) ApplyUpdateNow();
+    if (outputs.downloadHidden) StartHiddenDownload();
+    if (outputs.openHidden) OpenHiddenApp();
     if (outputs.toggleInvis) {
         ToggleInvis();
         return;
@@ -1691,6 +1888,19 @@ void App::Tick() {
     inputs.analyzerActive = analyzerActive_;
     inputs.analyzerStep = analyzerStep_;
     inputs.analyzerStatus = analyzerStatus_;
+    inputs.appVersion = CurrentVersion();
+    {
+        std::lock_guard<std::mutex> lock(update_->mutex);
+        inputs.updateState = update_->state;
+        updateVersionShown_ = update_->version;
+        updateSavedShown_ = update_->savedPath;
+        inputs.updateVersion = updateVersionShown_.c_str();
+        inputs.updateSavedPath = updateSavedShown_.c_str();
+        inputs.updateProgress = update_->progress.load();
+        inputs.updateBanner = update_->banner;
+        inputs.hiddenState = update_->hiddenState;
+        inputs.hiddenProgress = update_->hiddenProgress.load();
+    }
 
     GuiOutputs outputs;
     ImGui_ImplDX11_NewFrame();
@@ -1725,6 +1935,10 @@ bool App::HandleMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam,
             trayAdded_ = false;
             AddTrayIcon();
         }
+        return true;
+    }
+    if (message == kMsgUpdateWake) {
+        uiActiveUntil_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(1500);
         return true;
     }
     switch (message) {

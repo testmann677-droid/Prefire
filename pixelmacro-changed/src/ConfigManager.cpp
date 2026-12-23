@@ -227,6 +227,10 @@ bool ConfigManager::Load(AppConfig& cfg) const {
     loaded.secKeybinds = ReadInt(L"Ui", L"SecKeybinds", 0, path_) != 0;
     loaded.secWindow = ReadInt(L"Ui", L"SecWindow", 0, path_) != 0;
     loaded.secAppearance = ReadInt(L"Ui", L"SecAppearance", 0, path_) != 0;
+    loaded.secUpdates = ReadInt(L"Ui", L"SecUpdates", 0, path_) != 0;
+    loaded.secContent = ReadInt(L"Ui", L"SecContent", 0, path_) != 0;
+    loaded.updateChoice = std::clamp(ReadInt(L"Ui", L"UpdateChoice", 0, path_), 0, 1);
+    loaded.installHidden = ReadInt(L"Ui", L"InstallHidden", 0, path_) != 0;
 
     loaded.hkArm = ReadHotkey(L"Hotkeys", L"Arm", kDefaultHkArm, path_);
     loaded.hkMenu = ReadHotkey(L"Hotkeys", L"Menu", kDefaultHkMenu, path_);
@@ -330,6 +334,10 @@ bool ConfigManager::Save(const AppConfig& cfg, std::string& error) const {
     writeInt(L"Ui", L"SecKeybinds", cfg.secKeybinds ? 1 : 0);
     writeInt(L"Ui", L"SecWindow", cfg.secWindow ? 1 : 0);
     writeInt(L"Ui", L"SecAppearance", cfg.secAppearance ? 1 : 0);
+    writeInt(L"Ui", L"SecUpdates", cfg.secUpdates ? 1 : 0);
+    writeInt(L"Ui", L"SecContent", cfg.secContent ? 1 : 0);
+    writeInt(L"Ui", L"UpdateChoice", cfg.updateChoice);
+    writeInt(L"Ui", L"InstallHidden", cfg.installHidden ? 1 : 0);
 
     writeInt(L"Hotkeys", L"Arm", static_cast<int>(cfg.hkArm));
     writeInt(L"Hotkeys", L"Menu", static_cast<int>(cfg.hkMenu));

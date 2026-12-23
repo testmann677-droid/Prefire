@@ -41,6 +41,15 @@ struct GuiInputs {
     bool analyzerActive = false;
     int analyzerStep = 0;   // 0 = full health, 1 = damaged
     int analyzerStatus = 0; // kAnalyzer* constants below
+    // Updater and Content tab state.
+    const char* appVersion = "";
+    int updateState = 0; // 0 idle, 1 checking, 2 latest, 3 available, 4 downloading, 5 check failed, 6 download failed, 7 ready, 8 saved to Downloads
+    const char* updateVersion = "";
+    const char* updateSavedPath = "";
+    int updateProgress = -1;
+    bool updateBanner = false;
+    int hiddenState = 0; // 0 idle, 1 downloading, 2 ready, 3 failed
+    int hiddenProgress = -1;
 };
 
 // Wall Color Analyzer step status.
@@ -66,6 +75,11 @@ struct GuiOutputs {
     std::string activationKey;
     int pickColorSlot = -1;
     bool autoPick = false;
+    bool checkUpdate = false;
+    bool downloadUpdate = false;
+    bool applyUpdate = false;
+    bool downloadHidden = false;
+    bool openHidden = false;
     int menuHeight = 0;      // natural menu window height in pixels
 };
 
@@ -138,7 +152,7 @@ private:
     float listScrollFrom_ = 0.0f;
     float listScrollTo_ = 0.0f;
     double listScrollStart_ = 0.0;
-    SectionUi sections_[8];
+    SectionUi sections_[10];
 };
 
 } // namespace pm

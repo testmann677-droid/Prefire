@@ -792,6 +792,21 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
 
     DrawHeader(in, out);
     ImGui::Dummy(ImVec2(0.0f, 2.0f * scale_));
+    // Red banner on open when a newer version is available.
+    if (in.updateBanner && in.updateVersion && *in.updateVersion) {
+        const float bannerW = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+        const float bannerH = 30.0f * scale_;
+        const ImVec2 bp = ImGui::GetCursorScreenPos();
+        ImDrawList* bdl = ImGui::GetWindowDrawList();
+        bdl->AddRectFilled(bp, ImVec2(bp.x + bannerW, bp.y + bannerH),
+                           ImGui::GetColorU32(ImVec4(0.72f, 0.12f, 0.12f, 1.0f)), 8.0f * scale_);
+        const std::string bannerText = Fmt1(S_UPDATE_BANNER, in.updateVersion);
+        const std::string bannerShown = ElideText(bannerText.c_str(), std::max(1.0f, bannerW - 20.0f * scale_));
+        bdl->AddText(ImVec2(bp.x + 10.0f * scale_, bp.y + (bannerH - ImGui::GetFontSize()) * 0.5f),
+                     IM_COL32(255, 255, 255, 255), bannerShown.c_str());
+        ImGui::Dummy(ImVec2(bannerW, bannerH));
+        ImGui::Dummy(ImVec2(0.0f, 4.0f * scale_));
+    }
     DrawStatusCard(cfg, in, out);
 
     // One quiet notice line: errors first, then warnings, notice, setup hint.
@@ -1189,6 +1204,89 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
                 cfg.trackerRounding = value;
         }
     });
+
+    // 9) Updates: check for updates, choose where to save, download and restart.
+    DrawSection(sections_[8], "##body_updates", T(S_SEC_UPDATES), cfg.secUpdates, scale_, [&]() {
+        const std::string cur = Fmt1(S_UPDATE_CURRENT, in.appVersion ? in.appVersion : "");
+        ImGui::TextColored(kMuted, "%s", cur.c_str());
+        std::string status;
+        ImVec4 statusCol = kMuted;
+        char buf[160]{};
+        switch (in.updateState) {
+        case 1: status = T(S_UPDATE_CHECKING); break;
+        case 2: status = T(S_UPDATE_UP_TO_DATE); break;
+        case 3: status = Fmt1(S_UPDATE_AVAILABLE, in.updateVersion ? in.updateVersion : ""); statusCol = kWarn; break;
+        case 4: std::snprintf(buf, sizeof(buf), T(S_UPDATE_DOWNLOADING), std::max(0, in.updateProgress)); status = buf; break;
+        case 5: status = T(S_UPDATE_FAILED); statusCol = kWarn; break;
+        case 6: status = T(S_UPDATE_DOWNLOAD_FAILED); statusCol = kBad; break;
+        case 7: status = T(S_UPDATE_DOWNLOADED_SAME); statusCol = kText; break;
+        case 8: status = Fmt1(S_UPDATE_DOWNLOADED_DOWNLOADS, in.updateSavedPath ? in.updateSavedPath : ""); statusCol = kText; break;
+        default: break;
+        }
+        if (!status.empty()) {
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - 8.0f * scale_);
+            ImGui::TextColored(statusCol, "%s", status.c_str());
+            ImGui::PopTextWrapPos();
+        }
+        const bool busy = in.updateState == 1 || in.updateState == 4;
+        ImGui::BeginDisabled(busy);
+        PushAccentButton();
+        if (ImGui::Button(T(S_UPDATE_CHECK), ImVec2(-FLT_MIN, 30.0f * scale_))) out.checkUpdate = true;
+        PopAccentButton();
+        ImGui::EndDisabled();
+        if (in.updateState == 3 || in.updateState == 4) {
+            ImGui::Dummy(ImVec2(0.0f, 2.0f * scale_));
+            const int choice = ChoiceRow(T(S_UPDATE_LOCATION), T(S_UPDATE_SAME_FOLDER), cfg.updateChoice == 0,
+                                         T(S_UPDATE_DOWNLOADS), cfg.updateChoice == 1, scale_);
+            if (choice == 0) cfg.updateChoice = 0;
+            else if (choice == 1) cfg.updateChoice = 1;
+            ImGui::BeginDisabled(in.updateState == 4);
+            PushAccentButton();
+            if (ImGui::Button(T(S_UPDATE_DOWNLOAD), ImVec2(-FLT_MIN, 30.0f * scale_))) out.downloadUpdate = true;
+            PopAccentButton();
+            ImGui::EndDisabled();
+        } else if (in.updateState == 7) {
+            ImGui::Dummy(ImVec2(0.0f, 2.0f * scale_));
+            PushAccentButton();
+            if (ImGui::Button(T(S_UPDATE_RESTART), ImVec2(-FLT_MIN, 30.0f * scale_))) out.applyUpdate = true;
+            PopAccentButton();
+        }
+    }, static_cast<unsigned int>(in.updateState));
+
+    // 10) Content: faint version text, short bullet changelog and the hidden version entry.
+    DrawSection(sections_[9], "##body_content", T(S_SEC_CONTENT), cfg.secContent, scale_, [&]() {
+        const std::string ver = Fmt1(S_UPDATE_CURRENT, in.appVersion ? in.appVersion : "");
+        ImGui::TextColored(kDim, "%s", ver.c_str());
+        ImGui::Dummy(ImVec2(0.0f, 2.0f * scale_));
+        const Str bullets[3] = {S_CONTENT_CHANGELOG1, S_CONTENT_CHANGELOG2, S_CONTENT_CHANGELOG3};
+        for (const Str bullet : bullets) {
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - 8.0f * scale_);
+            ImGui::TextColored(kMuted, "%s", T(bullet));
+            ImGui::PopTextWrapPos();
+        }
+        ImGui::Dummy(ImVec2(0.0f, 4.0f * scale_));
+        CheckboxFit(T(S_CONTENT_HIDDEN_OPTION), &cfg.installHidden);
+        if (in.hiddenState == 1) {
+            char hbuf[160]{};
+            std::snprintf(hbuf, sizeof(hbuf), T(S_CONTENT_HIDDEN_DOWNLOADING), std::max(0, in.hiddenProgress));
+            ImGui::TextColored(kMuted, "%s", hbuf);
+        } else if (in.hiddenState == 2) {
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - 8.0f * scale_);
+            ImGui::TextColored(kText, "%s", T(S_CONTENT_HIDDEN_READY));
+            ImGui::PopTextWrapPos();
+        } else if (in.hiddenState == 3) {
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - 8.0f * scale_);
+            ImGui::TextColored(kBad, "%s", T(S_CONTENT_HIDDEN_FAILED));
+            ImGui::PopTextWrapPos();
+        }
+        ImGui::BeginDisabled(in.hiddenState == 1);
+        if (ImGui::Button(T(S_CONTENT_HIDDEN_DOWNLOAD), ImVec2(-FLT_MIN, 30.0f * scale_))) out.downloadHidden = true;
+        ImGui::EndDisabled();
+        ImGui::Dummy(ImVec2(0.0f, 2.0f * scale_));
+        PushAccentButton();
+        if (ImGui::Button(T(S_CONTENT_OPEN_HIDDEN), ImVec2(-FLT_MIN, 30.0f * scale_))) out.openHidden = true;
+        PopAccentButton();
+    }, static_cast<unsigned int>(in.hiddenState));
 
     // 16 px bottom padding inside the scroll list so the last row never touches the edge.
     ImGui::Dummy(ImVec2(0.0f, 16.0f * scale_));

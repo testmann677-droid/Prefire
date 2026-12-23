@@ -1,5 +1,11 @@
 #pragma once
 
+// App version and the repository used by the built-in updater.
+#define PM_APP_VERSION_W L"1.7.3"
+#define PM_APP_VERSION_ASCII "1.7.3"
+#define PM_UPDATE_REPO L"testmann677-droid/Prefire"
+#define PM_UPDATE_REPO_ASCII "testmann677-droid/Prefire"
+
 // Build identity. PixelMacro.exe is the normal app. Runtime Broker.exe is the
 // secret build: no PixelMacro name in the UI, no custom icon, hidden startup.
 #ifdef PM_SECRET_BUILD
