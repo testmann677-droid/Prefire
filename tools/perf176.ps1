@@ -187,11 +187,10 @@ function Measure-Idle([string]$srcExe, [string]$destName, [string]$tag, [string]
 
 Log ("PERF_START cores=" + $cores)
 Log 'NOTE idle: default settings; hidden runs use the hidden build window (hidden start). CPU% = process time / (wall time * cores) * 100; ws_avg_mb sampled every 1 s over 30 s after 8 s warm-up (same method as earlier rounds, longer window for a finer CPU reading). frames_presented_delta reads the app frame counter (WM_APP+3) before and after the 14 s window.'
-Log 'BEFORE = v1.7.5 exes, AFTER = v1.7.6 exes. Hidden BEFORE and AFTER are each measured locked (no test licence) and with the test licence copied. Hidden targets: CPU at or below 0.10% and 0 frames presented.'
+Log 'BEFORE = v1.7.5 normal exe. AFTER = v1.7.6 exes. Hidden AFTER is measured locked (no test licence) and with the test licence copied. Hidden targets: CPU at or below 0.10% and 0 frames presented.'
+Log 'NOTE old hidden v1.7.5 is not measured again: it now finds the v1.7.6 release on open, updates itself and exits (expected updater behaviour). Its numbers from the v1.7.6 round before publish: locked 0.03-0.09% CPU, licensed 0.08-0.13% CPU, 0 frames.'
 
 Measure-Idle $OldExe 'PixelMacro.exe' 'before_pixelmacro_1_7_5' 'PixelMacroChangedWindow' 'keep' $false
-Measure-Idle $OldHidden 'Runtime Broker.exe' 'before_runtime_broker_1_7_5_locked' 'RuntimeBrokerWindow' 'locked' $false
-Measure-Idle $OldHidden 'Runtime Broker.exe' 'before_runtime_broker_1_7_5_licensed' 'RuntimeBrokerWindow' 'copy' $false
 Measure-Idle $NewExe 'PixelMacro.exe' 'after_pixelmacro_1_7_6' 'PixelMacroChangedWindow' 'keep' $false
 Measure-Idle $NewHidden 'Runtime Broker.exe' 'after_runtime_broker_1_7_6_locked' 'RuntimeBrokerWindow' 'locked' $true 0.10
 Measure-Idle $NewHidden 'Runtime Broker.exe' 'after_runtime_broker_1_7_6_licensed' 'RuntimeBrokerWindow' 'copy' $true 0.10
