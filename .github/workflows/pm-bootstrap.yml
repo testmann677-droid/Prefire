@@ -1,0 +1,45 @@
+name: Bootstrap v1.7.5 source
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  bootstrap:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download and copy v1.7.5 source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $page = (Invoke-WebRequest -Uri 'https://tmpfiles.org/whAF4KRO1uGO/prefire175.zip' -UseBasicParsing).Content
+          $m = [regex]::Match($page, 'https://tmpfiles\.org/dl/[^"]+')
+          if (-not $m.Success) { throw 'Payload link not found' }
+          Invoke-WebRequest -Uri $m.Value -OutFile 'payload.zip' -UseBasicParsing
+          Expand-Archive -LiteralPath 'payload.zip' -DestinationPath 'payload' -Force
+          Remove-Item -Force 'payload.zip'
+          if (-not (Test-Path -LiteralPath 'payload\tools\perf175.ps1')) { throw 'Payload missing perf175.ps1' }
+          Remove-Item -Recurse -Force 'pixelmacro-changed'
+          Remove-Item -Recurse -Force 'tools' -ErrorAction SilentlyContinue
+          Copy-Item -Recurse -Force 'payload\pixelmacro-changed' 'pixelmacro-changed'
+          Copy-Item -Recurse -Force 'payload\tools' 'tools'
+          Remove-Item -Recurse -Force 'payload'
+          Select-String -LiteralPath 'pixelmacro-changed\src\AppIdentity.h' -Pattern 'PM_APP_VERSION' | ForEach-Object { Write-Host $_.Line }
+
+      - name: Commit v1.7.5 source and push
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m 'PixelMacro v1.7.5: hidden build stays silent at idle, locked screen paced, new capture and perf tools'
+          if ($LASTEXITCODE -ne 0) { throw 'commit failed' }
+          git push origin HEAD:main
+          if ($LASTEXITCODE -ne 0) { throw 'push failed' }
