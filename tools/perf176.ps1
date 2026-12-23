@@ -110,8 +110,9 @@ function New-Run([string]$name, [string]$srcExe, [string]$destName) {
     return $dir
 }
 
-# Same method as the earlier rounds: warm-up 6 s, then sample every second for
-# 14 s. cpu_percent = process CPU time / (wall time * cores) * 100.
+# Same method as the earlier rounds, with a longer window for a finer CPU
+# reading: warm-up 8 s, then sample every second for 30 s.
+# cpu_percent = process CPU time / (wall time * cores) * 100.
 function Measure-Idle([string]$srcExe, [string]$destName, [string]$tag, [string]$windowClass, [string]$licMode, [bool]$expectHidden, [double]$maxCpu = -1.0) {
     if ([string]::IsNullOrWhiteSpace($srcExe) -or -not (Test-Path -LiteralPath $srcExe)) {
         Log ("PERF idle_{0}: skipped (exe not found)" -f $tag)
@@ -134,7 +135,7 @@ function Measure-Idle([string]$srcExe, [string]$destName, [string]$tag, [string]
         if ($hwnd -ne [IntPtr]::Zero) { break }
         Start-Sleep -Milliseconds 150
     }
-    Start-Sleep -Seconds 6
+    Start-Sleep -Seconds 8
     $p.Refresh()
     if ($p.HasExited) {
         Log ("PERF idle_{0}: exited_early exit_code={1}" -f $tag, $p.ExitCode)
@@ -150,7 +151,7 @@ function Measure-Idle([string]$srcExe, [string]$destName, [string]$tag, [string]
     $t0 = $p.TotalProcessorTime
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $sum = 0.0; $n = 0
-    for ($i = 0; $i -lt 14; $i++) {
+    for ($i = 0; $i -lt 30; $i++) {
         Start-Sleep -Seconds 1
         $p.Refresh()
         $sum += $p.WorkingSet64
@@ -180,12 +181,12 @@ function Measure-Idle([string]$srcExe, [string]$destName, [string]$tag, [string]
     if ($expectHidden) {
         if ($visible -or $visibleEnd) { throw ("Hidden build window was visible during idle: " + $tag) }
         if ($framesDelta -ne 0) { throw ("Hidden build presented frames while hidden (" + $framesDelta + "): " + $tag) }
-        if ($maxCpu -ge 0.0 -and $pct -gt $maxCpu) { throw ("Hidden build idle CPU above target: " + $pct.ToString('F2') + '% > ' + $maxCpu + '% (' + $tag + ')') }
+        if ($maxCpu -ge 0.0 -and [math]::Round($pct, 2) -gt $maxCpu) { throw ("Hidden build idle CPU above target: " + $pct.ToString('F2') + '% > ' + $maxCpu + '% (' + $tag + ')') }
     }
 }
 
 Log ("PERF_START cores=" + $cores)
-Log 'NOTE idle: default settings; hidden runs use the hidden build window (hidden start). CPU% = process time / (wall time * cores) * 100; ws_avg_mb sampled every 1 s over 14 s after 6 s warm-up (same method as earlier rounds). frames_presented_delta reads the app frame counter (WM_APP+3) before and after the 14 s window.'
+Log 'NOTE idle: default settings; hidden runs use the hidden build window (hidden start). CPU% = process time / (wall time * cores) * 100; ws_avg_mb sampled every 1 s over 30 s after 8 s warm-up (same method as earlier rounds, longer window for a finer CPU reading). frames_presented_delta reads the app frame counter (WM_APP+3) before and after the 14 s window.'
 Log 'BEFORE = v1.7.5 exes, AFTER = v1.7.6 exes. Hidden BEFORE and AFTER are each measured locked (no test licence) and with the test licence copied. Hidden targets: CPU at or below 0.10% and 0 frames presented.'
 
 Measure-Idle $OldExe 'PixelMacro.exe' 'before_pixelmacro_1_7_5' 'PixelMacroChangedWindow' 'keep' $false

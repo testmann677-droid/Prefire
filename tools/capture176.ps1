@@ -398,12 +398,16 @@ $sizeShots = @(
     @{ Name = '03_menu_900x680';  W = 900;  H = 680; Max = $false },
     @{ Name = '04_menu_maximized'; W = 0;   H = 0;   Max = $true }
 )
+# The 1280x760 shot starts at that size from the saved PanelW/PanelH, so the
+# first frame is already full width on a smaller test desktop.
+$ini1280 = Set-IniKey (Set-IniKey (Set-IniKey (Set-IniKey $baseIni 'PanelX' '0') 'PanelY' '0') 'PanelW' '1280') 'PanelH' '760'
 foreach ($sp in $sizeShots) {
-    $app = Start-App $sp.Name $baseIni $ExeFull 'PixelMacroChangedWindow' 'none'
+    $useIni = if ($sp.W -eq 1280) { $ini1280 } else { $baseIni }
+    $app = Start-App $sp.Name $useIni $ExeFull 'PixelMacroChangedWindow' 'none'
     try {
         Start-Sleep -Milliseconds 2600
         if ($sp.Max) { [Pm176Capture]::Maximize($app.Hwnd) }
-        else { [Pm176Capture]::MoveResize($app.Hwnd, 0, 0, $sp.W, $sp.H) }
+        elseif ($sp.W -ne 1280) { [Pm176Capture]::MoveResize($app.Hwnd, 0, 0, $sp.W, $sp.H) }
         [Pm176Capture]::Focus($app.Hwnd)
         Start-Sleep -Milliseconds 1200
         [Pm176Capture]::WheelAt($app.Hwnd, 1)
