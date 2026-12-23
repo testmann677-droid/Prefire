@@ -13,6 +13,7 @@
 #include "AppIdentity.h"
 #include "AutoPick.h"
 #include "ConfigManager.h"
+#include "Controller.h"
 #include "GUI.h"
 #include "HotkeyManager.h"
 #include "I18n.h"
@@ -79,6 +80,7 @@ constexpr UINT kMsgQueryHudLock = WM_APP + 7;
 constexpr UINT kMsgQueryTray = WM_APP + 8;
 constexpr UINT kMsgQueryTaskbarHidden = WM_APP + 9;
 constexpr UINT kMsgQueryAnalyzer = WM_APP + 10; // 0 closed; else 1 + step*10 + status
+constexpr UINT kMsgTestPad = WM_APP + 11; // test hook: button = wParam, down = lParam (PM_TEST_PAD only)
 constexpr UINT kTrayCallbackMessage = WM_APP + 20;
 constexpr UINT kMsgUpdateWake = WM_APP + 21;
 
@@ -283,6 +285,7 @@ private:
     void ToggleScanBox();
     void OpenColorPicker(int slot);
     void TriggerAnalyzer();
+    void RedoAnalyzer();
     void AdvanceAnalyzer();
     void StartAnalyzerScan();
     void RunAnalyzerScan();
@@ -293,6 +296,8 @@ private:
     void UpdateSetup();
     void CloseSetup(bool finished);
     void ProcessHotkeys();
+    void ProcessAnalyzerCardKeys();
+    void ResetAnalyzerKeyEdges();
     void ApplyGuiOutputs(const GuiOutputs& outputs);
     void ApplyClickThroughState();
     void UpdateEngineConfig();
@@ -331,6 +336,8 @@ private:
     int analyzerStatus_ = 0; // kAnalyzer* constants from GUI.h
     bool analyzerFound_ = false;
     long long analyzerStartMs_ = 0;
+    UINT prevPadMask_ = 0;      // controller buttons seen in the last app tick
+    bool cardKeyPrev_[3] = {false, false, false}; // Redo, Next, Take Pic key edges
     bool wantAutoArm_ = false;
     bool clickThrough_ = false;
     bool appliedHudLocked_ = false;
@@ -1282,6 +1289,7 @@ void App::TriggerAnalyzer() {
         analyzerStatus_ = kAnalyzerPrompt;
         analyzerFound_ = false;
         analyzerStartMs_ = MsNow();
+        ResetAnalyzerKeyEdges();
         ApplyWindowLayout();
         UpdateScanBox();
         return;
@@ -1311,6 +1319,14 @@ void App::AdvanceAnalyzer() {
         return;
     }
     UpdateScanBox();
+}
+
+// Explicit Redo action (Redo button, Redo key or controller button): scan the
+// current step again, even while a scan is already running. The step stays the
+// same and the colours are saved the same way as any other scan.
+void App::RedoAnalyzer() {
+    if (locked_ || invis_ || tutorialActive_ || !analyzerActive_) return;
+    StartAnalyzerScan();
 }
 
 void App::StartAnalyzerScan() {
@@ -1473,8 +1489,22 @@ void App::CloseSetup(bool finished) {
     SaveConfig(false);
 }
 
+// Pad button edges seen in this app tick. A button pressed while a bind slot
+// is listening goes into the slot; otherwise it runs the matching action.
 void App::ProcessHotkeys() {
+    const UINT padNow = PadMask();
+    const UINT padPressed = padNow & ~prevPadMask_;
+    prevPadMask_ = padNow;
     if (gui_.RecordingKey()) {
+        if (padPressed != 0 && gui_.RecordingWantsPad()) {
+            for (int b = 1; b < static_cast<int>(PadButton::Count); ++b) {
+                const PadButton button = static_cast<PadButton>(b);
+                if (padPressed & PadBit(button)) {
+                    gui_.FeedRecordedPad(PadBind(button));
+                    break;
+                }
+            }
+        }
         requestToggle_ = false;
         requestBox_ = false;
         requestPickSlot_ = -1;
@@ -1484,6 +1514,24 @@ void App::ProcessHotkeys() {
         requestInvis_ = false;
         requestHudLock_ = false;
         return;
+    }
+    if (padPressed != 0) {
+        const auto hit = [padPressed](UINT bind) {
+            return IsPadBind(bind) && (padPressed & PadBit(PadButtonOf(bind))) != 0;
+        };
+        const bool nextHit = hit(cfg_.hkNext);
+        const bool redoHit = hit(cfg_.hkRedo);
+        const bool autoPickHit = hit(cfg_.hkAutoPick);
+        const bool takePicHit = hit(TakePicBind(cfg_));
+        if (analyzerActive_) {
+            // Card actions work while the Auto Pick card is open, including
+            // during a wall scan (Redo restarts the scan at once).
+            if (nextHit && AnalyzerCanAdvance(analyzerStatus_)) AdvanceAnalyzer();
+            else if (redoHit) RedoAnalyzer();
+            else if (autoPickHit || takePicHit) TriggerAnalyzer();
+        } else if (autoPickHit) {
+            TriggerAnalyzer();
+        }
     }
     if (requestHide_.exchange(false)) {
         ToggleHidden();
@@ -1507,6 +1555,46 @@ void App::ProcessHotkeys() {
     const int pickSlot = requestPickSlot_.exchange(-1);
     if (pickSlot >= 0) OpenColorPicker(pickSlot);
     if (requestMenu_.exchange(false)) ToggleMenu();
+}
+
+void App::ResetAnalyzerKeyEdges() {
+    const UINT binds[3] = {cfg_.hkRedo, cfg_.hkNext, cfg_.hkTakePic};
+    for (int i = 0; i < 3; ++i) {
+        const UINT bind = binds[i];
+        cardKeyPrev_[i] = (bind != 0 && !IsPadBind(bind) &&
+                           (GetAsyncKeyState(static_cast<int>(bind)) & 0x8000) != 0);
+    }
+}
+
+// Card action keys (keyboard keys distinct from the Auto Pick hotkey) are
+// read with GetAsyncKeyState while the Auto Pick card is open. No polling runs
+// when the card is closed. Controller buttons for the same actions come from
+// the pad poll in ProcessHotkeys.
+void App::ProcessAnalyzerCardKeys() {
+    if (!analyzerActive_) {
+        cardKeyPrev_[0] = cardKeyPrev_[1] = cardKeyPrev_[2] = false;
+        return;
+    }
+    const UINT binds[3] = {cfg_.hkRedo, cfg_.hkNext, cfg_.hkTakePic};
+    for (int i = 0; i < 3; ++i) {
+        const UINT bind = binds[i];
+        // 0 = not set (Take Pic 0 follows Auto Pick, handled by its hotkey);
+        // pad binds are handled by the pad edges in ProcessHotkeys.
+        if (bind == 0 || IsPadBind(bind) || bind == cfg_.hkAutoPick) {
+            cardKeyPrev_[i] = false;
+            continue;
+        }
+        const bool down = (GetAsyncKeyState(static_cast<int>(bind)) & 0x8000) != 0;
+        const bool pressed = down && !cardKeyPrev_[i];
+        cardKeyPrev_[i] = down;
+        if (!pressed) continue;
+        if (i == 0) RedoAnalyzer();
+        else if (i == 1) {
+            if (AnalyzerCanAdvance(analyzerStatus_)) AdvanceAnalyzer();
+        } else {
+            TriggerAnalyzer();
+        }
+    }
 }
 
 #if PM_SECRET
@@ -1745,6 +1833,7 @@ void App::ApplyGuiOutputs(const GuiOutputs& outputs) {
         TriggerAnalyzer();
     }
     if (outputs.analyzerScan) TriggerAnalyzer();
+    if (outputs.analyzerRedo) RedoAnalyzer();
     if (outputs.analyzerNext) AdvanceAnalyzer();
     if (outputs.analyzerClose) CloseAnalyzer();
     // Opening or closing a menu section must not resize the whole app window.
@@ -1776,7 +1865,7 @@ void App::UpdateScanBox() {
         boxOverlay_.SetVisible(true);
         const bool menuClosed = hidden_ || hudMode_;
         const int roundness = TrackerRoundnessFor(menuClosed, cfg_.boxRoundness, cfg_.trackerRounding);
-        const bool triggerHeld = IsTriggerKeyDown(cfg_.autoShootKey) || IsTriggerKeyDown(cfg_.autoWallKey);
+        const bool triggerHeld = IsBindDown(cfg_.autoShootKey) || IsBindDown(cfg_.autoWallKey);
         COLORREF colour = (cfg_.boxActiveColor && triggerHeld)
                               ? RGB(cfg_.boxActiveR, cfg_.boxActiveG, cfg_.boxActiveB)
                               : RGB(cfg_.boxR, cfg_.boxG, cfg_.boxB);
@@ -1883,25 +1972,38 @@ void App::Tick() {
         nextTrimMs_ = trimNow + 30000;
     }
 
+    // Controller poll: only here in the normal app tick. With no pad
+    // connected PadTick only probes now and then and reads nothing else.
+    PadTick(hwnd_);
     ProcessHotkeys();
+    ProcessAnalyzerCardKeys();
+    // Wake rate with a pad connected: fast (8 ms) only while the Auto Pick
+    // card is open or a pad button is a macro trigger and the macro is armed.
+    // Otherwise 24 ms is enough to read pad buttons with almost no CPU cost.
+    const bool padFast = PadConnected() &&
+                         (analyzerActive_ ||
+                          (engine_.Enabled() && (IsPadBind(cfg_.autoShootKey) || IsPadBind(cfg_.autoWallKey))));
+    const DWORD padWaitMs = PadConnected() ? (padFast ? 8 : 24) : 1000;
     if (invis_) {
-        WaitForMessages(1000);
+        WaitForMessages(padWaitMs);
         return;
     }
     if (trayHidden_) {
-        WaitForMessages(1000);
+        WaitForMessages(padWaitMs);
         return;
     }
     if (hidden_ && !cfg_.drawBox) {
         // Window hidden and nothing on screen: sleep until a hotkey/message.
-        WaitForMessages(1000);
+        // With a pad present, wake often enough to read pad buttons.
+        WaitForMessages(padWaitMs);
         return;
     }
-    const bool triggerHeld = IsTriggerKeyDown(cfg_.autoShootKey) || IsTriggerKeyDown(cfg_.autoWallKey);
+    const bool triggerHeld = IsBindDown(cfg_.autoShootKey) || IsBindDown(cfg_.autoWallKey);
     if (hidden_) {
         // Window hidden, scan box visible: redraw on config change, then sleep.
         UpdateScanBox();
-        WaitForMessages(triggerHeld ? 15 : 500);
+        if (triggerHeld) WaitForMessages(PadConnected() ? 8 : 15);
+        else WaitForMessages(PadConnected() ? 24 : 500);
         return;
     }
 
@@ -1972,7 +2074,14 @@ void App::Tick() {
     if (lastRender_.time_since_epoch().count() != 0 && renderNow - lastRender_ < minFrame) {
         const long long remainMs =
             std::chrono::duration_cast<std::chrono::milliseconds>(minFrame - (renderNow - lastRender_)).count();
-        WaitForMessages(static_cast<DWORD>(std::clamp<long long>(remainMs, 1, 5000)));
+        DWORD waitMs = static_cast<DWORD>(std::clamp<long long>(remainMs, 1, 5000));
+        // With a pad connected, wake often enough to read pad buttons for the
+        // Auto Pick card, without rendering extra frames.
+        if (PadConnected()) {
+            const DWORD cap = padFast ? 8 : 24;
+            if (waitMs > cap) waitMs = cap;
+        }
+        WaitForMessages(waitMs);
         return;
     }
 
@@ -2080,6 +2189,9 @@ bool App::HandleMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam,
         return true;
     case kMsgQueryAnalyzer:
         result = analyzerActive_ ? static_cast<LRESULT>(1 + analyzerStep_ * 10 + analyzerStatus_) : 0;
+        return true;
+    case kMsgTestPad:
+        result = PadTestSetButton(static_cast<int>(wParam), lParam != 0) ? 1 : 0;
         return true;
     case WM_KEYDOWN:
     case WM_SYSKEYDOWN:

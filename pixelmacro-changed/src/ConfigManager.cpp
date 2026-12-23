@@ -70,9 +70,25 @@ bool FileExists(const std::wstring& path) {
 
 UINT ReadTrigger(const wchar_t* section, const wchar_t* key, UINT fallback, const std::wstring& path) {
     const int value = ReadInt(section, key, static_cast<int>(fallback), path);
-    if (value <= 0 || value > 0xFF) return fallback;
-    const UINT vk = static_cast<UINT>(value);
-    return IsTriggerKeyBindable(vk) ? vk : 0;
+    if (value <= 0) return 0;
+    const UINT bind = static_cast<UINT>(value);
+    // Keyboard/mouse keys (1..255) or controller buttons (0x1001..0x1010).
+    return IsBindBindable(bind) ? bind : 0;
+}
+
+UINT ReadCardBind(const wchar_t* section, const wchar_t* key, const std::wstring& path) {
+    const int value = ReadInt(section, key, 0, path);
+    if (value <= 0) return 0;
+    const UINT bind = static_cast<UINT>(value);
+    return IsBindBindable(bind) ? bind : 0;
+}
+
+UINT ReadAutoPickBind(const wchar_t* section, const wchar_t* key, UINT fallback, const std::wstring& path) {
+    const int value = ReadInt(section, key, static_cast<int>(fallback), path);
+    if (value <= 0) return fallback;
+    const UINT bind = static_cast<UINT>(value);
+    if (IsPadBind(bind) || IsHotkeyKey(bind)) return bind;
+    return fallback;
 }
 
 UINT ReadHotkey(const wchar_t* section, const wchar_t* key, UINT fallback, const std::wstring& path) {
@@ -162,7 +178,7 @@ bool ConfigManager::Load(AppConfig& cfg) const {
     // the old keys (Left Click, Mouse 5, 0, Left Shift).
     const auto MigrateTrigger = [&](const wchar_t* legacyKey, UINT fallback) {
         const int value = ReadInt(L"Input", legacyKey, 0, path_);
-        if (value > 0 && value <= 0xFF && IsTriggerKeyBindable(static_cast<UINT>(value))) {
+        if (value > 0 && IsBindBindable(static_cast<UINT>(value))) {
             return static_cast<UINT>(value);
         }
         return fallback;
@@ -175,6 +191,9 @@ bool ConfigManager::Load(AppConfig& cfg) const {
     loaded.pumpKey = ReadTrigger(L"Input", L"PumpKey", kDefaultPumpKey, path_);
     loaded.autoShootKey = ReadTrigger(L"Input", L"AutoShootKey", legacyAutoShoot, path_);
     loaded.autoWallKey = ReadTrigger(L"Input", L"AutoWallKey", legacyAutoWall, path_);
+    loaded.hkTakePic = ReadCardBind(L"Input", L"TakePicKey", path_);
+    loaded.hkRedo = ReadCardBind(L"Input", L"RedoKey", path_);
+    loaded.hkNext = ReadCardBind(L"Input", L"NextKey", path_);
     loaded.wallDelayMs = ReadInt(L"Input", L"WallDelayMs", kDefaultWallDelayMs, path_);
 
     loaded.drawBox = ReadInt(L"Ui", L"DrawBox", 0, path_) != 0;
@@ -240,7 +259,9 @@ bool ConfigManager::Load(AppConfig& cfg) const {
     loaded.hkHide = ReadHotkey(L"Hotkeys", L"Hide", kDefaultHkHide, path_);
     loaded.hkInvis = ReadHotkey(L"Hotkeys", L"Invis", kDefaultHkInvis, path_);
     loaded.hkHudLock = ReadHotkey(L"Hotkeys", L"HudLock", kDefaultHkHudLock, path_);
-    loaded.hkAutoPick = ReadHotkey(L"Hotkeys", L"AutoPick", kDefaultHkAutoPick, path_);
+    // The Auto Pick trigger accepts a keyboard key (stored in [Hotkeys]) or a
+    // controller button. Older files only hold a keyboard key.
+    loaded.hkAutoPick = ReadAutoPickBind(L"Hotkeys", L"AutoPick", kDefaultHkAutoPick, path_);
 
     loaded.configured = loaded.configured && loaded.target[0].set && loaded.target[1].set;
     ClampConfig(loaded);
@@ -293,6 +314,9 @@ bool ConfigManager::Save(const AppConfig& cfg, std::string& error) const {
     writeInt(L"Input", L"PumpKey", static_cast<int>(cfg.pumpKey));
     writeInt(L"Input", L"AutoShootKey", static_cast<int>(cfg.autoShootKey));
     writeInt(L"Input", L"AutoWallKey", static_cast<int>(cfg.autoWallKey));
+    writeInt(L"Input", L"TakePicKey", static_cast<int>(cfg.hkTakePic));
+    writeInt(L"Input", L"RedoKey", static_cast<int>(cfg.hkRedo));
+    writeInt(L"Input", L"NextKey", static_cast<int>(cfg.hkNext));
     writeInt(L"Input", L"WallDelayMs", cfg.wallDelayMs);
 
     writeInt(L"Ui", L"DrawBox", cfg.drawBox ? 1 : 0);

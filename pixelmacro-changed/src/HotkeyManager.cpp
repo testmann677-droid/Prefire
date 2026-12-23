@@ -32,7 +32,13 @@ HotkeyStatus HotkeyManager::RegisterAll(HWND window, const AppConfig& cfg) {
     RegisterOne(window, kHideAll, cfg.hkHide, status.hide, status);
     RegisterOne(window, kInvis, cfg.hkInvis, status.invis, status);
     RegisterOne(window, kHudLock, cfg.hkHudLock, status.hudLock, status);
-    RegisterOne(window, kAutoPick, cfg.hkAutoPick, status.autoPick, status);
+    // Auto Pick trigger can be a controller button. It is then handled by the
+    // pad poll in the app tick, so there is nothing to register with Windows.
+    if (IsPadBind(cfg.hkAutoPick)) {
+        status.autoPick = true;
+    } else {
+        RegisterOne(window, kAutoPick, cfg.hkAutoPick, status.autoPick, status);
+    }
     return status;
 }
 

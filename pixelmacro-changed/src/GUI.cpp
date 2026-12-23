@@ -368,6 +368,14 @@ bool GUI::HandleRecordingMessage(UINT message, WPARAM wParam) {
             recordingSlot_ = -1;
             return true;
         }
+        // Backspace or Delete clears a card action bind while its slot is
+        // listening (Take Pic follows Auto Pick again; Redo / Next become
+        // "Not set").
+        if ((vk == VK_BACK || vk == VK_DELETE) && recordingSlot_ >= 6 && recordingSlot_ <= 8) {
+            pendingClear_ = true;
+            recorder_.Cancel();
+            return true;
+        }
         // Left and right modifiers share one message code. Pick the side that
         // is physically down so both can be bound separately.
         if (vk == VK_SHIFT) vk = (GetAsyncKeyState(VK_RSHIFT) & 0x8000) ? VK_RSHIFT : VK_LSHIFT;
@@ -407,73 +415,136 @@ bool GUI::HandleRecordingMessage(UINT message, WPARAM wParam) {
 
 void GUI::PollRecorder(AppConfig& cfg, const GuiInputs& in) {
     (void)in;
-    if (!recorder_.Active()) return;
-    const UINT captured = recorder_.Poll();
-    if (captured != 0) {
-        const bool keyboardOnly = recordingKeyboardOnly_;
-        const UINT hotkeys[] = {cfg.hkArm, cfg.hkMenu, cfg.hkBox, cfg.hkPick1, cfg.hkPick2,
-                                cfg.hkHide, cfg.hkInvis, cfg.hkHudLock, cfg.hkAutoPick};
-        bool reserved = false;
-        if (recordingSlot_ >= 0 && recordingSlot_ <= 5) {
-            for (const UINT hk : hotkeys) {
-                if (hk != 0 && captured == hk) reserved = true;
-            }
-            if (reserved) {
-                recordWarning_ = Fmt1(S_RESERVED_KEY, VirtualKeyName(captured));
-                recordWarningUntil_ = ImGui::GetTime() + 4.0;
-            } else if (recordingSlot_ == 0) {
-                cfg.shootKey = captured;
-            } else if (recordingSlot_ == 1) {
-                cfg.wallKey = captured;
-            } else if (recordingSlot_ == 2) {
-                cfg.placeKey = captured;
-            } else if (recordingSlot_ == 3) {
-                cfg.pumpKey = captured;
-            } else if (recordingSlot_ == 4) {
-                cfg.autoShootKey = captured;
-            } else if (recordingSlot_ == 5) {
-                cfg.autoWallKey = captured;
-            }
-        } else if (recordingSlot_ >= 10 && recordingSlot_ <= 18) {
-            if (keyboardOnly && !IsHotkeyKey(captured)) {
-                reserved = true;
-                recordWarning_ = T(S_HOTKEY_ONLY);
-                recordWarningUntil_ = ImGui::GetTime() + 4.0;
-            } else {
-                for (const UINT hk : hotkeys) {
-                    if (hk != 0 && captured == hk) reserved = true;
-                }
-                if (reserved) {
-                    recordWarning_ = Fmt1(S_RESERVED_KEY, VirtualKeyName(captured));
-                    recordWarningUntil_ = ImGui::GetTime() + 4.0;
-                } else if (recordingSlot_ == 10) {
-                    cfg.hkArm = captured;
-                } else if (recordingSlot_ == 11) {
-                    cfg.hkMenu = captured;
-                } else if (recordingSlot_ == 12) {
-                    cfg.hkBox = captured;
-                } else if (recordingSlot_ == 13) {
-                    cfg.hkPick1 = captured;
-                } else if (recordingSlot_ == 14) {
-                    cfg.hkPick2 = captured;
-                } else if (recordingSlot_ == 15) {
-                    cfg.hkHide = captured;
-                } else if (recordingSlot_ == 16) {
-                    cfg.hkInvis = captured;
-                } else if (recordingSlot_ == 17) {
-                    cfg.hkHudLock = captured;
-                } else if (recordingSlot_ == 18) {
-                    cfg.hkAutoPick = captured;
-                }
-            }
-        }
+    recordTarget_ = &cfg;
+    if (pendingClear_) {
+        pendingClear_ = false;
+        if (recordingSlot_ == 6) cfg.hkTakePic = 0;
+        else if (recordingSlot_ == 7) cfg.hkRedo = 0;
+        else if (recordingSlot_ == 8) cfg.hkNext = 0;
+        recordingSlot_ = -1;
+        return;
     }
+    if (!recorder_.Active()) {
+        recordingSlot_ = -1;
+        return;
+    }
+    const UINT captured = recorder_.Poll();
+    if (captured != 0) AcceptBind(cfg, captured);
     if (!recorder_.Active()) recordingSlot_ = -1;
 }
 
+void GUI::FeedRecordedPad(UINT bind) {
+    if (!recorder_.Active() || !recordAllowPad_ || !IsPadBind(bind)) return;
+    AppConfig* cfg = recordTarget_;
+    if (cfg) AcceptBind(*cfg, bind);
+}
+
+// One place that validates a captured key/mouse button/controller button and
+// writes it into the listening slot. Used by keyboard/mouse capture and by the
+// controller button capture from the pad poll.
+void GUI::AcceptBind(AppConfig& cfg, UINT captured) {
+    const int slot = recordingSlot_;
+    if (slot < 0 || captured == 0) return;
+    const bool pad = IsPadBind(captured);
+    const std::string capturedName = BindName(captured);
+    const auto reject = [&](Str message, const std::string& name) {
+        char buffer[512]{};
+        std::snprintf(buffer, sizeof(buffer), T(message), name.c_str());
+        recordWarning_ = buffer;
+        recordWarningUntil_ = ImGui::GetTime() + 4.0;
+    };
+    const auto sameCard = [&]() {
+        recordWarning_ = T(S_SAME_CARD_KEY);
+        recordWarningUntil_ = ImGui::GetTime() + 4.0;
+    };
+    // A hotkey row that does not accept a pad must not take a controller button.
+    if (pad && !recordAllowPad_) {
+        reject(S_HOTKEY_ONLY, capturedName);
+        recorder_.Cancel();
+        return;
+    }
+    // Keyboard-only rows (hotkeys, Auto Pick trigger) reject mouse buttons.
+    if (!pad && recordingKeyboardOnly_ && !IsHotkeyKey(captured)) {
+        reject(S_HOTKEY_ONLY, capturedName);
+        recorder_.Cancel();
+        return;
+    }
+    const UINT hotkeys[] = {cfg.hkArm, cfg.hkMenu, cfg.hkBox, cfg.hkPick1, cfg.hkPick2,
+                            cfg.hkHide, cfg.hkInvis, cfg.hkHudLock, cfg.hkAutoPick};
+    const auto usedByHotkey = [&](UINT bind, bool skipAutoPick) {
+        for (int i = 0; i < 9; ++i) {
+            if (skipAutoPick && i == 8) continue;
+            if (hotkeys[i] != 0 && hotkeys[i] == bind) return true;
+        }
+        return false;
+    };
+
+    if (slot >= 0 && slot <= 5) {
+        if (usedByHotkey(captured, false)) {
+            reject(S_RESERVED_KEY, capturedName);
+        } else if (slot == 0) {
+            cfg.shootKey = captured;
+        } else if (slot == 1) {
+            cfg.wallKey = captured;
+        } else if (slot == 2) {
+            cfg.placeKey = captured;
+        } else if (slot == 3) {
+            cfg.pumpKey = captured;
+        } else if (slot == 4) {
+            cfg.autoShootKey = captured;
+        } else if (slot == 5) {
+            cfg.autoWallKey = captured;
+        }
+    } else if (slot >= 6 && slot <= 8) {
+        // Card action keys must not clash with the general hotkeys or with each
+        // other / the Auto Pick trigger key.
+        const bool conflict = usedByHotkey(captured, false) ||
+                              (slot == 6 && (captured == cfg.hkRedo || captured == cfg.hkNext)) ||
+                              (slot == 7 && (captured == TakePicBind(cfg) || captured == cfg.hkNext)) ||
+                              (slot == 8 && (captured == TakePicBind(cfg) || captured == cfg.hkRedo));
+        if (conflict) {
+            if (usedByHotkey(captured, false)) reject(S_RESERVED_KEY, capturedName);
+            else sameCard();
+        } else if (slot == 6) {
+            cfg.hkTakePic = captured;
+        } else if (slot == 7) {
+            cfg.hkRedo = captured;
+        } else if (slot == 8) {
+            cfg.hkNext = captured;
+        }
+    } else if (slot >= 10 && slot <= 18) {
+        // General hotkeys: keyboard keys only, no duplicates with other hotkeys.
+        if (!pad && !IsHotkeyKey(captured)) {
+            reject(S_HOTKEY_ONLY, capturedName);
+        } else if (usedByHotkey(captured, slot == 18)) {
+            reject(S_RESERVED_KEY, capturedName);
+        } else if (slot == 18 && cfg.hkTakePic == captured) {
+            sameCard();
+        } else if (slot == 10) {
+            cfg.hkArm = captured;
+        } else if (slot == 11) {
+            cfg.hkMenu = captured;
+        } else if (slot == 12) {
+            cfg.hkBox = captured;
+        } else if (slot == 13) {
+            cfg.hkPick1 = captured;
+        } else if (slot == 14) {
+            cfg.hkPick2 = captured;
+        } else if (slot == 15) {
+            cfg.hkHide = captured;
+        } else if (slot == 16) {
+            cfg.hkInvis = captured;
+        } else if (slot == 17) {
+            cfg.hkHudLock = captured;
+        } else if (slot == 18) {
+            cfg.hkAutoPick = captured;
+        }
+    }
+    recorder_.Cancel();
+}
+
 void GUI::DrawKeybindRow(AppConfig& cfg, const char* label, UINT& key, int slot, bool keyboardOnly,
-                         const GuiInputs& in) {
-    (void)cfg;
+                         const GuiInputs& in, bool allowPad, const char* valueOverride) {
     ImGui::PushID(slot);
     const float rowH = kKeybindRowH * scale_;
     const float avail = std::max(1.0f, ImGui::GetContentRegionAvail().x);
@@ -492,8 +563,15 @@ void GUI::DrawKeybindRow(AppConfig& cfg, const char* label, UINT& key, int slot,
     btnW = std::min(btnW, std::max(1.0f, avail - 1.0f));
     const float leftW = std::max(0.0f, avail - btnW - gap);
 
-    const std::string keyText =
-        recording ? std::string(T(keyboardOnly ? S_PRESS_KEY : S_PRESS_KEY_MOUSE)) : KeyName(key);
+    std::string keyText;
+    if (recording) {
+        if (allowPad) keyText = T(S_PRESS_KEY_PAD);
+        else keyText = T(keyboardOnly ? S_PRESS_KEY : S_PRESS_KEY_MOUSE);
+    } else if (valueOverride != nullptr) {
+        keyText = valueOverride;
+    } else {
+        keyText = KeyName(key);
+    }
     const std::string keyShown = ElideText(keyText.c_str(), std::max(1.0f, leftW * 0.60f));
     const float keyW = ImGui::CalcTextSize(keyShown.c_str()).x;
     const float keyX = p.x + avail - btnW - gap - keyW;
@@ -501,13 +579,17 @@ void GUI::DrawKeybindRow(AppConfig& cfg, const char* label, UINT& key, int slot,
     const float textY = p.y + (rowH - ImGui::GetFontSize()) * 0.5f;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->AddText(ImVec2(p.x, textY), ImGui::GetColorU32(kMuted), labelShown.c_str());
+    const bool hasValue = key != 0 || valueOverride != nullptr;
     const ImVec4 keyCol =
-        recording ? kAccent : (key == 0 ? ImVec4(kMuted.x, kMuted.y, kMuted.z, 0.6f) : kText);
+        recording ? kAccent : (hasValue ? kText : ImVec4(kMuted.x, kMuted.y, kMuted.z, 0.6f));
     dl->AddText(ImVec2(keyX, textY), ImGui::GetColorU32(keyCol), keyShown.c_str());
 
     // Reserve the left part of the row, then put the button directly after it.
     ImGui::Dummy(ImVec2(std::max(1.0f, avail - btnW), rowH));
-    if (labelShown != label && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", label);
+    if (ImGui::IsItemHovered()) {
+        if (labelShown != label) ImGui::SetTooltip("%s", label);
+        else if (keyShown != keyText) ImGui::SetTooltip("%s", keyText.c_str());
+    }
     ImGui::SameLine(0.0f, 0.0f);
     const std::string btnFull = recording ? cancelLabel : recordLabel;
     const std::string btnShown = ElideText(btnFull.c_str(), std::max(1.0f, btnW - 14.0f * scale_));
@@ -521,8 +603,11 @@ void GUI::DrawKeybindRow(AppConfig& cfg, const char* label, UINT& key, int slot,
     } else {
         if (ImGui::Button(btnShown.c_str(), ImVec2(btnW, rowH))) {
             recorder_.Cancel();
+            pendingClear_ = false;
             recordingSlot_ = slot;
             recordingKeyboardOnly_ = keyboardOnly;
+            recordAllowPad_ = allowPad;
+            recordTarget_ = &cfg;
             recorder_.Begin(in.hwnd, keyboardOnly);
         }
     }
@@ -558,8 +643,11 @@ void GUI::DrawTriggerBox(AppConfig& cfg, const char* label, UINT& key, int slot,
             recordingSlot_ = -1;
         } else {
             recorder_.Cancel();
+            pendingClear_ = false;
             recordingSlot_ = slot;
             recordingKeyboardOnly_ = false;
+            recordAllowPad_ = true;
+            recordTarget_ = &cfg;
             recorder_.Begin(in.hwnd, false);
         }
     }
@@ -576,7 +664,7 @@ void GUI::DrawTriggerBox(AppConfig& cfg, const char* label, UINT& key, int slot,
     const std::string labelShown = ElideText(label, std::max(1.0f, w - pad * 2.0f));
     dl->AddText(font, labelFs, ImVec2(p.x + pad, p.y + 8.0f * scale_), ImGui::GetColorU32(kMuted),
                 labelShown.c_str());
-    const std::string keyFull = recording ? std::string(T(S_PRESS_KEY_MOUSE)) : KeyName(key);
+    const std::string keyFull = recording ? std::string(T(S_PRESS_KEY_PAD)) : KeyName(key);
     const std::string keyShown = ElideText(keyFull.c_str(), std::max(1.0f, w - pad * 2.0f));
     const ImU32 keyCol = ImGui::GetColorU32(recording ? kAccent : (key == 0 ? kMuted : kText));
     dl->AddText(font, keyFs, ImVec2(p.x + pad, p.y + boxH - keyFs - 8.0f * scale_), keyCol, keyShown.c_str());
@@ -585,7 +673,8 @@ void GUI::DrawTriggerBox(AppConfig& cfg, const char* label, UINT& key, int slot,
 }
 
 void GUI::DrawHotkeyRow(AppConfig& cfg, const char* label, UINT& key, int slot, const GuiInputs& in) {
-    DrawKeybindRow(cfg, label, key, slot, true, in);
+    // General hotkeys use RegisterHotKey, so they stay keyboard only.
+    DrawKeybindRow(cfg, label, key, slot, true, in, false, nullptr);
 }
 
 void GUI::DrawResetConfirm(AppConfig& cfg, GuiOutputs& out) {
@@ -1165,18 +1254,84 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         DrawHotkeyRow(cfg, T(S_HK_PICK1), cfg.hkPick1, 13, in);
         DrawHotkeyRow(cfg, T(S_HK_PICK2), cfg.hkPick2, 14, in);
         DrawHotkeyRow(cfg, T(S_HK_HIDE), cfg.hkHide, 15, in);
-        DrawHotkeyRow(cfg, T(S_HK_AUTO_PICK), cfg.hkAutoPick, 18, in);
+        // Auto Pick trigger accepts a keyboard key (no mouse button) or a
+        // controller button.
+        DrawKeybindRow(cfg, T(S_HK_AUTO_PICK), cfg.hkAutoPick, 18, true, in, true, nullptr);
     });
 
     // 6) Keybinds. The warning row keeps its height in both cases so the
     //    section never changes height when the same-key warning appears.
     DrawSection(sections_[5], "##body_keybinds", T(S_SEC_KEYBINDS), cfg.secKeybinds, scale_, [&]() {
+        // Quick setup: one-click presets. They only change binds when clicked,
+        // so a bind the owner set by hand stays as it is until a preset is
+        // picked. PS5 pad and Xbox pad differ in where Shoot and Wall sit.
+        const float qGap = 8.0f * scale_;
+        const float qAvail = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+        const float qHalf = (qAvail - qGap) * 0.5f;
+        const float qH = 28.0f * scale_;
+        {
+            const std::string ps5 = ElideText(T(S_PRESET_PS5), std::max(1.0f, qHalf - 14.0f * scale_));
+            if (ImGui::Button(ps5.c_str(), ImVec2(qHalf, qH))) {
+                // PS5 pad: Wall on RT / R2, Shoot on R1 / RB, Pumpgun on
+                // Square / X, Place building on Triangle / Y, Auto Pick on L1 / LB.
+                cfg.shootKey = PadBind(PadButton::R1);
+                cfg.wallKey = PadBind(PadButton::RT);
+                cfg.pumpKey = PadBind(PadButton::Square);
+                cfg.placeKey = PadBind(PadButton::Triangle);
+                cfg.hkAutoPick = PadBind(PadButton::L1);
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T(S_PRESET_PS5));
+            ImGui::SameLine(0.0f, qGap);
+            const std::string xb = ElideText(T(S_PRESET_XBOX), std::max(1.0f, qHalf - 14.0f * scale_));
+            if (ImGui::Button(xb.c_str(), ImVec2(qHalf, qH))) {
+                // Xbox pad: Shoot on RT / R2, Wall on R1 / RB, Pumpgun on
+                // Square / X (X), Place building on Triangle / Y (Y), Auto Pick
+                // on L1 / LB.
+                cfg.shootKey = PadBind(PadButton::RT);
+                cfg.wallKey = PadBind(PadButton::R1);
+                cfg.pumpKey = PadBind(PadButton::Square);
+                cfg.placeKey = PadBind(PadButton::Triangle);
+                cfg.hkAutoPick = PadBind(PadButton::L1);
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T(S_PRESET_XBOX));
+        }
+        {
+            // One click sets Wall to RT / R2 (R2 on PS5, RT on Xbox).
+            const std::string wallText = ElideText(
+                Fmt1(S_QUICK_WALL, BindName(PadBind(PadButton::RT))).c_str(),
+                std::max(1.0f, qAvail - 14.0f * scale_));
+            if (ImGui::Button(wallText.c_str(), ImVec2(qAvail, qH))) {
+                cfg.wallKey = PadBind(PadButton::RT);
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("%s", Fmt1(S_QUICK_WALL, BindName(PadBind(PadButton::RT))).c_str());
+            }
+        }
+        ImGui::Dummy(ImVec2(0.0f, 2.0f * scale_));
         DrawKeybindRow(cfg, T(S_SHOOT_KEY), cfg.shootKey, 0, false, in);
         DrawKeybindRow(cfg, T(S_WALL_KEY), cfg.wallKey, 1, false, in);
         DrawKeybindRow(cfg, T(S_PLACE_KEY), cfg.placeKey, 2, false, in);
         DrawKeybindRow(cfg, T(S_PUMP_KEY), cfg.pumpKey, 3, false, in);
-        if (cfg.shootKey != 0 && cfg.shootKey == cfg.wallKey) {
-            ImGui::TextColored(kWarn, "%s", T(S_SAME_KEY));
+        ImGui::Dummy(ImVec2(0.0f, 2.0f * scale_));
+        // Auto Pick card action binds: Take Pic follows the Auto Pick trigger
+        // key until its own key is recorded (shown as "F1 (Auto Pick)").
+        const std::string followText =
+            cfg.hkTakePic == 0 ? Fmt1(S_FOLLOWS_AUTOPICK, BindName(cfg.hkAutoPick)) : std::string();
+        DrawKeybindRow(cfg, T(S_TAKE_PIC_KEY), cfg.hkTakePic, 6, false, in, true,
+                       cfg.hkTakePic == 0 ? followText.c_str() : nullptr);
+        DrawKeybindRow(cfg, T(S_REDO_KEY), cfg.hkRedo, 7, false, in);
+        DrawKeybindRow(cfg, T(S_NEXT_KEY), cfg.hkNext, 8, false, in);
+        std::string warn;
+        if (cfg.shootKey != 0 && cfg.shootKey == cfg.wallKey) warn = T(S_SAME_KEY);
+        else if (CardBindsConflict(cfg)) warn = T(S_SAME_CARD_KEY);
+        else if (IsPadBind(cfg.shootKey) || IsPadBind(cfg.wallKey) || IsPadBind(cfg.placeKey) ||
+                 IsPadBind(cfg.pumpKey))
+            warn = T(S_PAD_OUTPUT_NOTE);
+        if (!warn.empty()) {
+            const float warnW = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+            const std::string shown = ElideText(warn.c_str(), warnW);
+            ImGui::TextColored(kWarn, "%s", shown.c_str());
+            if (shown != warn && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", warn.c_str());
         } else {
             ImGui::Dummy(ImVec2(0.0f, ImGui::GetTextLineHeight()));
         }

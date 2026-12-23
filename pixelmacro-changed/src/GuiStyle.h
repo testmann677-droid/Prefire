@@ -52,7 +52,7 @@ inline std::string FmtInt2(Str id, int a, int b) {
 
 inline std::string KeyName(UINT vk) {
     if (vk == 0) return T(S_NOT_SET_KEY);
-    return VirtualKeyName(vk);
+    return BindName(vk);
 }
 
 inline std::string Ago(double seconds) {

@@ -234,16 +234,18 @@ void GUI::DrawAnalyzer(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         const float lineH = bodyFs * 1.38f;
         std::string text;
         ImVec4 col = kText;
+        const std::string scanKey = BindName(TakePicBind(cfg));
+        const std::string redoKey = BindName(cfg.hkRedo != 0 ? cfg.hkRedo : TakePicBind(cfg));
         if (in.analyzerStatus == kAnalyzerCaptured) {
-            text = Fmt1(in.analyzerStep == 0 ? S_ANALYZER_DONE1 : S_ANALYZER_DONE2, KeyName(cfg.hkAutoPick));
+            text = Fmt1(in.analyzerStep == 0 ? S_ANALYZER_DONE1 : S_ANALYZER_DONE2, redoKey);
         } else if (in.analyzerStatus == kAnalyzerNotFound) {
-            text = Fmt1(S_ANALYZER_NOT_FOUND, KeyName(cfg.hkAutoPick));
+            text = Fmt1(S_ANALYZER_NOT_FOUND, scanKey);
             col = kWarn;
         } else if (in.analyzerStatus == kAnalyzerAnalyzing) {
-            text = Fmt1(in.analyzerStep == 0 ? S_ANALYZER_PROMPT1 : S_ANALYZER_PROMPT2, KeyName(cfg.hkAutoPick));
+            text = Fmt1(in.analyzerStep == 0 ? S_ANALYZER_PROMPT1 : S_ANALYZER_PROMPT2, scanKey);
             col = kMuted;
         } else {
-            text = Fmt1(in.analyzerStep == 0 ? S_ANALYZER_PROMPT1 : S_ANALYZER_PROMPT2, KeyName(cfg.hkAutoPick));
+            text = Fmt1(in.analyzerStep == 0 ? S_ANALYZER_PROMPT1 : S_ANALYZER_PROMPT2, scanKey);
         }
         if (!text.empty()) {
             dl->AddText(font, bodyFs, p, ImGui::GetColorU32(col), text.c_str(), nullptr, innerW);
@@ -266,39 +268,79 @@ void GUI::DrawAnalyzer(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + statusFs + 4.0f * scale_));
     }
 
-    // Footer buttons: Scan (current step, also redo), Next (explicit step
-    // advance, enabled only after a capture) and Close.
+    // Footer buttons: Scan (Take Pic: current step), Redo (scan the current
+    // step again at any time, also while Analyzing), Next (explicit step
+    // advance, enabled only after a capture) and Close. Each button shows its
+    // key or controller button under the label.
     {
-        const float btnH = 34.0f * scale_;
-        const float gap = 8.0f * scale_;
-        const float btnW = (innerW - gap * 2.0f) / 3.0f;
+        const float btnH = 44.0f * scale_;
+        const float gap = 6.0f * scale_;
+        const float btnW = std::max(1.0f, (innerW - gap * 3.0f) / 4.0f);
         const float bottomY = winPos.y + winSize.y - pad - btnH;
         const float y = std::max(ImGui::GetCursorScreenPos().y + 4.0f * scale_, bottomY);
         ImGui::SetCursorScreenPos(ImVec2(innerStart.x, y));
-        const bool scanDisabled = in.analyzerStatus == kAnalyzerAnalyzing;
-        const std::string scanFull = T(S_ANALYZER_SCAN);
-        const std::string scanShown = ElideText(scanFull, std::max(1.0f, btnW - 12.0f * scale_), font, fs);
-        ImGui::BeginDisabled(scanDisabled);
-        if (!scanDisabled) PushAccentButton();
-        const bool scanClicked = ImGui::Button(scanShown.c_str(), ImVec2(btnW, btnH));
-        if (!scanDisabled) PopAccentButton();
-        ImGui::EndDisabled();
-        if (ImGui::IsItemHovered()) buttonHovered = true;
-        if (scanClicked && !scanDisabled) out.analyzerScan = true;
-        ImGui::SameLine(0.0f, gap);
-        const bool nextDisabled = !AnalyzerCanAdvance(in.analyzerStatus);
-        const std::string nextFull = T(S_SETUP_NEXT);
-        const std::string nextShown = ElideText(nextFull, std::max(1.0f, btnW - 12.0f * scale_), font, fs);
-        ImGui::BeginDisabled(nextDisabled);
-        const bool nextClicked = ImGui::Button(nextShown.c_str(), ImVec2(btnW, btnH));
-        ImGui::EndDisabled();
-        if (ImGui::IsItemHovered()) buttonHovered = true;
-        if (nextClicked && !nextDisabled) out.analyzerNext = true;
-        ImGui::SameLine(0.0f, gap);
-        const std::string closeFull = T(S_CLOSE);
-        const std::string closeShown = ElideText(closeFull, std::max(1.0f, btnW - 12.0f * scale_), font, fs);
-        if (ImGui::Button(closeShown.c_str(), ImVec2(btnW, btnH))) out.analyzerClose = true;
-        if (ImGui::IsItemHovered()) buttonHovered = true;
+        const float bindFs = fs * 0.86f;
+        struct CardButton {
+            const char* label;
+            std::string bindText;
+            bool accent = false;
+            bool disabled = false;
+        };
+        CardButton buttons[4];
+        buttons[0].label = T(S_ANALYZER_SCAN);
+        buttons[0].bindText = BindName(TakePicBind(cfg));
+        buttons[0].accent = true;
+        buttons[0].disabled = in.analyzerStatus == kAnalyzerAnalyzing;
+        buttons[1].label = T(S_ANALYZER_REDO);
+        buttons[1].bindText = BindName(cfg.hkRedo);
+        buttons[2].label = T(S_SETUP_NEXT);
+        buttons[2].bindText = BindName(cfg.hkNext);
+        buttons[2].disabled = !AnalyzerCanAdvance(in.analyzerStatus);
+        buttons[3].label = T(S_CLOSE);
+        buttons[3].bindText = "Esc";
+
+        ImDrawList* btnDl = ImGui::GetWindowDrawList();
+        int clicked = -1;
+        for (int i = 0; i < 4; ++i) {
+            if (i > 0) ImGui::SameLine(0.0f, gap);
+            const CardButton& b = buttons[i];
+            ImGui::PushID(i);
+            const ImVec2 bp = ImGui::GetCursorScreenPos();
+            ImGui::InvisibleButton("##cardbtn", ImVec2(btnW, btnH));
+            const bool hovered = ImGui::IsItemHovered();
+            const bool held = ImGui::IsItemActive();
+            if (hovered) buttonHovered = true;
+            if (ImGui::IsItemClicked() && !b.disabled) clicked = i;
+            ImGui::PopID();
+            const float alpha = b.disabled ? ImGui::GetStyle().DisabledAlpha : 1.0f;
+            ImVec4 bg = b.accent && !b.disabled ? kAccentBg : (hovered ? kSurfaceHover : kSurfaceHi);
+            ImVec4 border = b.accent && !b.disabled ? kAccentDim : (hovered || held ? kBorderHi : kBorder);
+            bg.w = alpha;
+            border.w = alpha;
+            btnDl->AddRectFilled(bp, ImVec2(bp.x + btnW, bp.y + btnH), ImGui::GetColorU32(bg), 8.0f * scale_);
+            btnDl->AddRect(bp, ImVec2(bp.x + btnW, bp.y + btnH), ImGui::GetColorU32(border), 8.0f * scale_, 0, 1.0f);
+            const ImVec4 labelCol = b.disabled ? ImVec4(kMuted.x, kMuted.y, kMuted.z, alpha)
+                                               : (hovered ? kText : kText);
+            const ImVec4 bindCol = b.disabled ? ImVec4(kMuted.x, kMuted.y, kMuted.z, alpha * 0.8f)
+                                              : (b.bindText == T(S_NOT_SET_KEY) ? kMuted : kAccent);
+            const std::string labelShown =
+                ElideText(b.label, std::max(1.0f, btnW - 8.0f * scale_), font, fs);
+            const std::string bindShown =
+                ElideText(b.bindText, std::max(1.0f, btnW - 8.0f * scale_), font, bindFs);
+            const float labelW = TextWidthAt(labelShown, font, fs);
+            const float bindW = TextWidthAt(bindShown, font, bindFs);
+            const float totalH = fs + 2.0f * scale_ + bindFs;
+            const float top = bp.y + (btnH - totalH) * 0.5f;
+            btnDl->AddText(font, fs, ImVec2(bp.x + (btnW - labelW) * 0.5f, top),
+                           ImGui::GetColorU32(labelCol), labelShown.c_str());
+            btnDl->AddText(font, bindFs, ImVec2(bp.x + (btnW - bindW) * 0.5f, top + fs + 2.0f * scale_),
+                           ImGui::GetColorU32(bindCol), bindShown.c_str());
+            if (hovered && bindShown != b.bindText) ImGui::SetTooltip("%s", b.bindText.c_str());
+        }
+        if (clicked == 0 && !buttons[0].disabled) out.analyzerScan = true;
+        else if (clicked == 1) out.analyzerRedo = true;
+        else if (clicked == 2 && !buttons[2].disabled) out.analyzerNext = true;
+        else if (clicked == 3) out.analyzerClose = true;
     }
     if (dragHovered && !buttonHovered) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
 

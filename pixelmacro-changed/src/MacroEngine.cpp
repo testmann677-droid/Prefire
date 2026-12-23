@@ -225,7 +225,7 @@ void MacroEngine::ThreadMain() {
         const MacroPattern triggerPattern = DetectTriggerPattern(cfg.autoShootKey, cfg.autoWallKey);
         const bool comboDown = triggerPattern == MacroPattern::Combo;
         if (comboDown && !comboHeldLast) {
-            holdWall(cfg.placeKey != 0 ? cfg.placeKey : static_cast<UINT>('0'), cfg.autoWallKey);
+            holdWall(OutputBindKey(cfg.placeKey, static_cast<UINT>('0')), cfg.autoWallKey);
         } else if (!comboDown) {
             releaseWall();
         }
@@ -393,8 +393,14 @@ void MacroEngine::ThreadMain() {
                             lastEventMs_.store(nowMs);
                         } else {
                             std::string inputError;
-                            const bool fired = FireMacro(pattern, cfg.shootKey, cfg.wallKey, cfg.wallDelayMs,
-                                                         cfg.pumpAfterKill, cfg.pumpDelayMs, cfg.pumpKey, inputError);
+                            // Game output slots send a keyboard/mouse key. A
+                            // controller button there keeps the slot's default
+                            // key (Windows cannot inject pad buttons).
+                            const bool fired = FireMacro(pattern,
+                                                         OutputBindKey(cfg.shootKey, kDefaultShootKey),
+                                                         OutputBindKey(cfg.wallKey, kDefaultWallKey),
+                                                         cfg.wallDelayMs, cfg.pumpAfterKill, cfg.pumpDelayMs,
+                                                         OutputBindKey(cfg.pumpKey, kDefaultPumpKey), inputError);
                             // The Place bind stays held after the shot. It is
                             // released only when the trigger key is let go.
                             const long long afterMs = MsNow();

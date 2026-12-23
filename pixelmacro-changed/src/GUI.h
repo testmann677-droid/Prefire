@@ -96,6 +96,7 @@ struct GuiOutputs {
     bool setupSkip = false;
     bool setupRedo = false;
     bool analyzerScan = false;
+    bool analyzerRedo = false;
     bool analyzerNext = false;
     bool analyzerClose = false;
     std::string activationKey;
@@ -117,6 +118,11 @@ public:
     void ResetGate();
 
     bool RecordingKey() const { return recorder_.Active(); }
+    // True while a bind slot is listening that also accepts controller buttons.
+    bool RecordingWantsPad() const { return recorder_.Active() && recordAllowPad_; }
+    // Feeds a controller button into the listening bind slot (from the pad
+    // poll in the app tick, which only runs when a pad is connected).
+    void FeedRecordedPad(UINT bind);
     // Captures a key or mouse button while recording and blocks it from the UI.
     bool HandleRecordingMessage(UINT message, WPARAM wParam);
     bool Animating() const {
@@ -143,11 +149,12 @@ private:
     void DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out);
     void DrawColourSlot(AppConfig& cfg, int slot, float width, GuiOutputs& out, bool showTitle = true);
     void DrawKeybindRow(AppConfig& cfg, const char* label, UINT& key, int slot, bool keyboardOnly,
-                        const GuiInputs& in);
+                        const GuiInputs& in, bool allowPad = true, const char* valueOverride = nullptr);
     void DrawTriggerBox(AppConfig& cfg, const char* label, UINT& key, int slot, float width,
                         const GuiInputs& in);
     void DrawHotkeyRow(AppConfig& cfg, const char* label, UINT& key, int slot, const GuiInputs& in);
     void PollRecorder(AppConfig& cfg, const GuiInputs& in);
+    void AcceptBind(AppConfig& cfg, UINT captured);
     void DrawResetConfirm(AppConfig& cfg, GuiOutputs& out);
     void DrawResizeGrip(AppConfig& cfg, const GuiInputs& in, bool hud);
     void DragWindow(const GuiInputs& in, bool activated, int* savedX = nullptr,
@@ -156,6 +163,9 @@ private:
     float scale_ = 1.0f;
     int recordingSlot_ = -1; // -1 none; 0..5 keybinds; 10..17 hotkeys
     bool recordingKeyboardOnly_ = false;
+    bool recordAllowPad_ = true;
+    bool pendingClear_ = false; // Backspace/Delete clears a card action bind
+    AppConfig* recordTarget_ = nullptr; // config being edited while a slot listens
     pm::KeyRecorder recorder_;
     double recordWarningUntil_ = 0.0;
     std::string recordWarning_;

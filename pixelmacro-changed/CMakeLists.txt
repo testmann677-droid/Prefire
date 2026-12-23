@@ -33,6 +33,7 @@ set(PM_COMMON_SOURCES
     src/DxgiSnapshot.cpp
     src/InputSimulator.cpp
     src/KeyUtils.cpp
+    src/Controller.cpp
     src/HotkeyManager.cpp
     src/MacroEngine.cpp
     src/ScanBoxOverlay.cpp
@@ -43,7 +44,7 @@ set(PM_COMMON_SOURCES
 
 function(configure_pm_target target)
     target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/assets")
-    target_link_libraries(${target} PRIVATE imgui d3d11 dxgi d3dcompiler dwmapi winmm user32 gdi32 gdiplus shell32 winhttp ole32)
+    target_link_libraries(${target} PRIVATE imgui d3d11 dxgi d3dcompiler dwmapi winmm user32 gdi32 gdiplus shell32 winhttp ole32 dinput8 dxguid)
     if(MSVC)
         target_compile_options(${target} PRIVATE /W4 /permissive- /utf-8 $<$<CONFIG:Release>:/O2>)
         target_link_options(${target} PRIVATE "/MANIFESTINPUT:${CMAKE_CURRENT_SOURCE_DIR}/assets/app.manifest")

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Controller.h"
 #include "I18n.h"
 #include "KeyUtils.h"
 
@@ -142,7 +143,14 @@ struct AppConfig {
     UINT hkHide = kDefaultHkHide;
     UINT hkInvis = kDefaultHkInvis;
     UINT hkHudLock = kDefaultHkHudLock; // Lock / unlock the HUD position
+    // Auto Pick trigger key. Keyboard key or controller button.
     UINT hkAutoPick = kDefaultHkAutoPick; // Auto pick the wall colour from the health bar
+    // Auto Pick card action binds. 0 = not set. Take Pic 0 follows the Auto
+    // Pick trigger key (so one press scans the current step); a value here
+    // gives Take Pic its own key. Redo and Next start with no key.
+    UINT hkTakePic = 0;
+    UINT hkRedo = 0;
+    UINT hkNext = 0;
 
     // Scan box style.
     std::uint8_t boxR = 255;
@@ -233,6 +241,33 @@ struct EngineStatus {
     std::string inputError;
 };
 
+// Auto Pick card action binds. Take Pic falls back to the Auto Pick trigger
+// key while hkTakePic is 0 (shown in the UI as "F1 (Auto Pick)").
+inline UINT TakePicBind(const AppConfig& c) { return c.hkTakePic != 0 ? c.hkTakePic : c.hkAutoPick; }
+inline UINT RedoBind(const AppConfig& c) { return c.hkRedo; }
+inline UINT NextBind(const AppConfig& c) { return c.hkNext; }
+
+// True when two Auto Pick card action binds use the same key.
+inline bool CardBindsConflict(const AppConfig& c) {
+    const UINT keys[4] = {c.hkAutoPick, TakePicBind(c), c.hkRedo, c.hkNext};
+    for (int i = 0; i < 4; ++i) {
+        if (keys[i] == 0) continue;
+        for (int j = i + 1; j < 4; ++j) {
+            if (keys[i] == keys[j]) return true;
+        }
+    }
+    return false;
+}
+
+// Game output slots (Shoot, Wall, Pumpgun, Place building) are key presses
+// sent to the game. Windows cannot press a controller button without a
+// virtual gamepad driver, so a controller button in an output slot keeps the
+// slot's default keyboard/mouse key as the sent output.
+inline UINT OutputBindKey(UINT bind, UINT defaultKey) {
+    if (IsPadBind(bind)) return defaultKey;
+    return bind != 0 ? bind : defaultKey;
+}
+
 inline int BoxWidth(const RECT& r) { return r.right - r.left; }
 inline int BoxHeight(const RECT& r) { return r.bottom - r.top; }
 
@@ -317,16 +352,28 @@ inline void ClampConfig(AppConfig& c) {
     c.trackerRounding = std::clamp(c.trackerRounding, 0, 100);
     c.language = static_cast<Lang>(std::clamp(static_cast<int>(c.language), 0, 3));
 
-    // Trigger keybinds: any recordable keyboard/mouse key. Empty or invalid
-    // values fall back to the old working defaults so nothing is left blank.
-    if (!IsTriggerKeyBindable(c.shootKey)) c.shootKey = kDefaultShootKey;
-    if (!IsTriggerKeyBindable(c.wallKey)) c.wallKey = kDefaultWallKey;
-    if (!IsTriggerKeyBindable(c.placeKey)) c.placeKey = kDefaultPlaceKey;
-    if (!IsTriggerKeyBindable(c.pumpKey)) c.pumpKey = kDefaultPumpKey;
-    if (!IsTriggerKeyBindable(c.autoShootKey)) c.autoShootKey = kDefaultAutoShootKey;
-    if (!IsTriggerKeyBindable(c.autoWallKey)) c.autoWallKey = kDefaultAutoWallKey;
+    // Trigger keybinds: any recordable keyboard/mouse key or controller
+    // button. Empty or invalid values fall back to the old working defaults
+    // so nothing is left blank.
+    if (!IsBindBindable(c.shootKey)) c.shootKey = kDefaultShootKey;
+    if (!IsBindBindable(c.wallKey)) c.wallKey = kDefaultWallKey;
+    if (!IsBindBindable(c.placeKey)) c.placeKey = kDefaultPlaceKey;
+    if (!IsBindBindable(c.pumpKey)) c.pumpKey = kDefaultPumpKey;
+    if (!IsBindBindable(c.autoShootKey)) c.autoShootKey = kDefaultAutoShootKey;
+    if (!IsBindBindable(c.autoWallKey)) c.autoWallKey = kDefaultAutoWallKey;
 
-    // Hotkeys are keyboard keys only.
+    // Auto Pick trigger: keyboard key or controller button (no mouse button).
+    if (!IsBindBindable(c.hkAutoPick) ||
+        (!IsPadBind(c.hkAutoPick) && !IsHotkeyKey(c.hkAutoPick))) {
+        c.hkAutoPick = kDefaultHkAutoPick;
+    }
+    // Card action binds: 0 is allowed (not set / follow Auto Pick for Take Pic);
+    // any other value must be a keyboard key, mouse button or controller button.
+    if (c.hkTakePic != 0 && !IsBindBindable(c.hkTakePic)) c.hkTakePic = 0;
+    if (c.hkRedo != 0 && !IsBindBindable(c.hkRedo)) c.hkRedo = 0;
+    if (c.hkNext != 0 && !IsBindBindable(c.hkNext)) c.hkNext = 0;
+
+    // Other hotkeys are keyboard keys only.
     if (!IsHotkeyKey(c.hkArm)) c.hkArm = kDefaultHkArm;
     if (!IsHotkeyKey(c.hkMenu)) c.hkMenu = kDefaultHkMenu;
     if (!IsHotkeyKey(c.hkBox)) c.hkBox = kDefaultHkBox;
@@ -335,7 +382,6 @@ inline void ClampConfig(AppConfig& c) {
     if (!IsHotkeyKey(c.hkHide)) c.hkHide = kDefaultHkHide;
     if (!IsHotkeyKey(c.hkInvis)) c.hkInvis = kDefaultHkInvis;
     if (!IsHotkeyKey(c.hkHudLock)) c.hkHudLock = kDefaultHkHudLock;
-    if (!IsHotkeyKey(c.hkAutoPick)) c.hkAutoPick = kDefaultHkAutoPick;
 
     const int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
     const int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
@@ -421,6 +467,7 @@ inline bool SameSettings(const AppConfig& a, const AppConfig& b) {
            a.hkArm == b.hkArm && a.hkMenu == b.hkMenu && a.hkBox == b.hkBox &&
            a.hkPick1 == b.hkPick1 && a.hkPick2 == b.hkPick2 && a.hkHide == b.hkHide &&
            a.hkInvis == b.hkInvis && a.hkHudLock == b.hkHudLock && a.hkAutoPick == b.hkAutoPick &&
+           a.hkTakePic == b.hkTakePic && a.hkRedo == b.hkRedo && a.hkNext == b.hkNext &&
            a.boxR == b.boxR && a.boxG == b.boxG && a.boxB == b.boxB &&
            a.boxActiveColor == b.boxActiveColor &&
            a.boxActiveR == b.boxActiveR && a.boxActiveG == b.boxActiveG && a.boxActiveB == b.boxActiveB &&

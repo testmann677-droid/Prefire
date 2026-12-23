@@ -816,12 +816,94 @@ void TestUpdate(Report& report) {
     report.Check("update_new_exe_path", NewExePath().find(L"PixelMacro.new.exe") != std::wstring::npos);
 }
 
+// Controller bind values, names, defaults and game-output fallback. Pure
+// functions: no physical pad is needed.
+void TestController(Report& report) {
+    const AppConfig def;
+    report.Check("controller_defaults_no_card_keys",
+                 def.hkAutoPick == VK_F1 && def.hkTakePic == 0 && def.hkRedo == 0 && def.hkNext == 0);
+    report.Check("controller_take_pic_follows_auto_pick_by_default",
+                 TakePicBind(def) == VK_F1 && !CardBindsConflict(def));
+    report.Check("controller_pad_binds_are_distinct_from_keys",
+                 PadBind(PadButton::RT) > 0xFF && IsPadBind(PadBind(PadButton::RT)) &&
+                     !IsPadBind(VK_F1) && IsBindBindable(PadBind(PadButton::RT)) &&
+                     IsBindBindable(VK_F1) && !IsBindBindable(0) && !IsPadBind(0));
+    report.Check("controller_button_names_clear",
+                 PadButtonName(PadButton::RT) == "RT / R2" &&
+                     PadButtonName(PadButton::LT) == "LT / L2" &&
+                     PadButtonName(PadButton::Triangle) == "Triangle / Y" &&
+                     PadButtonName(PadButton::Cross) == "Cross / A" &&
+                     PadButtonName(PadButton::Square) == "Square / X" &&
+                     PadButtonName(PadButton::Circle) == "Circle / B" &&
+                     PadButtonName(PadButton::DpadUp) == "D-pad Up" &&
+                     BindName(PadBind(PadButton::RT)) == "RT / R2" &&
+                     BindName(VK_F1) == VirtualKeyName(VK_F1) &&
+                     BindName(0) == "Not set");
+    report.Check("controller_bind_value_layout",
+                 PadBind(PadButton::Cross) == kPadBindBase + 1 &&
+                     PadBind(PadButton::DpadRight) == kPadBindBase + 16 &&
+                     PadButtonOf(PadBind(PadButton::Options)) == PadButton::Options);
+    // Every one of the 16 controller buttons has a name and survives ClampConfig
+    // in every slot that accepts controller buttons.
+    bool allNames = true;
+    for (int b = 1; b < static_cast<int>(PadButton::Count); ++b) {
+        const std::string name = PadButtonName(static_cast<PadButton>(b));
+        if (name.empty() || name == "Not set") allNames = false;
+    }
+    AppConfig pad;
+    pad.shootKey = PadBind(PadButton::R1);
+    pad.wallKey = PadBind(PadButton::RT);
+    pad.placeKey = PadBind(PadButton::Triangle);
+    pad.pumpKey = PadBind(PadButton::Square);
+    pad.autoShootKey = PadBind(PadButton::L1);
+    pad.autoWallKey = PadBind(PadButton::LT);
+    pad.hkAutoPick = PadBind(PadButton::L1);
+    pad.hkTakePic = PadBind(PadButton::Cross);
+    pad.hkRedo = VK_F2;
+    pad.hkNext = PadBind(PadButton::Options);
+    AppConfig padClamped = pad;
+    ClampConfig(padClamped);
+    report.Check("controller_clamp_keeps_pad_binds_all_slots",
+                 allNames && padClamped.shootKey == PadBind(PadButton::R1) &&
+                     padClamped.wallKey == PadBind(PadButton::RT) &&
+                     padClamped.placeKey == PadBind(PadButton::Triangle) &&
+                     padClamped.pumpKey == PadBind(PadButton::Square) &&
+                     padClamped.autoShootKey == PadBind(PadButton::L1) &&
+                     padClamped.autoWallKey == PadBind(PadButton::LT) &&
+                     padClamped.hkAutoPick == PadBind(PadButton::L1) &&
+                     padClamped.hkTakePic == PadBind(PadButton::Cross) && padClamped.hkRedo == VK_F2 &&
+                     padClamped.hkNext == PadBind(PadButton::Options));
+    AppConfig bad;
+    bad.shootKey = 0x9999;
+    bad.hkAutoPick = VK_LBUTTON; // mouse is not a valid Auto Pick trigger
+    bad.hkTakePic = 0x7777;
+    bad.hkRedo = 12345;
+    bad.hkNext = 0x0FFF;
+    ClampConfig(bad);
+    report.Check("controller_clamp_rejects_bad_values",
+                 bad.shootKey == kDefaultShootKey && bad.hkAutoPick == kDefaultHkAutoPick &&
+                     bad.hkTakePic == 0 && bad.hkRedo == 0 && bad.hkNext == 0);
+    // Card key conflict detection.
+    AppConfig conflict;
+    conflict.hkTakePic = VK_F2;
+    conflict.hkRedo = VK_F2;
+    report.Check("controller_card_conflict_detected", CardBindsConflict(conflict));
+    conflict.hkRedo = 0;
+    report.Check("controller_card_no_conflict_after_clear", !CardBindsConflict(conflict));
+    // Game output fallback: pad buttons in output slots send the default key.
+    report.Check("controller_output_pad_falls_back_to_default_key",
+                 OutputBindKey(PadBind(PadButton::RT), kDefaultWallKey) == kDefaultWallKey &&
+                     OutputBindKey(VK_F2, kDefaultWallKey) == VK_F2 &&
+                     OutputBindKey(0, kDefaultShootKey) == kDefaultShootKey);
+}
+
 int RunSelfTest(const std::wstring& outputPath) {
     Report report;
     report.text += "PixelMacro self test\n";
     TestLicense(report);
     TestLicenseRealtime(report);
     TestDefaults(report);
+    TestController(report);
     TestColours(report);
     TestAutoPick(report);
     TestI18n(report);
@@ -936,6 +1018,42 @@ int RunConfigTest(const std::wstring& directory, const std::wstring& outputPath)
         report.Check("default_autopick_hotkey_is_f1_on_disk",
                      loadedDef && defCfg.hkAutoPick == VK_F1, "value=" + VirtualKeyName(defCfg.hkAutoPick));
     }
+
+    // 3b) Controller binds in every slot, saved and reloaded from settings.ini.
+    cfg.shootKey = PadBind(PadButton::R1);
+    cfg.wallKey = PadBind(PadButton::RT);
+    cfg.placeKey = PadBind(PadButton::Triangle);
+    cfg.pumpKey = PadBind(PadButton::Square);
+    cfg.autoShootKey = PadBind(PadButton::L1);
+    cfg.autoWallKey = PadBind(PadButton::LT);
+    cfg.hkAutoPick = PadBind(PadButton::L1);
+    cfg.hkTakePic = PadBind(PadButton::Cross);
+    cfg.hkRedo = VK_F2;
+    cfg.hkNext = PadBind(PadButton::Options);
+    save(cfg);
+    const std::string iniPad = fileText();
+    loadFresh(back);
+    report.Check("controller_binds_saved_and_read_back_all_slots",
+                 back.shootKey == PadBind(PadButton::R1) && back.wallKey == PadBind(PadButton::RT) &&
+                     back.placeKey == PadBind(PadButton::Triangle) && back.pumpKey == PadBind(PadButton::Square) &&
+                     back.autoShootKey == PadBind(PadButton::L1) && back.autoWallKey == PadBind(PadButton::LT) &&
+                     back.hkAutoPick == PadBind(PadButton::L1) && back.hkTakePic == PadBind(PadButton::Cross) &&
+                     back.hkRedo == VK_F2 && back.hkNext == PadBind(PadButton::Options),
+                 "ini has TakePicKey=" +
+                     std::to_string(iniPad.find("TakePicKey=") != std::string::npos));
+    report.Check("controller_bind_names_in_ui",
+                 BindName(back.wallKey) == "RT / R2" && BindName(back.placeKey) == "Triangle / Y" &&
+                     BindName(back.hkTakePic) == "Cross / A" && BindName(back.hkNext) == "Options / Start");
+    // Take Pic follows Auto Pick when its own bind is cleared.
+    cfg.hkTakePic = 0;
+    cfg.hkRedo = 0;
+    cfg.hkNext = 0;
+    save(cfg);
+    loadFresh(back);
+    report.Check("controller_card_keys_default_none_after_clear",
+                 back.hkTakePic == 0 && back.hkRedo == 0 && back.hkNext == 0 &&
+                     TakePicBind(back) == back.hkAutoPick);
+    cfg.shootKey = VK_LBUTTON;
 
     // 4) Scan box style values.
     cfg.box = RECT{100, 90, 500, 390};

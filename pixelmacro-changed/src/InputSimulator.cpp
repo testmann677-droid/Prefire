@@ -12,8 +12,8 @@ std::string LastErrorText(const char* what) {
 } // namespace
 
 MacroPattern DetectTriggerPattern(UINT autoShootKey, UINT autoWallKey) {
-    if (autoWallKey != 0 && IsTriggerKeyDown(autoWallKey)) return MacroPattern::Combo;
-    if (autoShootKey != 0 && IsTriggerKeyDown(autoShootKey)) return MacroPattern::Click;
+    if (autoWallKey != 0 && IsBindDown(autoWallKey)) return MacroPattern::Combo;
+    if (autoShootKey != 0 && IsBindDown(autoShootKey)) return MacroPattern::Click;
     return MacroPattern::None;
 }
 
