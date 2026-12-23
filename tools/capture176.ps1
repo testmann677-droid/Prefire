@@ -424,24 +424,35 @@ foreach ($sp in $sizeShots) {
         # the Detection card once with real clicks. The clicks count as input,
         # so the app presents fresh full-width frames before the shot.
         if ($sp.W -eq 1280) {
-            # Throwaway grab first: on this DXGI window the first PrintWindow
-            # after a resize sees the old frame; the next present fills 1280.
-            [string]$warmNote = ''
-            $warm = [Pm176Capture]::Grab($app.Hwnd, [ref]$warmNote)
-            $warm.Dispose()
-            [Pm176Capture]::ClickAt($app.Hwnd, 300, 346)
-            Start-Sleep -Milliseconds 500
-            [Pm176Capture]::ClickAt($app.Hwnd, 300, 346)
-            Start-Sleep -Milliseconds 500
-            [Pm176Capture]::WheelAt($app.Hwnd, -2)
-            [Pm176Capture]::WheelAt($app.Hwnd, 2)
-            Start-Sleep -Milliseconds 500
+            # On the 1280x760 window (wider than the test desktop) the first
+            # frames after the resize can still be the old 1024-wide picture.
+            # Open and close the Detection card and scroll a little, then poll
+            # until the right side of the window has real content.
+            $ok = $false
+            for ($try = 0; $try -lt 10 -and -not $ok; $try++) {
+                [string]$warmNote = ''
+                $warm = [Pm176Capture]::Grab($app.Hwnd, [ref]$warmNote)
+                $rightNow = [Pm176Capture]::RightHalf($warm)
+                $warm.Dispose()
+                if ($rightNow -match '^(\d+)%' -and [int]$Matches[1] -le 20) { $ok = $true; break }
+                [Pm176Capture]::ClickAt($app.Hwnd, 300, 346)
+                Start-Sleep -Milliseconds 500
+                [Pm176Capture]::ClickAt($app.Hwnd, 300, 346)
+                Start-Sleep -Milliseconds 500
+                [Pm176Capture]::WheelAt($app.Hwnd, -2)
+                [Pm176Capture]::WheelAt($app.Hwnd, 2)
+                [Pm176Capture]::Focus($app.Hwnd)
+                Start-Sleep -Milliseconds 700
+            }
+            Log ("1280x760 frame ready=" + $ok + " tries=" + ($try + 1))
+            [Pm176Capture]::Focus($app.Hwnd)
+            Start-Sleep -Milliseconds 700
         } else {
             [Pm176Capture]::WheelAt($app.Hwnd, 1)
             [Pm176Capture]::WheelAt($app.Hwnd, -1)
+            [Pm176Capture]::Focus($app.Hwnd)
+            Start-Sleep -Milliseconds 900
         }
-        [Pm176Capture]::Focus($app.Hwnd)
-        Start-Sleep -Milliseconds 900
         Save-Shot $sp.Name $app.Hwnd
     } finally {
         Stop-App $app
