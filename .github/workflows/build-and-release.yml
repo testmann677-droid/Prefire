@@ -75,7 +75,7 @@ jobs:
           $p1 = Start-Process -FilePath $exe -ArgumentList @('--selftest', (Join-Path (Get-Location) 'selftest.txt')) -Wait -PassThru
           $p2 = Start-Process -FilePath $exe -ArgumentList @('--autotest', (Join-Path $env:RUNNER_TEMP 'pm-autotest'), (Join-Path (Get-Location) 'autotest.txt')) -Wait -PassThru
           $p3 = Start-Process -FilePath $exe -ArgumentList @('--bench', (Join-Path (Get-Location) 'bench.txt')) -Wait -PassThru
-          $p4 = Start-Process -FilePath $exe -ArgumentList @('--activate', $env:PM_TEST_KEY) -Wait -PassThru
+          $p4 = Start-Process -FilePath $exe -ArgumentList ('--activate', $env:PM_TEST_KEY) -Wait -PassThru
           Write-Host ("TEST_EXIT selftest={0} autotest={1} bench={2} activate={3}" -f $p1.ExitCode, $p2.ExitCode, $p3.ExitCode, $p4.ExitCode)
           Write-Host ('SELFTEST_RESULT ' + (Get-Content -LiteralPath 'selftest.txt' | Select-Object -Last 1))
           Write-Host ('AUTOTEST_RESULT ' + (Get-Content -LiteralPath 'autotest.txt' | Select-Object -Last 1))
@@ -98,10 +98,13 @@ jobs:
           $version = (Select-String -LiteralPath 'pixelmacro-changed/src/AppIdentity.h' -Pattern 'PM_APP_VERSION_ASCII "([^"]+)"').Matches[0].Groups[1].Value
           if ([string]::IsNullOrWhiteSpace($version)) { throw 'App version not found in AppIdentity.h.' }
           New-Item -ItemType Directory -Force -Path shots | Out-Null
-          & powershell -NoProfile -ExecutionPolicy Bypass -File tools\capture174.ps1 -ExePath (Join-Path (Get-Location) 'dist\PixelMacro.exe') -OutDir (Join-Path (Get-Location) 'shots') -TestKey $env:PM_TEST_KEY
-          if ($LASTEXITCODE -ne 0) { throw ('capture174.ps1 failed with exit code ' + $LASTEXITCODE + '.') }
-          & powershell -NoProfile -ExecutionPolicy Bypass -File tools\perf174.ps1 -NewExe (Join-Path (Get-Location) 'dist\PixelMacro.exe') -HiddenExe (Join-Path (Get-Location) 'dist\Runtime Broker.exe') -OutDir (Join-Path (Get-Location) 'shots')
-          if ($LASTEXITCODE -ne 0) { throw ('perf174.ps1 failed with exit code ' + $LASTEXITCODE + '.') }
+          & powershell -NoProfile -ExecutionPolicy Bypass -File tools\capture175.ps1 -ExePath (Join-Path (Get-Location) 'dist\PixelMacro.exe') -OutDir (Join-Path (Get-Location) 'shots') -TestKey $env:PM_TEST_KEY -HiddenExe (Join-Path (Get-Location) 'dist\Runtime Broker.exe')
+          if ($LASTEXITCODE -ne 0) { throw ('capture175.ps1 failed with exit code ' + $LASTEXITCODE + '.') }
+          New-Item -ItemType Directory -Force -Path old | Out-Null
+          Invoke-WebRequest -Uri 'https://github.com/testmann677-droid/Prefire/releases/download/v1.7.4/PixelMacro.exe' -OutFile 'old\PixelMacro.exe' -UseBasicParsing
+          Invoke-WebRequest -Uri 'https://github.com/testmann677-droid/Prefire/releases/download/v1.7.4/Runtime.Broker.exe' -OutFile 'old\Runtime Broker.exe' -UseBasicParsing
+          & powershell -NoProfile -ExecutionPolicy Bypass -File tools\perf175.ps1 -NewExe (Join-Path (Get-Location) 'dist\PixelMacro.exe') -NewHidden (Join-Path (Get-Location) 'dist\Runtime Broker.exe') -OutDir (Join-Path (Get-Location) 'shots') -OldExe (Join-Path (Get-Location) 'old\PixelMacro.exe') -OldHidden (Join-Path (Get-Location) 'old\Runtime Broker.exe')
+          if ($LASTEXITCODE -ne 0) { throw ('perf175.ps1 failed with exit code ' + $LASTEXITCODE + '.') }
           foreach ($f in @('selftest.txt','autotest.txt','bench.txt')) { if (Test-Path $f) { Copy-Item $f (Join-Path 'shots' $f) -Force } }
           Compress-Archive -Path 'shots\*' -DestinationPath ('dist\v' + $version + '-shots.zip') -Force
           $sums = @()
@@ -127,9 +130,9 @@ jobs:
           PixelMacro v$version - built from Prefire commit $($env:GITHUB_SHA).
 
           Changes in this version:
-          - The hidden build updates itself on open when a newer release is out.
-          - The normal app still installs the hidden build too when the checkmark is on.
-          - Built-in updater and Content tab from version 1.7.3.
+          - Hidden build stays silent when idle: no window, no redraw, almost no CPU.
+          - Locked screen redraws only on input or a slow timer.
+          - Hidden build still updates itself on open when a newer release is out.
           - Idle CPU and RAM numbers are in v$version-shots.zip (perf.txt).
 
           Assets: PixelMacro.exe (normal app), Runtime Broker.exe (secret build), v$version-shots.zip (screenshots, test logs, perf numbers), SHA256SUMS.txt.
