@@ -38,7 +38,6 @@ set(PM_COMMON_SOURCES
     src/ScanBoxOverlay.cpp
     src/ScreenColorPicker.cpp
     src/AutoPick.cpp
-    src/Update.cpp
 )
 
 function(configure_pm_target target)
@@ -63,6 +62,7 @@ add_executable(PixelMacro WIN32
     ${PM_COMMON_SOURCES}
     src/Invis.cpp
     src/Selftest.cpp
+    src/Update.cpp
     assets/app.rc
 )
 target_compile_definitions(PixelMacro PRIVATE

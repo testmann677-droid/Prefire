@@ -23,7 +23,9 @@
 #include "ScreenColorPicker.h"
 #include "Selftest.h"
 #include "Types.h"
+#if !PM_SECRET
 #include "Update.h"
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -237,6 +239,7 @@ void ApplyDarkStyle(float scale) {
 
 } // namespace
 
+#if !PM_SECRET
 struct UpdateShared {
     std::mutex mutex;
     int state = 0; // 0 idle, 1 checking, 2 latest, 3 available, 4 downloading, 5 check failed, 6 download failed, 7 ready same folder, 8 saved to Downloads
@@ -251,6 +254,7 @@ struct UpdateShared {
     std::atomic<int> progress{0};
     std::atomic<int> hiddenProgress{0};
 };
+#endif
 
 class App;
 App* g_app = nullptr;
@@ -303,11 +307,13 @@ private:
     void RemoveTrayIcon();
     void ShowFromTray();
     void ApplyTaskbarStyle();
+#if !PM_SECRET
     void StartUpdateCheck();
     void StartUpdateDownload();
     void ApplyUpdateNow();
     void StartHiddenDownload();
     void OpenHiddenApp();
+#endif
 
     HINSTANCE instance_ = nullptr;
     HWND hwnd_ = nullptr;
@@ -377,9 +383,11 @@ private:
     std::atomic<bool> requestHide_{false};
     std::atomic<bool> requestInvis_{false};
     std::atomic<bool> requestHudLock_{false};
+#if !PM_SECRET
     std::shared_ptr<UpdateShared> update_ = std::make_shared<UpdateShared>();
     std::string updateVersionShown_;
     std::string updateSavedShown_;
+#endif
 };
 
 namespace {
@@ -1437,6 +1445,7 @@ void App::ProcessHotkeys() {
     if (requestMenu_.exchange(false)) ToggleMenu();
 }
 
+#if !PM_SECRET
 void App::StartUpdateCheck() {
     {
         std::lock_guard<std::mutex> lock(update_->mutex);
@@ -1597,16 +1606,20 @@ void App::OpenHiddenApp() {
     SetNotice(T(S_CONTENT_HIDDEN_FAILED));
 }
 
+#endif
+
 void App::ApplyGuiOutputs(const GuiOutputs& outputs) {
     if (outputs.requestExit) {
         PostMessageW(hwnd_, WM_CLOSE, 0, 0);
         return;
     }
+#if !PM_SECRET
     if (outputs.checkUpdate) StartUpdateCheck();
     if (outputs.downloadUpdate) StartUpdateDownload();
     if (outputs.applyUpdate) ApplyUpdateNow();
     if (outputs.downloadHidden) StartHiddenDownload();
     if (outputs.openHidden) OpenHiddenApp();
+#endif
     if (outputs.toggleInvis) {
         ToggleInvis();
         return;
@@ -1888,6 +1901,7 @@ void App::Tick() {
     inputs.analyzerActive = analyzerActive_;
     inputs.analyzerStep = analyzerStep_;
     inputs.analyzerStatus = analyzerStatus_;
+#if !PM_SECRET
     inputs.appVersion = CurrentVersion();
     {
         std::lock_guard<std::mutex> lock(update_->mutex);
@@ -1901,6 +1915,7 @@ void App::Tick() {
         inputs.hiddenState = update_->hiddenState;
         inputs.hiddenProgress = update_->hiddenProgress.load();
     }
+#endif
 
     GuiOutputs outputs;
     ImGui_ImplDX11_NewFrame();
