@@ -24,7 +24,7 @@ std::wstring ExeDirectory();
 std::wstring ExePath();
 std::wstring DownloadsDirectory();
 bool FileExistsW(const std::wstring& path);
-std::string CurrentVersion();
+const char* CurrentVersion();
 
 // GitHub releases of the Prefire repository.
 bool FetchLatestRelease(UpdateInfo& out);

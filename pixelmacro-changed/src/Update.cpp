@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <winhttp.h>
 #include <shlobj.h>
+#include <shellapi.h>
 
 #include <algorithm>
 #include <cctype>
