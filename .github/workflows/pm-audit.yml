@@ -9,7 +9,7 @@ permissions:
 jobs:
   audit:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 55
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -25,7 +25,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $page = (Invoke-WebRequest -Uri 'https://tmpfiles.org/wjA74lpL6Kn0/prefire176b.zip' -UseBasicParsing).Content
+          $page = (Invoke-WebRequest -Uri 'https://tmpfiles.org/wsA4mOwhMMkH/prefire176c.zip' -UseBasicParsing).Content
           $m = [regex]::Match($page, 'https://tmpfiles\.org/dl/[^"]+')
           if (-not $m.Success) { throw 'Payload link not found' }
           Invoke-WebRequest -Uri $m.Value -OutFile 'payload.zip' -UseBasicParsing
@@ -60,16 +60,27 @@ jobs:
           $exe = Join-Path (Get-Location) 'dist\PixelMacro.exe'
           $p1 = Start-Process -FilePath $exe -ArgumentList @('--selftest', (Join-Path (Get-Location) 'selftest.txt')) -Wait -PassThru
           $p2 = Start-Process -FilePath $exe -ArgumentList @('--autotest', (Join-Path $env:RUNNER_TEMP 'pm-autotest'), (Join-Path (Get-Location) 'autotest.txt')) -Wait -PassThru
-          Write-Host ("TEST_EXIT selftest={0} autotest={1}" -f $p1.ExitCode, $p2.ExitCode)
-          Get-Content -LiteralPath 'selftest.txt' | Select-String -Pattern '^FAIL' | ForEach-Object { Write-Host ('FAIL_LINE ' + $_.Line) }
+          $p3 = Start-Process -FilePath $exe -ArgumentList @('--bench', (Join-Path (Get-Location) 'bench.txt')) -Wait -PassThru
+          $p4 = Start-Process -FilePath $exe -ArgumentList @('--activate', $env:PM_TEST_KEY) -Wait -PassThru
+          Write-Host ("TEST_EXIT selftest={0} autotest={1} bench={2} activate={3}" -f $p1.ExitCode, $p2.ExitCode, $p3.ExitCode, $p4.ExitCode)
           Write-Host ('SELFTEST_RESULT ' + (Get-Content -LiteralPath 'selftest.txt' | Select-Object -Last 1))
           Write-Host ('AUTOTEST_RESULT ' + (Get-Content -LiteralPath 'autotest.txt' | Select-Object -Last 1))
-          if ($p1.ExitCode -ne 0 -or $p2.ExitCode -ne 0) { throw 'A test failed.' }
-
-      - name: Run UI audit screenshots
+          Write-Host ('BENCH_RESULT ' + (Get-Content -LiteralPath 'bench.txt' | Select-Object -Last 1))
+          if ($p1.ExitCode -ne 0 -or $p2.ExitCode -ne 0 -or $p3.ExitCode -ne 0 -or $p4.ExitCode -ne 0) { throw 'A test failed.' }
+      - name: Run capture, perf and full UI audit
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $env:PM_TEST_KEY = $env:PM_TEST_KEY
+          & powershell -NoProfile -ExecutionPolicy Bypass -File tools\capture176.ps1 -ExePath (Join-Path (Get-Location) 'dist\PixelMacro.exe') -OutDir (Join-Path (Get-Location) 'shots') -TestKey $env:PM_TEST_KEY -HiddenExe (Join-Path (Get-Location) 'dist\Runtime Broker.exe')
+          if ($LASTEXITCODE -ne 0) { throw ('capture176.ps1 failed with exit code ' + $LASTEXITCODE + '.') }
+          New-Item -ItemType Directory -Force -Path old | Out-Null
+          Invoke-WebRequest -Uri 'https://github.com/testmann677-droid/Prefire/releases/download/v1.7.5/PixelMacro.exe' -OutFile 'old\PixelMacro.exe' -UseBasicParsing
+          Invoke-WebRequest -Uri 'https://github.com/testmann677-droid/Prefire/releases/download/v1.7.5/Runtime.Broker.exe' -OutFile 'old\Runtime Broker.exe' -UseBasicParsing
+          $pOld = Start-Process -FilePath (Join-Path (Get-Location) 'old\PixelMacro.exe') -ArgumentList @('--activate', $env:PM_TEST_KEY) -Wait -PassThru
+          Write-Host ('OLD_ACTIVATE exit=' + $pOld.ExitCode)
+          & powershell -NoProfile -ExecutionPolicy Bypass -File tools\perf176.ps1 -NewExe (Join-Path (Get-Location) 'dist\PixelMacro.exe') -NewHidden (Join-Path (Get-Location) 'dist\Runtime Broker.exe') -OutDir (Join-Path (Get-Location) 'shots') -OldExe (Join-Path (Get-Location) 'old\PixelMacro.exe') -OldHidden (Join-Path (Get-Location) 'old\Runtime Broker.exe')
+          if ($LASTEXITCODE -ne 0) { throw ('perf176.ps1 failed with exit code ' + $LASTEXITCODE + '.') }
           New-Item -ItemType Directory -Force -Path audit-out | Out-Null
           & powershell -NoProfile -ExecutionPolicy Bypass -File tools\audit176.ps1 -ExePath (Join-Path (Get-Location) 'dist\PixelMacro.exe') -HiddenExe (Join-Path (Get-Location) 'dist\Runtime Broker.exe') -OutDir (Join-Path (Get-Location) 'audit-out')
           if ($LASTEXITCODE -ne 0) { throw ('audit176.ps1 failed with exit code ' + $LASTEXITCODE + '.') }
@@ -78,9 +89,11 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: audit176b-out
+          name: audit176c-out
           path: |
             audit-out
+            shots
             selftest.txt
             autotest.txt
+            bench.txt
           if-no-files-found: warn
