@@ -279,6 +279,31 @@ inline int ScanHzForMs(int ms) {
     return (1000 + m / 2) / m;
 }
 
+// Default Auto Pick (Wall Color Analyzer) box: medium size, spawned at the
+// top right corner of the virtual screen, 24 px in from the top and right
+// edges. The box stays draggable and resizable after it appears.
+inline RECT DefaultAnalyzerBox(int vx, int vy, int vw, int vh) {
+    int aw = std::clamp(vw * 40 / 100, 240, 520);
+    int ah = std::clamp(vh * 35 / 100, 180, 360);
+    aw = std::min(aw, std::max(1, vw));
+    ah = std::min(ah, std::max(1, vh));
+    const int margin = 24;
+    int x = vx + vw - aw - margin;
+    if (x < vx) x = vx;
+    int y = vy + margin;
+    if (y + ah > vy + vh) y = std::max(vy, vy + vh - ah);
+    return RECT{x, y, x + aw, y + ah};
+}
+
+// Old default box (v1.7.5 and older): same size, centred on the screen.
+inline RECT LegacyAnalyzerBox(int vx, int vy, int vw, int vh) {
+    int aw = std::clamp(vw * 40 / 100, 240, 520);
+    int ah = std::clamp(vh * 35 / 100, 180, 360);
+    aw = std::min(aw, std::max(1, vw));
+    ah = std::min(ah, std::max(1, vh));
+    return RECT{vx + (vw - aw) / 2, vy + (vh - ah) / 2, vx + (vw - aw) / 2 + aw, vy + (vh - ah) / 2 + ah};
+}
+
 inline void ClampConfig(AppConfig& c) {
     c.tolerance = std::clamp(c.tolerance, 0, 255);
     c.missThreshold = std::clamp(c.missThreshold, 1, 10);
@@ -334,17 +359,18 @@ inline void ClampConfig(AppConfig& c) {
     if (c.analyzerX != -1) c.analyzerX = std::clamp(c.analyzerX, vx, vx + vw - 64);
     if (c.analyzerY != -1) c.analyzerY = std::clamp(c.analyzerY, vy, vy + vh - 64);
     {
-        // Analyzer box: min 48 px, default is a medium-size centred box.
+        // Analyzer box: min 48 px, default is a medium-size box at the top
+        // right of the screen. A box that was never moved from the old
+        // centred default also moves to the new top-right default once; a
+        // box the user dragged somewhere else keeps its place.
         int aw = BoxWidth(c.analyzerBox);
         int ah = BoxHeight(c.analyzerBox);
+        const RECT legacyDefault = LegacyAnalyzerBox(vx, vy, vw, vh);
         if (aw <= 0 || ah <= 0) {
-            aw = std::clamp(vw * 40 / 100, 240, 520);
-            ah = std::clamp(vh * 35 / 100, 180, 360);
-            aw = std::min(aw, vw);
-            ah = std::min(ah, vh);
-            const int ax = vx + (vw - aw) / 2;
-            const int ay = vy + (vh - ah) / 2;
-            c.analyzerBox = RECT{ax, ay, ax + aw, ay + ah};
+            c.analyzerBox = DefaultAnalyzerBox(vx, vy, vw, vh);
+        } else if (c.analyzerBox.left == legacyDefault.left && c.analyzerBox.top == legacyDefault.top &&
+                   c.analyzerBox.right == legacyDefault.right && c.analyzerBox.bottom == legacyDefault.bottom) {
+            c.analyzerBox = DefaultAnalyzerBox(vx, vy, vw, vh);
         } else {
             aw = std::clamp(aw, 48, vw);
             ah = std::clamp(ah, 48, vh);

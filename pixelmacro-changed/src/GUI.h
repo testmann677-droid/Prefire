@@ -52,12 +52,37 @@ struct GuiInputs {
     int hiddenProgress = -1;
 };
 
-// Wall Color Analyzer step status.
+// Wall Color Analyzer step status. Manual-step flow: a scan only records the
+// current step; the key never advances. "Captured" means the step has a
+// colour; pressing the key again rescans the same step, and Next moves on.
 constexpr int kAnalyzerPrompt = 0;
 constexpr int kAnalyzerAnalyzing = 1;
 constexpr int kAnalyzerNotFound = 2;
-constexpr int kAnalyzerStep1Done = 3;
-constexpr int kAnalyzerStep2Done = 4;;
+constexpr int kAnalyzerCaptured = 3;
+
+// Auto Pick key (or Scan button): scan the current step again. Never moves to
+// the next step, whether the step was empty, not found or already captured.
+inline void AnalyzerRequestScan(int& status) {
+    if (status == kAnalyzerPrompt || status == kAnalyzerNotFound || status == kAnalyzerCaptured) {
+        status = kAnalyzerAnalyzing;
+    }
+}
+
+// Explicit Next action. Returns true when the whole Auto Pick flow is done
+// (step 2 was captured and Next finishes it).
+inline bool AnalyzerAdvance(int& step, int& status) {
+    if (status != kAnalyzerCaptured) return false;
+    if (step == 0) {
+        step = 1;
+        status = kAnalyzerPrompt;
+        return false;
+    }
+    step = 0;
+    status = kAnalyzerPrompt;
+    return true;
+}
+
+inline bool AnalyzerCanAdvance(int status) { return status == kAnalyzerCaptured; }
 
 struct GuiOutputs {
     bool toggleEnabled = false;
@@ -71,6 +96,7 @@ struct GuiOutputs {
     bool setupSkip = false;
     bool setupRedo = false;
     bool analyzerScan = false;
+    bool analyzerNext = false;
     bool analyzerClose = false;
     std::string activationKey;
     int pickColorSlot = -1;

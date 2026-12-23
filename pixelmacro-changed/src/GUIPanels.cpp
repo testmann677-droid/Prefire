@@ -226,18 +226,16 @@ void GUI::DrawAnalyzer(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + headerH + 14.0f * scale_));
     }
 
-    // Main text: prompt, result line, failure line or done message. Space is
-    // reserved for three lines so the layout never jumps between states.
+    // Main text: prompt, captured line, failure line. Space is reserved for
+    // three lines so the layout never jumps between states.
     {
         const ImVec2 p = ImGui::GetCursorScreenPos();
         const float bodyFs = baseFs * 1.10f;
         const float lineH = bodyFs * 1.38f;
         std::string text;
         ImVec4 col = kText;
-        if (in.analyzerStatus == kAnalyzerStep1Done) {
-            text = T(S_ANALYZER_DONE1);
-        } else if (in.analyzerStatus == kAnalyzerStep2Done) {
-            text = T(S_ANALYZER_DONE2);
+        if (in.analyzerStatus == kAnalyzerCaptured) {
+            text = Fmt1(in.analyzerStep == 0 ? S_ANALYZER_DONE1 : S_ANALYZER_DONE2, KeyName(cfg.hkAutoPick));
         } else if (in.analyzerStatus == kAnalyzerNotFound) {
             text = Fmt1(S_ANALYZER_NOT_FOUND, KeyName(cfg.hkAutoPick));
             col = kWarn;
@@ -253,26 +251,31 @@ void GUI::DrawAnalyzer(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + lineH * 3.0f));
     }
 
-    // Status line: only the word "Analyzing" while a scan runs.
+    // Status line: the step state in one word ("Analyzing" / "Captured" /
+    // "Not found."). The step number stays in the header on the right.
     {
         const ImVec2 p = ImGui::GetCursorScreenPos();
         const float statusFs = baseFs * 1.25f;
         if (in.analyzerStatus == kAnalyzerAnalyzing) {
             dl->AddText(font, statusFs, p, ImGui::GetColorU32(kAccent), T(S_SETUP_ANALYZING));
+        } else if (in.analyzerStatus == kAnalyzerCaptured) {
+            dl->AddText(font, statusFs, p, ImGui::GetColorU32(kAccent), T(S_ANALYZER_CAPTURED));
+        } else if (in.analyzerStatus == kAnalyzerNotFound) {
+            dl->AddText(font, statusFs, p, ImGui::GetColorU32(kWarn), T(S_SETUP_NOT_FOUND));
         }
         ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + statusFs + 4.0f * scale_));
     }
 
-    // Footer buttons: Scan and Close (same size, pinned to the bottom).
+    // Footer buttons: Scan (current step, also redo), Next (explicit step
+    // advance, enabled only after a capture) and Close.
     {
         const float btnH = 34.0f * scale_;
         const float gap = 8.0f * scale_;
-        const float btnW = (innerW - gap) * 0.5f;
+        const float btnW = (innerW - gap * 2.0f) / 3.0f;
         const float bottomY = winPos.y + winSize.y - pad - btnH;
         const float y = std::max(ImGui::GetCursorScreenPos().y + 4.0f * scale_, bottomY);
         ImGui::SetCursorScreenPos(ImVec2(innerStart.x, y));
-        const bool scanDisabled =
-            in.analyzerStatus == kAnalyzerAnalyzing || in.analyzerStatus == kAnalyzerStep2Done;
+        const bool scanDisabled = in.analyzerStatus == kAnalyzerAnalyzing;
         const std::string scanFull = T(S_ANALYZER_SCAN);
         const std::string scanShown = ElideText(scanFull, std::max(1.0f, btnW - 12.0f * scale_), font, fs);
         ImGui::BeginDisabled(scanDisabled);
@@ -282,6 +285,15 @@ void GUI::DrawAnalyzer(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered()) buttonHovered = true;
         if (scanClicked && !scanDisabled) out.analyzerScan = true;
+        ImGui::SameLine(0.0f, gap);
+        const bool nextDisabled = !AnalyzerCanAdvance(in.analyzerStatus);
+        const std::string nextFull = T(S_SETUP_NEXT);
+        const std::string nextShown = ElideText(nextFull, std::max(1.0f, btnW - 12.0f * scale_), font, fs);
+        ImGui::BeginDisabled(nextDisabled);
+        const bool nextClicked = ImGui::Button(nextShown.c_str(), ImVec2(btnW, btnH));
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered()) buttonHovered = true;
+        if (nextClicked && !nextDisabled) out.analyzerNext = true;
         ImGui::SameLine(0.0f, gap);
         const std::string closeFull = T(S_CLOSE);
         const std::string closeShown = ElideText(closeFull, std::max(1.0f, btnW - 12.0f * scale_), font, fs);

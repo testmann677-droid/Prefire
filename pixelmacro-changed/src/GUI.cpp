@@ -40,7 +40,7 @@ void DrawSection(SectionUi& s, const char* bodyId, const char* title, bool& open
     }
     const float padX = 12.0f * scale;
     const float padY = 10.0f * scale;
-    const float rowH = 32.0f * scale;
+    const float rowH = 30.0f * scale;
     const float rowW = ImGui::GetContentRegionAvail().x;
     if (s.lang != static_cast<int>(CurrentLanguage()) || std::fabs(s.width - rowW) > 0.5f ||
         s.revision != revision) {
@@ -156,7 +156,7 @@ struct RowCardResult {
 // border, height and rounding as the section rows below it.
 RowCardResult DrawRowCard(const char* id, const char* label, const char* value, bool chevron, float scale,
                           const ImVec4& valueColor) {
-    const float rowH = 32.0f * scale;
+    const float rowH = 30.0f * scale;
     const float rowW = ImGui::GetContentRegionAvail().x;
     const ImVec2 p = ImGui::GetCursorScreenPos();
     ImGui::PushID(id);
@@ -207,6 +207,10 @@ bool CheckboxFit(const char* label, bool* value) {
 // other sections instead of stacking two full-width swatch lines.
 void ScanColourBlock(const char* label, std::uint8_t& r, std::uint8_t& g, std::uint8_t& b, float width,
                      float scale) {
+    // Every colour block gets its own ID scope, so the scan box colour and the
+    // active scan box colour never collide (the R/G/B fields used the same
+    // IDs in both blocks).
+    ImGui::PushID(label);
     const float fs = ImGui::GetFontSize();
     const float sw = 18.0f * scale;
     const float lineH = std::max(fs, sw);
@@ -235,6 +239,7 @@ void ScanColourBlock(const char* label, std::uint8_t& r, std::uint8_t& g, std::u
         g = static_cast<std::uint8_t>(std::clamp(rgb[1], 0, 255));
         b = static_cast<std::uint8_t>(std::clamp(rgb[2], 0, 255));
     }
+    ImGui::PopID();
 }
 
 } // namespace
@@ -645,10 +650,14 @@ void GUI::DrawStatusCard(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     const float triggerBoxH = 44.0f * scale_;
     const float replayH = 28.0f * scale_;
     const float gap = 8.0f * scale_;
-    const float extra = std::max(0.0f, gap - ImGui::GetStyle().ItemSpacing.y);
+    const float spacingY = ImGui::GetStyle().ItemSpacing.y;
+    const float extra = std::max(0.0f, gap - spacingY);
     // Height follows the exact content stack: status line, Arm button, the
-    // two trigger boxes on one row, and Replay tutorial, plus padding and gaps.
-    const float cardH = padY * 2.0f + statusH + armH + triggerBoxH + replayH + gap * 3.0f;
+    // two trigger boxes on one row, and Replay tutorial. Both the item spacing
+    // after every row and the spacer dummies are counted, so the last button
+    // always ends above the card's bottom padding.
+    const float cardH = padY * 2.0f + statusH + armH + triggerBoxH + replayH + extra * 3.0f +
+                        spacingY * 6.0f + 2.0f * scale_;
     ImGui::PushStyleColor(ImGuiCol_ChildBg, kSurface);
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 10.0f * scale_);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(padX, padY));
@@ -791,7 +800,6 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     PollRecorder(cfg, in);
 
     DrawHeader(in, out);
-    ImGui::Dummy(ImVec2(0.0f, 2.0f * scale_));
     // Red banner on open when a newer version is available.
     if (in.updateBanner && in.updateVersion && *in.updateVersion) {
         const float bannerW = std::max(1.0f, ImGui::GetContentRegionAvail().x);
@@ -887,11 +895,11 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     // The top bar and licence rows stay fixed. The section list fills the
     // remaining height so the Reset link stays anchored at the bottom, and
     // only the list scrolls when sections are open.
-    const float resetH = 24.0f * scale_;
+    const float resetH = 20.0f * scale_;
     const float spacingY = ImGui::GetStyle().ItemSpacing.y;
     const float listTop = ImGui::GetCursorScreenPos().y - ImGui::GetWindowPos().y;
     const float availForChild = std::max(
-        40.0f * scale_, ImGui::GetContentRegionAvail().y - resetH - spacingY - 4.0f * scale_);
+        40.0f * scale_, ImGui::GetContentRegionAvail().y - resetH - spacingY - 2.0f * scale_);
     const float scrollH = availForChild;
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
@@ -1288,8 +1296,8 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         PopAccentButton();
     }, static_cast<unsigned int>(in.hiddenState));
 
-    // 16 px bottom padding inside the scroll list so the last row never touches the edge.
-    ImGui::Dummy(ImVec2(0.0f, 16.0f * scale_));
+    // 8 px bottom padding inside the scroll list so the last row never touches the edge.
+    ImGui::Dummy(ImVec2(0.0f, 8.0f * scale_));
     listContentH_ = std::max(0.0f, ImGui::GetCursorPosY() - spacingY);
     // The section that was just opened (and is now fully open) asks for one
     // shared smooth scroll that puts its header at the top of the list.

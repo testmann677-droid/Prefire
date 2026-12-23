@@ -363,7 +363,7 @@ void TestAnalyzer(Report& report) {
     // Wall Color Analyzer texts: exact plain wording, no scan details,
     // no colour names and no values.
     const Str ids[] = {S_ANALYZER_TITLE, S_ANALYZER_PROMPT1, S_ANALYZER_PROMPT2, S_ANALYZER_DONE1,
-                       S_ANALYZER_DONE2, S_ANALYZER_NOT_FOUND, S_ANALYZER_SCAN};
+                       S_ANALYZER_DONE2, S_ANALYZER_NOT_FOUND, S_ANALYZER_SCAN, S_ANALYZER_CAPTURED};
     const char* forbidden[] = {"pixel", "offset", "3x3", "3 x 3", "health bar", "green", "orange", "#",
                                "swatch", "rgb"};
     bool clean = true;
@@ -380,18 +380,21 @@ void TestAnalyzer(Report& report) {
         }
         if (!clean) break;
     }
-    report.Check("analyzer_texts_no_scan_details", clean, clean ? "words=10" : bad);
+    report.Check("analyzer_texts_no_scan_details", clean, clean ? "words=11" : bad);
     report.Check("analyzer_texts_plain_words",
                  std::string(Tr(Lang::EN, S_ANALYZER_TITLE)) == "Wall Color Analyzer" &&
                      std::string(Tr(Lang::EN, S_ANALYZER_PROMPT1)) ==
                          "Place a wall, put the box around the wall, then press %s to scan." &&
                      std::string(Tr(Lang::EN, S_ANALYZER_PROMPT2)) ==
                          "Hit the wall once, put the box around the wall, then press %s to scan." &&
-                     std::string(Tr(Lang::EN, S_ANALYZER_DONE1)) == "1/2 done. Now hit the wall 1 time." &&
-                     std::string(Tr(Lang::EN, S_ANALYZER_DONE2)) == "2/2 done. Wall detected." &&
+                     std::string(Tr(Lang::EN, S_ANALYZER_DONE1)) ==
+                         "1/2 captured. Press %s to redo, or Next for step 2." &&
+                     std::string(Tr(Lang::EN, S_ANALYZER_DONE2)) ==
+                         "2/2 captured. Press %s to redo, or Next to finish." &&
                      std::string(Tr(Lang::EN, S_ANALYZER_NOT_FOUND)) ==
                          "Not found. Move the box onto the wall and press %s again." &&
-                     std::string(Tr(Lang::EN, S_ANALYZER_SCAN)) == "Scan");
+                     std::string(Tr(Lang::EN, S_ANALYZER_SCAN)) == "Scan" &&
+                     std::string(Tr(Lang::EN, S_ANALYZER_CAPTURED)) == "Captured");
     // The 3x3 / offset detail is in the Advanced Settings manual pick info.
     report.Check("manual_pick_info_has_3x3_detail",
                  std::string(Tr(Lang::EN, S_ADV_MANUAL_INFO)).find("3x3") != std::string::npos);
@@ -404,12 +407,56 @@ void TestAnalyzer(Report& report) {
     ClampConfig(cfg);
     const int vw = std::max(1, static_cast<int>(GetSystemMetrics(SM_CXVIRTUALSCREEN)));
     const int vh = std::max(1, static_cast<int>(GetSystemMetrics(SM_CYVIRTUALSCREEN)));
+    const int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+    const int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
     report.Check("analyzer_default_box_medium_and_on_screen",
                  BoxWidth(cfg.analyzerBox) >= 48 && BoxHeight(cfg.analyzerBox) >= 48 &&
                      BoxWidth(cfg.analyzerBox) <= vw && BoxHeight(cfg.analyzerBox) <= vh &&
-                     cfg.analyzerBox.left >= GetSystemMetrics(SM_XVIRTUALSCREEN) &&
-                     cfg.analyzerBox.right <= GetSystemMetrics(SM_XVIRTUALSCREEN) + vw);
+                     cfg.analyzerBox.left >= vx && cfg.analyzerBox.right <= vx + vw);
+    // New default: the scan box spawns at the top right of the screen.
+    report.Check("analyzer_default_box_spawns_top_right",
+                 cfg.analyzerBox.right == vx + vw - 24 && cfg.analyzerBox.top == vy + 24,
+                 "rect=" + std::to_string(cfg.analyzerBox.left) + "," + std::to_string(cfg.analyzerBox.top) + " " +
+                     std::to_string(BoxWidth(cfg.analyzerBox)) + "x" + std::to_string(BoxHeight(cfg.analyzerBox)));
+    // An old untouched centred default moves to the new top-right default...
+    AppConfig legacy;
+    legacy.analyzerBox = LegacyAnalyzerBox(vx, vy, vw, vh);
+    ClampConfig(legacy);
+    const RECT newDefault = DefaultAnalyzerBox(vx, vy, vw, vh);
+    report.Check("analyzer_old_default_moves_to_top_right",
+                 legacy.analyzerBox.left == newDefault.left && legacy.analyzerBox.top == newDefault.top &&
+                     legacy.analyzerBox.right == newDefault.right && legacy.analyzerBox.bottom == newDefault.bottom);
+    // ...while a box the user placed somewhere else keeps its place.
+    AppConfig custom;
+    custom.analyzerBox = RECT{vx + 120, vy + 140, vx + 420, vy + 390};
+    ClampConfig(custom);
+    report.Check("analyzer_custom_box_keeps_position",
+                 custom.analyzerBox.left == vx + 120 && custom.analyzerBox.top == vy + 140 &&
+                     custom.analyzerBox.right == vx + 420 && custom.analyzerBox.bottom == vy + 390);
     report.Check("analyzer_window_default_centred", cfg.analyzerX == -1 && cfg.analyzerY == -1);
+
+    // Manual-step flow: the Auto Pick key scans the current step again and
+    // again, never advances by itself; only Next moves to the next step.
+    int step = 0;
+    int status = kAnalyzerPrompt;
+    AnalyzerRequestScan(status);
+    const bool scan1 = status == kAnalyzerAnalyzing && step == 0;
+    status = kAnalyzerCaptured;
+    AnalyzerRequestScan(status);
+    const bool redoSameStep = step == 0 && status == kAnalyzerAnalyzing;
+    status = kAnalyzerCaptured;
+    const bool advanceEnabled = AnalyzerCanAdvance(status);
+    const bool doneFirst = AnalyzerAdvance(step, status);
+    const bool movedToStep2 = !doneFirst && step == 1 && status == kAnalyzerPrompt;
+    const bool blockedWithoutCapture = !AnalyzerAdvance(step, status) && step == 1 && status == kAnalyzerPrompt;
+    status = kAnalyzerCaptured;
+    AnalyzerRequestScan(status);
+    const bool redoStep2 = step == 1 && status == kAnalyzerAnalyzing;
+    status = kAnalyzerCaptured;
+    const bool doneSecond = AnalyzerAdvance(step, status);
+    report.Check("analyzer_tests_initial_no_scan", scan1 && redoSameStep && redoStep2 && advanceEnabled);
+    report.Check("analyzer_manual_step_only_next_advances",
+                 movedToStep2 && blockedWithoutCapture && doneSecond && step == 0 && status == kAnalyzerPrompt);
 }
 
 void TestColours(Report& report) {
@@ -742,7 +789,7 @@ void TestInvis(Report& report) {
 void TestUpdate(Report& report) {
     report.Check("version_compare_newer", CompareVersions("v1.7.4", "1.7.3") > 0);
     report.Check("version_compare_same", CompareVersions("v1.7.3", "1.7.3") == 0);
-    report.Check("version_compare_older", CompareVersions("v1.7.4", "1.7.5") < 0);
+    report.Check("version_compare_older", CompareVersions("v1.7.5", "1.7.6") < 0);
     report.Check("version_normalize_tag", NormalizeVersion("v1.7.3") == "1.7.3");
     const std::string json =
         "{\"tag_name\":\"v1.7.4\",\"assets\":["
@@ -757,7 +804,7 @@ void TestUpdate(Report& report) {
     UpdateInfo bad;
     report.Check("update_parse_release_no_asset_fails",
                  !ParseLatestReleaseJson("{\"tag_name\":\"v1.7.4\",\"assets\":[]}", bad));
-    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.5",
+    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.6",
                  std::string("version=") + CurrentVersion());
     report.Check("update_asset_names", ExeAssetName() == "PixelMacro.exe" && NewExeName() == "PixelMacro.new.exe",
                  ExeAssetName() + " " + NewExeName());

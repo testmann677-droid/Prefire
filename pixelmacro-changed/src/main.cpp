@@ -78,6 +78,7 @@ constexpr UINT kMsgQueryHud = WM_APP + 6;
 constexpr UINT kMsgQueryHudLock = WM_APP + 7;
 constexpr UINT kMsgQueryTray = WM_APP + 8;
 constexpr UINT kMsgQueryTaskbarHidden = WM_APP + 9;
+constexpr UINT kMsgQueryAnalyzer = WM_APP + 10; // 0 closed; else 1 + step*10 + status
 constexpr UINT kTrayCallbackMessage = WM_APP + 20;
 constexpr UINT kMsgUpdateWake = WM_APP + 21;
 
@@ -282,6 +283,7 @@ private:
     void ToggleScanBox();
     void OpenColorPicker(int slot);
     void TriggerAnalyzer();
+    void AdvanceAnalyzer();
     void StartAnalyzerScan();
     void RunAnalyzerScan();
     void UpdateAnalyzer();
@@ -397,6 +399,14 @@ LRESULT CALLBACK OverlayWndProc(HWND window, UINT message, WPARAM wParam, LPARAM
     // a framed top-level window and rounds its corners smoothly. The client
     // area still covers the whole window, so no system frame is visible.
     if (message == WM_NCCALCSIZE && wParam) return 0;
+    // Allow programmatic sizes larger than the monitor (UI audit captures a
+    // 1280x760 window on a smaller test desktop). The resize grip still caps
+    // the size to the monitor work area, and maximizing is unchanged.
+    if (message == WM_GETMINMAXINFO && lParam) {
+        MINMAXINFO* info = reinterpret_cast<MINMAXINFO*>(lParam);
+        info->ptMaxTrackSize.x = std::max<LONG>(info->ptMaxTrackSize.x, 8192);
+        info->ptMaxTrackSize.y = std::max<LONG>(info->ptMaxTrackSize.y, 8192);
+    }
     if (g_app) {
         LRESULT result = 0;
         if (g_app->HandleMessage(window, message, wParam, lParam, result)) return result;
@@ -1268,6 +1278,7 @@ void App::TriggerAnalyzer() {
         }
         hidden_ = false;
         analyzerActive_ = true;
+        analyzerStep_ = 0;
         analyzerStatus_ = kAnalyzerPrompt;
         analyzerFound_ = false;
         analyzerStartMs_ = MsNow();
@@ -1275,25 +1286,31 @@ void App::TriggerAnalyzer() {
         UpdateScanBox();
         return;
     }
+    // Auto Pick key (F1 by default) only scans the CURRENT step. It never
+    // moves to the next step, and pressing it again rescans the same step
+    // (redo). Moving on is the explicit Next action in the Auto Pick window.
     switch (analyzerStatus_) {
     case kAnalyzerPrompt:
     case kAnalyzerNotFound:
+    case kAnalyzerCaptured:
         StartAnalyzerScan();
-        break;
-    case kAnalyzerStep1Done:
-        // Reopen for step 2: the box comes back where it was left.
-        analyzerStep_ = 1;
-        analyzerStatus_ = kAnalyzerPrompt;
-        analyzerFound_ = false;
-        analyzerStartMs_ = MsNow();
-        UpdateScanBox();
-        break;
-    case kAnalyzerStep2Done:
-        CloseAnalyzer();
         break;
     default:
         break; // already analyzing
     }
+}
+
+// Explicit Next: step 1 captured -> step 2 prompt; step 2 captured -> done.
+// Nothing calls this after a scan or a capture.
+void App::AdvanceAnalyzer() {
+    if (!analyzerActive_ || !AnalyzerCanAdvance(analyzerStatus_)) return;
+    analyzerFound_ = false;
+    analyzerStartMs_ = MsNow();
+    if (AnalyzerAdvance(analyzerStep_, analyzerStatus_)) {
+        CloseAnalyzer();
+        return;
+    }
+    UpdateScanBox();
 }
 
 void App::StartAnalyzerScan() {
@@ -1351,16 +1368,17 @@ void App::RunAnalyzerScan() {
 void App::UpdateAnalyzer() {
     if (!analyzerActive_) return;
     if (analyzerStatus_ == kAnalyzerAnalyzing && MsNow() - analyzerStartMs_ >= kSetupAnalyzeMs) {
-        analyzerStatus_ = analyzerFound_ ? (analyzerStep_ == 0 ? kAnalyzerStep1Done : kAnalyzerStep2Done)
-                                         : kAnalyzerNotFound;
+        // A capture only records the current step's colour. The step stays the
+        // same; only the explicit Next action moves to the next step.
+        analyzerStatus_ = analyzerFound_ ? kAnalyzerCaptured : kAnalyzerNotFound;
     }
     // Keep the saved analyzer box in sync with the on-screen drag/resize.
     const RECT& b = analyzerBox_.Box();
     if (b.right > b.left && b.bottom > b.top) cfg_.analyzerBox = b;
 }
 
-// Esc or Close: the box hides. Colours already detected stay. Step 1 done
-// means the next F1 opens at step 2; step 2 done means the next F1 starts again.
+// Esc or Close: the box hides. Colours already captured stay saved. The next
+// open starts again at step 1 unless the user finished step 2 with Next.
 void App::CloseAnalyzer() {
     if (!analyzerActive_) {
         analyzerBox_.SetVisible(false);
@@ -1369,11 +1387,7 @@ void App::CloseAnalyzer() {
     const RECT& b = analyzerBox_.Box();
     if (b.right > b.left && b.bottom > b.top) cfg_.analyzerBox = b;
     analyzerActive_ = false;
-    if (analyzerStep_ == 0 && analyzerStatus_ == kAnalyzerStep1Done) {
-        analyzerStep_ = 1;
-    } else if (analyzerStatus_ == kAnalyzerStep2Done) {
-        analyzerStep_ = 0;
-    } // analyzing or not found keeps the current step
+    analyzerStep_ = 0;
     analyzerStatus_ = kAnalyzerPrompt;
     analyzerFound_ = false;
     analyzerBox_.SetVisible(false);
@@ -1731,6 +1745,7 @@ void App::ApplyGuiOutputs(const GuiOutputs& outputs) {
         TriggerAnalyzer();
     }
     if (outputs.analyzerScan) TriggerAnalyzer();
+    if (outputs.analyzerNext) AdvanceAnalyzer();
     if (outputs.analyzerClose) CloseAnalyzer();
     // Opening or closing a menu section must not resize the whole app window.
     // The window keeps its saved size and the section list scrolls inside it.
@@ -1775,13 +1790,10 @@ void App::UpdateScanBox() {
     } else {
         boxOverlay_.SetVisible(false);
     }
-    // Wall Color Analyzer box: movable/resizable frame with handles. It is
-    // shown while the analyzer waits for a scan, while it analyzes and after
-    // a failed scan, and hidden after a found scan or when the analyzer closes.
-    const bool analyzerBoxShow =
-        analyzerOn && !hidden_ &&
-        (analyzerStatus_ == kAnalyzerPrompt || analyzerStatus_ == kAnalyzerAnalyzing ||
-         analyzerStatus_ == kAnalyzerNotFound);
+    // Wall Color Analyzer box: movable/resizable frame with handles. It stays
+    // on screen during the whole Auto Pick flow (prompt, analyzing, not found
+    // and captured) so the same step can be rescanned at once.
+    const bool analyzerBoxShow = analyzerOn && !hidden_;
     if (analyzerBoxShow) {
         // The on-screen box is the live source of truth (move/resize); it is
         // saved to the config and re-applied from there after a drag ends.
@@ -2065,6 +2077,9 @@ bool App::HandleMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam,
         return true;
     case kMsgQueryTaskbarHidden:
         result = (GetWindowLongPtrW(hwnd_, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) ? 1 : 0;
+        return true;
+    case kMsgQueryAnalyzer:
+        result = analyzerActive_ ? static_cast<LRESULT>(1 + analyzerStep_ * 10 + analyzerStatus_) : 0;
         return true;
     case WM_KEYDOWN:
     case WM_SYSKEYDOWN:
