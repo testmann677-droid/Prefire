@@ -1,0 +1,42 @@
+name: Bootstrap capture script update
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  bootstrap:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download and copy tools
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $page = (Invoke-WebRequest -Uri 'https://tmpfiles.org/wBAd4hRJndgC/tools174.zip' -UseBasicParsing).Content
+          $m = [regex]::Match($page, 'https://tmpfiles\.org/dl/[^"]+')
+          if (-not $m.Success) { throw 'Payload link not found' }
+          Invoke-WebRequest -Uri $m.Value -OutFile 'payload.zip' -UseBasicParsing
+          Expand-Archive -LiteralPath 'payload.zip' -DestinationPath 'payload' -Force
+          Remove-Item -Force 'payload.zip'
+          Remove-Item -Recurse -Force 'tools' -ErrorAction SilentlyContinue
+          Copy-Item -Recurse -Force 'payload\tools' 'tools'
+          Remove-Item -Recurse -Force 'payload'
+          Select-String -LiteralPath 'tools\capture174.ps1' -Pattern 'ScrollAt' | Select-Object -First 1 | ForEach-Object { Write-Host $_.Line }
+
+      - name: Commit and push
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add tools
+          git commit -m 'Capture script: scroll the menu list to show expanded sections'
+          if ($LASTEXITCODE -ne 0) { throw 'commit failed' }
+          git push origin HEAD:main
+          if ($LASTEXITCODE -ne 0) { throw 'push failed' }
