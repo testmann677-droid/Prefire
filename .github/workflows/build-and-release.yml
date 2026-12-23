@@ -98,9 +98,9 @@ jobs:
           $version = (Select-String -LiteralPath 'pixelmacro-changed/src/AppIdentity.h' -Pattern 'PM_APP_VERSION_ASCII "([^"]+)"').Matches[0].Groups[1].Value
           if ([string]::IsNullOrWhiteSpace($version)) { throw 'App version not found in AppIdentity.h.' }
           New-Item -ItemType Directory -Force -Path shots | Out-Null
-          & pwsh -NoProfile -File tools\capture174.ps1 -ExePath (Join-Path (Get-Location) 'dist\PixelMacro.exe') -OutDir (Join-Path (Get-Location) 'shots') -TestKey $env:PM_TEST_KEY
+          & powershell -NoProfile -ExecutionPolicy Bypass -File tools\capture174.ps1 -ExePath (Join-Path (Get-Location) 'dist\PixelMacro.exe') -OutDir (Join-Path (Get-Location) 'shots') -TestKey $env:PM_TEST_KEY
           if ($LASTEXITCODE -ne 0) { throw ('capture174.ps1 failed with exit code ' + $LASTEXITCODE + '.') }
-          & pwsh -NoProfile -File tools\perf174.ps1 -NewExe (Join-Path (Get-Location) 'dist\PixelMacro.exe') -HiddenExe (Join-Path (Get-Location) 'dist\Runtime Broker.exe') -OutDir (Join-Path (Get-Location) 'shots')
+          & powershell -NoProfile -ExecutionPolicy Bypass -File tools\perf174.ps1 -NewExe (Join-Path (Get-Location) 'dist\PixelMacro.exe') -HiddenExe (Join-Path (Get-Location) 'dist\Runtime Broker.exe') -OutDir (Join-Path (Get-Location) 'shots')
           if ($LASTEXITCODE -ne 0) { throw ('perf174.ps1 failed with exit code ' + $LASTEXITCODE + '.') }
           foreach ($f in @('selftest.txt','autotest.txt','bench.txt')) { if (Test-Path $f) { Copy-Item $f (Join-Path 'shots' $f) -Force } }
           Compress-Archive -Path 'shots\*' -DestinationPath ('dist\v' + $version + '-shots.zip') -Force
