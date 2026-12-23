@@ -89,6 +89,7 @@ jobs:
           if ($findExit -eq 0) { throw ('Secret exe contains a PixelMacro string: ' + $hit) }
           Write-Host 'SECRET_EXE_STRINGS PixelMacro_hits=0'
           Write-Host 'ALL_TESTS_PASSED'
+          exit 0
 
       - name: Publish PixelMacro.exe and Runtime Broker.exe to Prefire releases
         shell: pwsh
