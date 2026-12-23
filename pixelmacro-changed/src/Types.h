@@ -249,7 +249,9 @@ inline UINT NextBind(const AppConfig& c) { return c.hkNext; }
 
 // True when two Auto Pick card action binds use the same key.
 inline bool CardBindsConflict(const AppConfig& c) {
-    const UINT keys[4] = {c.hkAutoPick, TakePicBind(c), c.hkRedo, c.hkNext};
+    // hkTakePic == 0 means "follow Auto Pick" (one action, not a conflict);
+    // an explicit Take Pic bind that equals Auto Pick is a real conflict.
+    const UINT keys[4] = {c.hkAutoPick, c.hkTakePic, c.hkRedo, c.hkNext};
     for (int i = 0; i < 4; ++i) {
         if (keys[i] == 0) continue;
         for (int j = i + 1; j < 4; ++j) {

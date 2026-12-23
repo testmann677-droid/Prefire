@@ -1768,7 +1768,7 @@ void App::OpenHiddenApp() {
         PostMessageW(hwnd_, WM_CLOSE, 0, 0);
         return;
     }
-    const std::wstring downloads = DownloadsDirectory() + L"\Runtime Broker.exe";
+    const std::wstring downloads = DownloadsDirectory() + L"\\Runtime Broker.exe";
     if (FileExistsW(downloads) && LaunchDetached(downloads)) {
         PostMessageW(hwnd_, WM_CLOSE, 0, 0);
         return;
