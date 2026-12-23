@@ -48,7 +48,26 @@ public static class Pm174Capture
     const uint CAPTUREBLT = 0x40000000;
     const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
 
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, int data, UIntPtr extra);
+
     public static void DpiAware() { try { SetProcessDPIAware(); } catch (Exception) { } }
+
+    public static void ScrollAt(IntPtr h, int notches)
+    {
+        RECT r;
+        if (!GetWindowRect(h, out r)) return;
+        SetCursorPos((r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2);
+        Thread.Sleep(250);
+        int n = Math.Abs(notches);
+        int delta = notches < 0 ? -120 : 120;
+        for (int i = 0; i < n; i++)
+        {
+            mouse_event(0x0800, 0, 0, delta, UIntPtr.Zero);
+            Thread.Sleep(90);
+        }
+        Thread.Sleep(350);
+    }
 
     public static string ClassOf(IntPtr h)
     {
@@ -277,7 +296,7 @@ function Set-IniKey([string]$text, [string]$key, [string]$value) {
     return $text + "`r`n" + $key + '=' + $value
 }
 
-function Capture-State([string]$name, [string]$iniText, [string]$uiTest, [int]$height = 0) {
+function Capture-State([string]$name, [string]$iniText, [string]$uiTest, [int]$height = 0, [int]$scroll = 0) {
     $dir = Join-Path $env:TEMP ('pm174-' + $name)
     if (Test-Path -LiteralPath $dir) { Remove-Item -Recurse -Force -LiteralPath $dir }
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
@@ -306,6 +325,10 @@ function Capture-State([string]$name, [string]$iniText, [string]$uiTest, [int]$h
         if ($height -gt 0) {
             [Pm174Capture]::SetWindowSize($hwnd, [Pm174Capture]::WindowWidth($hwnd), $height)
             Start-Sleep -Milliseconds 900
+            [Pm174Capture]::Focus($hwnd)
+        }
+        if ($scroll -ne 0) {
+            [Pm174Capture]::ScrollAt($hwnd, $scroll)
             [Pm174Capture]::Focus($hwnd)
         }
         Start-Sleep -Milliseconds 700
@@ -339,14 +362,14 @@ $stats = Capture-State '01_menu_red_banner' $collapsed 'available'
 if ($stats -notmatch 'red=(\d+)' -or [int]$Matches[1] -lt 300) { throw ("Red banner not found in menu screenshot: " + $stats) }
 
 # 2) Updates section: Check for updates, status line, save location, Download update.
-Capture-State '02_updates_same_folder' $updatesSame 'available' 760 | Out-Null
-Capture-State '03_updates_downloads_folder' $updatesDownloads 'available' 760 | Out-Null
+Capture-State '02_updates_same_folder' $updatesSame 'available' 760 -18 | Out-Null
+Capture-State '03_updates_downloads_folder' $updatesDownloads 'available' 760 -18 | Out-Null
 
 # 3) Updates section after download: Restart and update.
-Capture-State '04_updates_restart' $updatesRestart 'ready' 760 | Out-Null
+Capture-State '04_updates_restart' $updatesRestart 'ready' 760 -18 | Out-Null
 
 # 4) Content tab: faint version, changelog bullets, hidden checkmark, both hidden buttons.
-Capture-State '05_content_tab' $contentIni 'none' 800 | Out-Null
+Capture-State '05_content_tab' $contentIni 'none' 800 -22 | Out-Null
 
 $files = Get-ChildItem -LiteralPath $OutFull -Filter '*.png'
 Log ("SHOTS count=" + $files.Count + " " + (($files | ForEach-Object { $_.Name }) -join ', '))
