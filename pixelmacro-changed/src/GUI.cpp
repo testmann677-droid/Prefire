@@ -1002,8 +1002,9 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 0.0f);
     ImGui::BeginChild("##menu_scroll", ImVec2(0.0f, scrollH), ImGuiChildFlags_None, ImGuiWindowFlags_None);
     const float scrollWinH = ImGui::GetWindowHeight();
+    if (ImGui::IsWindowHovered() && ImGui::GetIO().MouseWheel != 0.0f) wheelTouchTime_ = ImGui::GetTime();
     if (listScrollAnim_) {
-        const float t = std::clamp(static_cast<float>((ImGui::GetTime() - listScrollStart_) / kSectionScrollSeconds),
+        const float t = std::clamp(static_cast<float>((ImGui::GetTime() - listScrollStart_) / listScrollDur_),
                                    0.0f, 1.0f);
         const float ease = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
         ImGui::SetScrollY(std::max(0.0f, listScrollFrom_ + (listScrollTo_ - listScrollFrom_) * ease));
@@ -1470,7 +1471,42 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             listScrollFrom_ = cur;
             listScrollTo_ = target;
             listScrollStart_ = ImGui::GetTime();
+            listScrollDur_ = kSectionScrollSeconds;
             listScrollAnim_ = true;
+        }
+    }
+    // Wheel scrolling snaps to the nearest section header once the wheel
+    // stops, so a scrolled list starts on a whole row instead of cutting the
+    // row above it. The glide is shorter than the section-open scroll.
+    {
+        const float stopMax = std::max(0.0f, listContentH_ + 4.0f * scale_ - scrollWinH);
+        scrollStops_.clear();
+        scrollStops_.push_back(0.0f);
+        for (const SectionUi& section : sections_) {
+            if (!section.initialized) continue;
+            scrollStops_.push_back(std::clamp(section.headerContentY - 4.0f * scale_, 0.0f, stopMax));
+        }
+        scrollStops_.push_back(stopMax);
+        const double nowT = ImGui::GetTime();
+        if (!listScrollAnim_ && wheelTouchTime_ >= 0.0 && nowT - wheelTouchTime_ >= 0.10 &&
+            nowT - wheelTouchTime_ <= 0.45) {
+            const float curY = ImGui::GetScrollY();
+            float bestStop = curY;
+            float bestDist = 1.0e9f;
+            for (const float stop : scrollStops_) {
+                const float d = std::fabs(stop - curY);
+                if (d < bestDist) {
+                    bestDist = d;
+                    bestStop = stop;
+                }
+            }
+            if (bestDist > 0.5f) {
+                listScrollFrom_ = curY;
+                listScrollTo_ = bestStop;
+                listScrollStart_ = nowT;
+                listScrollDur_ = 0.16;
+                listScrollAnim_ = true;
+            }
         }
     }
     // Soft fade at the top and bottom edges of the scrolling list so a row

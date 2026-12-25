@@ -612,6 +612,9 @@ function Audit-Menu([string]$prefix, [string]$exe, [string]$mainClass, [string]$
         [Pm178Audit]::Focus($app.Hwnd)
         Start-Sleep -Milliseconds 700
         if (-not $full) {
+            [Pm178Audit]::WheelAt($app.Hwnd, -6)
+            [Pm178Audit]::Focus($app.Hwnd)
+            Start-Sleep -Milliseconds 500
             Save-Shot ($prefix + '_' + $sizeKey + '_menu_collapsed') $app.Hwnd $sizeKey | Out-Null
             return
         }

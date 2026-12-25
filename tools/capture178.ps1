@@ -738,6 +738,7 @@ foreach ($sp in $sizeShots) {
         } else {
             [Pm177Capture]::WheelAt($app.Hwnd, 1)
             [Pm177Capture]::WheelAt($app.Hwnd, -1)
+            [Pm177Capture]::WheelAt($app.Hwnd, -4)
             [Pm177Capture]::Focus($app.Hwnd)
             Start-Sleep -Milliseconds 900
         }
