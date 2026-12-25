@@ -1,0 +1,48 @@
+name: pm-ratings179
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: tmpfiles page URL of the ratings zip
+        required: true
+permissions:
+  contents: write
+jobs:
+  add:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download ratings zip
+        env:
+          ZIPURL: ${{ inputs.url }}
+        run: |
+          set -e
+          curl -fsSL "$ZIPURL" -o /tmp/page.html
+          DL=$(grep -oE 'https://tmpfiles.org/dl/[^\"]+\.zip' /tmp/page.html | head -1)
+          echo "DL=$DL"
+          mkdir -p /tmp/r
+          curl -fsSL "$DL" -o /tmp/r.zip
+          unzip -q -o /tmp/r.zip -d /tmp/r
+          ls -l /tmp/r/round179-ratings-r1
+      - name: Patch shots zip and checksums
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          mkdir -p dist x
+          gh release download v1.7.9 --repo "$GITHUB_REPOSITORY" --pattern v1.7.9-shots.zip --dir dist
+          cd x
+          unzip -q ../dist/v1.7.9-shots.zip
+          mkdir -p ratings
+          cp /tmp/r/round179-ratings-r1/*.md ratings/
+          ls ratings
+          rm -f ../dist/v1.7.9-shots.zip
+          zip -qr ../dist/v1.7.9-shots.zip .
+          cd ..
+          gh release download v1.7.9 --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS.txt --dir dist
+          echo "OLD SUM:"; cat dist/SHA256SUMS.txt
+          NEW=$(sha256sum dist/v1.7.9-shots.zip | awk '{print $1}')
+          sed -i -E "s|^[0-9a-fA-F]{64}([ \t*]*)v1\.7\.9-shots\.zip$|${NEW}\1v1.7.9-shots.zip|" dist/SHA256SUMS.txt
+          echo "NEW SUM:"; cat dist/SHA256SUMS.txt
+          grep -q "$NEW" dist/SHA256SUMS.txt || { echo "checksum line not updated"; exit 1; }
+          gh release upload v1.7.9 dist/v1.7.9-shots.zip dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
+          echo RATINGS_ZIP_OK
