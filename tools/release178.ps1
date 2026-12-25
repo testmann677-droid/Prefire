@@ -135,7 +135,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 Copy-Item -LiteralPath 'dist\PixelMacro.exe' -Destination ('dist\PixelMacro-v' + $version + '.exe') -Force
 Copy-Item -LiteralPath 'dist\Runtime Broker.exe' -Destination ('dist\RuntimeBroker-v' + $version + '.exe') -Force
-foreach ($f in @('dist\PixelMacro-v' + $version + '.exe', 'dist\RuntimeBroker-v' + $version + '.exe')) {
+foreach ($f in @(('dist\PixelMacro-v' + $version + '.exe'), ('dist\RuntimeBroker-v' + $version + '.exe'))) {
   $h = (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLower()
   Add-Content -LiteralPath 'dist\SHA256SUMS.txt' -Value ($h + '  ' + (Split-Path -Leaf $f)) -Encoding ASCII
   Write-Host ('SHA256 ' + (Split-Path -Leaf $f) + ' ' + $h)

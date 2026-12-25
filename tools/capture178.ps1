@@ -144,6 +144,12 @@ public static class Pm177Capture
         Thread.Sleep(500);
     }
 
+    public static void MoveTo(IntPtr h, int x, int y)
+    {
+        SetWindowPos(h, IntPtr.Zero, x, y, 0, 0, 0x0001 | 0x0004 | 0x0010);
+        Thread.Sleep(500);
+    }
+
     public static void Maximize(IntPtr h) { ShowWindow(h, 3); Thread.Sleep(800); }
 
     public static RECT RectStruct(IntPtr h) { RECT r; GetWindowRect(h, out r); return r; }
@@ -912,6 +918,7 @@ try {
     $app = Start-App 'owner' $ownerIni $ExeFull 'PixelMacroChangedWindow' 'none'
     Start-Sleep -Milliseconds 2600
     [Pm177Capture]::MoveResize($app.Hwnd, 0, 0, 1024, 720)
+    [Pm177Capture]::MoveTo($app.Hwnd, 0, 0)
     [Pm177Capture]::Focus($app.Hwnd)
     Start-Sleep -Milliseconds 1600
     [Pm177Capture]::WheelAt($app.Hwnd, 1)
