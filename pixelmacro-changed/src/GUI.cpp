@@ -18,7 +18,6 @@ using namespace gui;
 
 constexpr float kKeybindRowH = 26.0f; // logical pixels
 constexpr float kSectionAnimSeconds = 0.22f;
-constexpr float kSectionScrollSeconds = 0.30f;
 
 // Rounded, collapsible section. Height is measured once per language with an
 // invisible pass, then the body child slides open/closed to that height.
@@ -57,14 +56,8 @@ void DrawSection(SectionUi& s, const char* bodyId, const char* title, bool& open
     const bool hovered = ImGui::IsItemHovered();
     const bool clicked = ImGui::IsItemClicked();
     ImGui::PopID();
-    if (clicked) {
-        open = !open;
-        s.scrollPending = open;
-    }
+    if (clicked) open = !open;
     s.lastOpen = open;
-    // Header position in the scroll list's content space. The shared list
-    // scroll uses it to bring the section just opened to the top of the list.
-    s.headerContentY = (p.y - ImGui::GetWindowPos().y) + ImGui::GetScrollY();
     s.title = title;
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -152,8 +145,6 @@ void DrawSection(SectionUi& s, const char* bodyId, const char* title, bool& open
         ImGui::PopStyleColor();
         ImGui::GetWindowDrawList()->AddRect(c0, ImVec2(c0.x + rowW, c0.y + childH),
                                              ImGui::GetColorU32(kBorder), 10.0f * scale, 0, 1.0f);
-    } else {
-        s.scrollPending = false;
     }
 }
 
@@ -990,46 +981,10 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 0.0f);
     ImGui::BeginChild("##menu_scroll", ImVec2(0.0f, scrollH), ImGuiChildFlags_None,
-                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-    const float scrollWinH = ImGui::GetWindowHeight();
-    // Paged list: one wheel step moves from one section header to the next.
-    // The list always rests with a section header at the top edge, so a
-    // scrolled page never starts with a cut row and no header is hidden.
-    if (listStopCount_ > 1 && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows |
-                                                       ImGuiHoveredFlags_AllowWhenBlockedByPopup)) {
-        const float wheel = ImGui::GetIO().MouseWheel;
-        if (wheel != 0.0f) {
-            int next = listSnapIndex_ + (wheel < 0.0f ? 1 : -1);
-            next = std::clamp(next, 0, listStopCount_ - 1);
-            if (next != listSnapIndex_) {
-                listSnapIndex_ = next;
-                listScrollFrom_ = ImGui::GetScrollY();
-                listScrollTo_ = listStops_[next];
-                listScrollStart_ = ImGui::GetTime();
-                listScrollAnim_ = true;
-            }
-        }
-    }
-    if (listScrollAnim_) {
-        const float t = std::clamp(static_cast<float>((ImGui::GetTime() - listScrollStart_) / kSectionScrollSeconds),
-                                   0.0f, 1.0f);
-        const float ease = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
-        ImGui::SetScrollY(std::max(0.0f, listScrollFrom_ + (listScrollTo_ - listScrollFrom_) * ease));
-        if (t >= 1.0f) {
-            listScrollAnim_ = false;
-            ImGui::SetScrollY(listScrollTo_);
-        }
-    }
-
-    // Page breaks: a gap before a section pushes it to a fresh page so no page
-    // ends on a cut row.
-    auto SectionSpacer = [&](int k) {
-        if (spacers_[k] > 0.01f) ImGui::Dummy(ImVec2(0.0f, spacers_[k]));
-    };
+                      ImGuiWindowFlags_NoScrollbar);
     // 1) Colours: Auto Pick is the main way to set the wall colours. Only the
     //    set / not set state is shown here; the colour value and swatch live
     //    in Advanced Settings with the manual picker.
-    SectionSpacer(0);
     DrawSection(sections_[0], "##body_colours", T(S_SEC_COLOURS), cfg.secColours, scale_, [&]() {
         const float availW = std::max(1.0f, ImGui::GetContentRegionAvail().x);
         const float rowH = 24.0f * scale_;
@@ -1069,7 +1024,6 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
 
     // 2) Detection. Height can change when the Arm hotkey label changes the
     // single-shot radio option length.
-    SectionSpacer(1);
     DrawSection(sections_[1], "##body_detection", T(S_SEC_DETECTION), cfg.secDetection, scale_, [&]() {
         int scanIndex = ScanIndexForMs(cfg.scanIntervalMs);
         const int scanMs = ScanMsForIndex(scanIndex);
@@ -1144,7 +1098,6 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
 
     // 3) Scan box. Height can change when the Box hotkey label makes the Reset
     // button move to its own line.
-    SectionSpacer(2);
     DrawSection(sections_[2], "##body_scanbox", T(S_SEC_SCANBOX), cfg.secScanBox, scale_, [&]() {
         int x = static_cast<int>(cfg.box.left);
         int y = static_cast<int>(cfg.box.top);
@@ -1258,7 +1211,6 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
 
     // 4) Hotkeys.
     // 5) Hotkeys.
-    SectionSpacer(4);
     DrawSection(sections_[4], "##body_hotkeys", T(S_SEC_HOTKEYS), cfg.secHotkeys, scale_, [&]() {
         DrawHotkeyRow(cfg, T(S_HK_ARM), cfg.hkArm, 10, in);
         DrawHotkeyRow(cfg, T(S_HK_MENU), cfg.hkMenu, 11, in);
@@ -1273,7 +1225,6 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
 
     // 6) Keybinds. The warning row keeps its height in both cases so the
     //    section never changes height when the same-key warning appears.
-    SectionSpacer(5);
     DrawSection(sections_[5], "##body_keybinds", T(S_SEC_KEYBINDS), cfg.secKeybinds, scale_, [&]() {
         // Device profiles keep KBM, PS5 and Xbox bind sets independent.
         // Returning to a profile restores every edited bind slot.
@@ -1331,7 +1282,6 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
 
     // 6b) Experimental: memorized builds. Enable toggle plus the Stair, Cone
     //     and Floor keybinds (same binds as the Keybinds tab).
-    SectionSpacer(10);
     DrawSection(sections_[10], "##body_experimental", T(S_SEC_EXPERIMENTAL), cfg.secExperimental, scale_, [&]() {
         CheckboxFit(T(S_EXPERIMENTAL_ENABLE), &cfg.experimentalBuilds);
         ImGui::Dummy(ImVec2(0.0f, 4.0f * scale_));
@@ -1341,7 +1291,6 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     });
 
     // 7) Window: Invis state and Invis hotkey. PixelMacro has no open/close animation.
-    SectionSpacer(6);
     DrawSection(sections_[6], "##body_window", T(S_SEC_WINDOW), cfg.secWindow, scale_, [&]() {
         const std::string state = Fmt2(S_INVIS, T(in.invis ? S_ON : S_OFF), KeyName(cfg.hkInvis));
         ImGui::TextColored(kMuted, "%s", state.c_str());
@@ -1371,7 +1320,6 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     });
 
     // 9) Updates: check for updates, choose where to save, download and restart.
-    SectionSpacer(8);
     DrawSection(sections_[8], "##body_updates", T(S_SEC_UPDATES), cfg.secUpdates, scale_, [&]() {
         std::string status;
         ImVec4 statusCol = kMuted;
@@ -1452,111 +1400,6 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     // 8 px bottom padding inside the scroll list so the last row never touches the edge.
     ImGui::Dummy(ImVec2(0.0f, 8.0f * scale_));
     listContentH_ = std::max(0.0f, ImGui::GetCursorPosY() - spacingY);
-    // Paged list: whole sections are packed into pages. A section that would
-    // be cut at the bottom edge is pushed to the next page by a gap, so the
-    // page bottom always lands between sections, and every page starts on a
-    // section header.
-    float stopsTmp[12];
-    int stopN = 0;
-    stopsTmp[stopN++] = 0.0f;
-    float newGap[11] = {};
-    float pageTop = 0.0f;
-    int openSections = 0;
-    {
-        struct SecRef {
-            int idx;
-            float y;
-            float end;
-        };
-        SecRef refs[11];
-        int rn = 0;
-        for (int k = 0; k < 11; ++k) {
-            const SectionUi& sec = sections_[k];
-            if (sec.initialized && !sec.title.empty()) refs[rn++] = {k, sec.headerContentY, 0.0f};
-        }
-        for (int x = 1; x < rn; ++x) {
-            SecRef t = refs[x];
-            int j = x - 1;
-            while (j >= 0 && refs[j].y > t.y) {
-                refs[j + 1] = refs[j];
-                --j;
-            }
-            refs[j + 1] = t;
-        }
-        // Work in base coordinates (without the page-break gaps) so the gaps
-        // are the same on every frame and the layout never oscillates.
-        float cumOld = 0.0f;
-        for (int x = 0; x < rn; ++x) {
-            refs[x].y -= cumOld;
-            cumOld += spacers_[refs[x].idx];
-        }
-        const float listEnd = ImGui::GetCursorPosY() - spacingY - cumOld;
-        for (int x = 0; x < rn; ++x) refs[x].end = (x + 1 < rn) ? (refs[x + 1].y - spacingY) : listEnd;
-        float cumNew = 0.0f;
-        for (int x = 0; x < rn; ++x) {
-            if (sections_[refs[x].idx].lastOpen) ++openSections;
-            if (refs[x].end > pageTop + scrollWinH - 1.0f && refs[x].y > pageTop + 0.5f) {
-                newGap[refs[x].idx] = std::max(0.0f, pageTop + scrollWinH + 1.0f - refs[x].y);
-                pageTop = pageTop + scrollWinH + 1.0f;
-                stopsTmp[stopN++] = pageTop + cumNew;
-            }
-            cumNew += newGap[refs[x].idx];
-        }
-    }
-    // Bottom room so the last page stop can rest at the top of the view.
-    float sumOld = 0.0f;
-    float sumNew = 0.0f;
-    for (int k = 0; k < 11; ++k) {
-        sumOld += spacers_[k];
-        sumNew += newGap[k];
-    }
-    const float padBottom =
-        std::max(1.0f, stopsTmp[stopN - 1] + scrollWinH - (ImGui::GetCursorPosY() - sumOld + sumNew));
-    ImGui::Dummy(ImVec2(0.0f, padBottom));
-    for (int k = 0; k < 11; ++k) spacers_[k] = newGap[k];
-    listStopCount_ = stopN;
-    for (int x = 0; x < stopN; ++x) listStops_[x] = stopsTmp[x];
-    // The section that was just opened (and is now fully open) asks for one
-    // shared smooth scroll that puts its header at the top of the list.
-    bool anySectionAnim = false;
-    for (const SectionUi& section : sections_) {
-        if (!section.initialized) continue;
-        const float target = section.lastOpen ? 1.0f : 0.0f;
-        if (section.anim != target || section.animTo != target) anySectionAnim = true;
-    }
-    for (SectionUi& section : sections_) {
-        if (!section.initialized || !section.scrollPending) continue;
-        if (!section.lastOpen) {
-            section.scrollPending = false;
-            continue;
-        }
-        if (section.anim < 1.0f) continue;
-        section.scrollPending = false;
-        for (int i = 0; i < listStopCount_; ++i) {
-            if (std::fabs(listStops_[i] - section.headerContentY) < 0.5f) listSnapIndex_ = i;
-        }
-        const float cur = ImGui::GetScrollY();
-        if (std::fabs(listStops_[listSnapIndex_] - cur) > 0.5f) {
-            listScrollFrom_ = cur;
-            listScrollTo_ = listStops_[listSnapIndex_];
-            listScrollStart_ = ImGui::GetTime();
-            listScrollAnim_ = true;
-        }
-    }
-    // Rest on the current stop: keeps the header at the top after sections
-    // open, close or the list is re-laid out.
-    if (!listScrollAnim_ && !anySectionAnim && listStopCount_ > 0) {
-        int idx = std::clamp(listSnapIndex_, 0, listStopCount_ - 1);
-        const float maxScroll = ImGui::GetScrollMaxY();
-        if (maxScroll <= 0.5f || openSections == 0) {
-            idx = 0; // short or fully collapsed content: always rest at the top
-        } else {
-            while (idx > 0 && listStops_[idx] > maxScroll + 0.5f) --idx;
-        }
-        listSnapIndex_ = idx;
-        const float want = listStops_[idx];
-        if (std::fabs(ImGui::GetScrollY() - want) > 0.5f) ImGui::SetScrollY(want);
-    }
     // Opaque bottom band: hides a row that the page edge would cut in half.
     {
         const bool moreBelow = ImGui::GetScrollY() < ImGui::GetScrollMaxY() - 0.5f;

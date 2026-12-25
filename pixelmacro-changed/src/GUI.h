@@ -19,8 +19,6 @@ struct SectionUi {
     int lang = -1;
     bool initialized = false;
     bool lastOpen = false;
-    bool scrollPending = false; // opened by click: scroll the list to it once fully open
-    float headerContentY = 0.0f; // header Y in the list's content space
     std::string title; // translated section title (drawn in the sticky header)
 };
 
@@ -151,7 +149,6 @@ public:
     // Captures a key or mouse button while recording and blocks it from the UI.
     bool HandleRecordingMessage(UINT message, WPARAM wParam);
     bool Animating() const {
-        if (listScrollAnim_) return true;
         for (const SectionUi& s : sections_) {
             if (!s.initialized) continue;
             const float target = s.lastOpen ? 1.0f : 0.0f;
@@ -207,16 +204,6 @@ private:
     bool resetPopupRequested_ = false;
     bool tutorialRequest_ = false;
     float listContentH_ = 0.0f;
-    // One shared smooth scroll for the section list: every section opens with
-    // the same scroll timing, and only the section just opened asks for it.
-    bool listScrollAnim_ = false;
-    float listScrollFrom_ = 0.0f;
-    float listScrollTo_ = 0.0f;
-    double listScrollStart_ = 0.0;
-    int listStopCount_ = 0;      // paged list stops (top + each section header)
-    float listStops_[16] = {};
-    int listSnapIndex_ = 0;      // stop the list rests on
-    float spacers_[11] = {};     // page-break gap placed before each section
     SectionUi sections_[11];
 };
 
