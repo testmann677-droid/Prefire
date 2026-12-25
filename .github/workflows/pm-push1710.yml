@@ -26,7 +26,7 @@ jobs:
           git push origin "$TAG" || true
           curl -sL "$ZIPURL" -o /tmp/page.html
           echo "PAGE_BYTES=$(wc -c < /tmp/page.html)"
-          dl=$(grep -oE 'https://tmpfiles.org/dl/[A-Za-z0-9]+/[A-Za-z0-9]+\.zip' /tmp/page.html | head -1)
+          dl=$(grep -oE 'href="https://tmpfiles.org/dl/[^"]+"' /tmp/page.html | head -1 | cut -d'"' -f2)
           echo "DL=$dl"
           test -n "$dl"
           curl -fsSL -o /tmp/pm1710.zip "$dl"
