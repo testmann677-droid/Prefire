@@ -1286,7 +1286,7 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             for (int profile = 0; profile < kBindProfileCount; ++profile) {
                 if (profile > 0) ImGui::SameLine(0.0f, qGap);
                 const std::string full = T(profileLabels[profile]);
-                const std::string shown = ElideText(full, std::max(1.0f, qThird - 14.0f * scale_));
+                const std::string shown = ElideText(full.c_str(), std::max(1.0f, qThird - 14.0f * scale_));
                 ImGui::PushID(profile + 500);
                 const bool selected = cfg.activeBindProfile == profile;
                 if (selected) PushAccentButton();
