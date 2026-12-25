@@ -32,18 +32,18 @@ Screenshot capture, UI audit, ratings, self-tests, autotests, benchmark, and per
 '@ | Set-Content -LiteralPath (Join-Path $shotDir 'BUILD_ONLY.txt') -Encoding UTF8
 Compress-Archive -Path (Join-Path $shotDir '*') -DestinationPath 'dist\v1.7.11-shots.zip' -Force
 
-$assetNames = @(
-  'PixelMacro-v1.7.11.exe',
-  'RuntimeBroker-v1.7.11.exe',
-  'v1.7.11-shots.zip',
-  'PixelMacro.exe',
-  'Runtime Broker.exe'
+$checksumAssets = @(
+  @{ File = 'PixelMacro-v1.7.11.exe'; Name = 'PixelMacro-v1.7.11.exe' },
+  @{ File = 'RuntimeBroker-v1.7.11.exe'; Name = 'RuntimeBroker-v1.7.11.exe' },
+  @{ File = 'v1.7.11-shots.zip'; Name = 'v1.7.11-shots.zip' },
+  @{ File = 'PixelMacro.exe'; Name = 'PixelMacro.exe' },
+  @{ File = 'Runtime Broker.exe'; Name = 'Runtime.Broker.exe' }
 )
-$sums = foreach ($name in $assetNames) {
-  $path = Join-Path 'dist' $name
+$sums = foreach ($asset in $checksumAssets) {
+  $path = Join-Path 'dist' $asset.File
   $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLower()
-  Write-Host ('SHA256 ' + $name + ' ' + $hash)
-  $hash + '  ' + $name
+  Write-Host ('SHA256 ' + $asset.Name + ' ' + $hash)
+  $hash + '  ' + $asset.Name
 }
 Set-Content -LiteralPath 'dist\SHA256SUMS.txt' -Value $sums -Encoding ASCII
 
