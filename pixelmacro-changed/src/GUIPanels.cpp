@@ -266,7 +266,8 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         const float gap = 6.0f * scale_;
         const float btnW = std::max(1.0f, (innerW - gap * 3.0f) / 4.0f);
         const float bottomY = winPos.y + winSize.y - pad - btnH;
-        const float y = std::max(ImGui::GetCursorScreenPos().y + 4.0f * scale_, bottomY);
+        // Keep Replay at the same visible footer position on every step.
+        const float y = bottomY;
         ImGui::SetCursorScreenPos(ImVec2(innerStart.x, y));
         struct Btn {
             Str id;
@@ -560,8 +561,10 @@ void GUI::DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     bool dragHovered = false;
     if (!locked) {
         ImGui::SetCursorScreenPos(cardPos);
+        const float resizeCorner = 22.0f * scale_;
         ImGui::SetNextItemAllowOverlap(); // buttons drawn later still take their own clicks
-        ImGui::InvisibleButton("##huddragall", cardSize);
+        ImGui::InvisibleButton("##huddragall", ImVec2(std::max(1.0f, cardSize.x - resizeCorner),
+                                                       std::max(1.0f, cardSize.y - resizeCorner)));
         dragHovered = ImGui::IsItemHovered();
         DragWindow(in, ImGui::IsItemActivated(), &cfg.hudX, &cfg.hudY);
         ImGui::SetCursorScreenPos(contentStart);
@@ -663,9 +666,8 @@ void GUI::DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     }
 
     // Rows are placed explicitly so text never overlaps or pushes the button
-    // row out of the bottom of the card. Content needs 138 logical pixels
-    // including the outer and card padding, so the minimum is 144 and the
-    // default is 148.
+    // row out of the bottom of the card. The larger minimum includes the HUD
+    // licence line and leaves a clean margin below the buttons.
     const float rowGap = 4.0f * scale_;
     float y = p0.y + headerH + rowGap;
 
@@ -727,6 +729,7 @@ void GUI::DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
 
     // Cursor change while hovering any non-button part of the unlocked HUD.
     if (!locked && dragHovered && !buttonHovered) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+    DrawResizeGrip(cfg, in, true);
 
     ImGui::EndChild();
     ImGui::PopStyleVar(2);
@@ -734,6 +737,7 @@ void GUI::DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
 }
 
 void GUI::Draw(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
+    EnsureBindProfiles(cfg);
     SetLanguage(cfg.language);
     ImGuiIO& io = ImGui::GetIO();
     ImGui::SetNextWindowPos(ImVec2(0, 0));
@@ -765,10 +769,11 @@ void GUI::Draw(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         } else {
             DrawMenu(cfg, in, out);
         }
-        DrawResizeGrip(cfg, in, in.hudMode);
+        if (!in.hudMode) DrawResizeGrip(cfg, in, false);
     }
     ImGui::End();
     ImGui::PopStyleVar(2);
+    CaptureBindProfile(cfg);
 }
 
 void GUI::DrawGate(const char* message, GuiOutputs& out) {

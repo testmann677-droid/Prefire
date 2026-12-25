@@ -1275,50 +1275,25 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     //    section never changes height when the same-key warning appears.
     SectionSpacer(5);
     DrawSection(sections_[5], "##body_keybinds", T(S_SEC_KEYBINDS), cfg.secKeybinds, scale_, [&]() {
-        // Quick setup: one-click presets. They only change binds when clicked,
-        // so a bind the owner set by hand stays as it is until a preset is
-        // picked. PS5 pad and Xbox pad differ in where Shoot and Wall sit.
+        // Device profiles keep KBM, PS5 and Xbox bind sets independent.
+        // Returning to a profile restores every edited bind slot.
         const float qGap = 8.0f * scale_;
         const float qAvail = std::max(1.0f, ImGui::GetContentRegionAvail().x);
         const float qThird = std::max(1.0f, (qAvail - 2.0f * qGap) / 3.0f);
         const float qH = 28.0f * scale_;
         {
-            const std::string ps5 = ElideText(T(S_PRESET_PS5), std::max(1.0f, qThird - 14.0f * scale_));
-            if (ImGui::Button(ps5.c_str(), ImVec2(qThird, qH))) {
-                // PS5 pad: Wall on RT / R2, Shoot on R1 / RB, Pumpgun on
-                // Square / X, Place building on Triangle / Y, Auto Pick on L1 / LB.
-                cfg.shootKey = PadBind(PadButton::R1);
-                cfg.wallKey = PadBind(PadButton::RT);
-                cfg.pumpKey = PadBind(PadButton::Square);
-                cfg.placeKey = PadBind(PadButton::Triangle);
-                cfg.hkAutoPick = PadBind(PadButton::L1);
-                cfg.padLayout = 0; // PS5 layout: DualSense button names
-            }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T(S_PRESET_PS5));
-            ImGui::SameLine(0.0f, qGap);
-            const std::string xb = ElideText(T(S_PRESET_XBOX), std::max(1.0f, qThird - 14.0f * scale_));
-            if (ImGui::Button(xb.c_str(), ImVec2(qThird, qH))) {
-                // Xbox pad: Shoot on RT / R2, Wall on R1 / RB, Pumpgun on
-                // Square / X (X), Place building on Triangle / Y (Y), Auto Pick
-                // on L1 / LB.
-                cfg.shootKey = PadBind(PadButton::RT);
-                cfg.wallKey = PadBind(PadButton::R1);
-                cfg.pumpKey = PadBind(PadButton::Square);
-                cfg.placeKey = PadBind(PadButton::Triangle);
-                cfg.hkAutoPick = PadBind(PadButton::L1);
-                cfg.padLayout = 1; // Xbox layout: Xbox button names
-            }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T(S_PRESET_XBOX));
-            ImGui::SameLine(0.0f, qGap);
-            // One click sets Wall to RT / R2 (R2 on PS5, RT on Xbox).
-            const std::string wallText = ElideText(
-                Fmt1(S_QUICK_WALL, BindName(PadBind(PadButton::RT))).c_str(),
-                std::max(1.0f, qThird - 14.0f * scale_));
-            if (ImGui::Button(wallText.c_str(), ImVec2(qThird, qH))) {
-                cfg.wallKey = PadBind(PadButton::RT);
-            }
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("%s", Fmt1(S_QUICK_WALL, BindName(PadBind(PadButton::RT))).c_str());
+            const Str profileLabels[kBindProfileCount] = {S_DEVICE_KB, S_PRESET_PS5, S_PRESET_XBOX};
+            for (int profile = 0; profile < kBindProfileCount; ++profile) {
+                if (profile > 0) ImGui::SameLine(0.0f, qGap);
+                const std::string full = T(profileLabels[profile]);
+                const std::string shown = ElideText(full, std::max(1.0f, qThird - 14.0f * scale_));
+                ImGui::PushID(profile + 500);
+                const bool selected = cfg.activeBindProfile == profile;
+                if (selected) PushAccentButton();
+                if (ImGui::Button(shown.c_str(), ImVec2(qThird, qH))) SwitchBindProfile(cfg, profile);
+                if (selected) PopAccentButton();
+                ImGui::PopID();
+                if (shown != full && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", full.c_str());
             }
         }
         ImGui::Dummy(ImVec2(0.0f, 2.0f * scale_));
@@ -1508,15 +1483,24 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             }
             refs[j + 1] = t;
         }
-        const float listEnd = ImGui::GetCursorPosY() - spacingY;
+        // Work in base coordinates (without the page-break gaps) so the gaps
+        // are the same on every frame and the layout never oscillates.
+        float cumOld = 0.0f;
+        for (int x = 0; x < rn; ++x) {
+            refs[x].y -= cumOld;
+            cumOld += spacers_[refs[x].idx];
+        }
+        const float listEnd = ImGui::GetCursorPosY() - spacingY - cumOld;
         for (int x = 0; x < rn; ++x) refs[x].end = (x + 1 < rn) ? (refs[x + 1].y - spacingY) : listEnd;
+        float cumNew = 0.0f;
         for (int x = 0; x < rn; ++x) {
             if (sections_[refs[x].idx].lastOpen) ++openSections;
-            if (refs[x].end <= pageTop + scrollWinH - 1.0f) continue;
-            if (refs[x].y <= pageTop + 0.5f) continue; // single section taller than the view
-            newGap[refs[x].idx] = std::max(0.0f, pageTop + scrollWinH + 1.0f - refs[x].y);
-            pageTop = pageTop + scrollWinH + 1.0f;
-            stopsTmp[stopN++] = pageTop;
+            if (refs[x].end > pageTop + scrollWinH - 1.0f && refs[x].y > pageTop + 0.5f) {
+                newGap[refs[x].idx] = std::max(0.0f, pageTop + scrollWinH + 1.0f - refs[x].y);
+                pageTop = pageTop + scrollWinH + 1.0f;
+                stopsTmp[stopN++] = pageTop + cumNew;
+            }
+            cumNew += newGap[refs[x].idx];
         }
     }
     // Bottom room so the last page stop can rest at the top of the view.

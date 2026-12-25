@@ -70,7 +70,7 @@ constexpr float kAnalyzerHeight = 300.0f;
 // How long "Analyzing..." stays visible before the result shows (about 1 s).
 constexpr long long kSetupAnalyzeMs = 1000;
 constexpr float kHudWidth = 384.0f;
-constexpr float kHudHeight = 148.0f;
+constexpr float kHudHeight = 184.0f;
 
 // Read-only queries for the build runner (SendMessageW).
 // WM_APP+1 armed, +2 Invis on, +3 rendered frames, +4 successful macro fires,
