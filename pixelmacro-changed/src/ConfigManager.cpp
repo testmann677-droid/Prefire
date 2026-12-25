@@ -172,7 +172,7 @@ bool ConfigManager::Load(AppConfig& cfg) const {
     // (Version 3 and older) keep every other section but their keybinds are
     // not applied: the new defaults are used instead. Files written by this
     // build (Version 4+) store and reload their keybinds as usual.
-    if (settingsVersion >= kSettingsVersion) {
+    if (settingsVersion >= 4) {
         const auto MigrateTrigger = [&](const wchar_t* legacyKey, UINT fallback) {
             const int value = ReadInt(L"Input", legacyKey, 0, path_);
             if (value > 0 && IsBindBindable(static_cast<UINT>(value))) {
@@ -275,6 +275,32 @@ bool ConfigManager::Load(AppConfig& cfg) const {
     loaded.hkAutoPick = ReadAutoPickBind(L"Hotkeys", L"AutoPick", kDefaultHkAutoPick, path_);
     loaded.padLayout = std::clamp(ReadInt(L"Controller", L"Layout", 0, path_), 0, 1);
     loaded.tutorialDevice = std::clamp(ReadInt(L"Ui", L"TutorialDevice", 0, path_), 0, 1);
+    const wchar_t* bindSections[kBindProfileCount] = {L"BindsKBM", L"BindsPS5", L"BindsXbox"};
+    const wchar_t* bindKeys[kBindProfileSlots] = {
+        L"ShootKey", L"WallKey", L"PlaceKey", L"PumpKey", L"StairKey", L"ConeKey", L"FloorKey",
+        L"AutoShootKey", L"AutoWallKey", L"AutoPickKey", L"Arm", L"Menu", L"Box", L"Pick1",
+        L"Pick2", L"Hide", L"Invis", L"HudLock"};
+    const int profilesVersion = ReadInt(L"Controller", L"ProfilesVersion", 0, path_);
+    if (profilesVersion >= 1) {
+        loaded.activeBindProfile = std::clamp(ReadInt(L"Controller", L"ActiveProfile", 0, path_),
+                                              0, kBindProfileCount - 1);
+        for (int profile = 0; profile < kBindProfileCount; ++profile) {
+            const auto defaults = DefaultBindValues(profile);
+            for (int slot = 0; slot < kBindProfileSlots; ++slot) {
+                UINT value = ReadTrigger(bindSections[profile], bindKeys[slot], defaults[slot], path_);
+                if (!IsBindBindable(value)) value = defaults[slot];
+                if (slot == kBindAutoPick && !IsPadBind(value) && !IsHotkeyKey(value)) value = defaults[slot];
+                loaded.bindProfiles[profile].values[slot] = value;
+            }
+        }
+        loaded.bindProfilesReady = true;
+        ApplyBindValues(loaded, loaded.bindProfiles[loaded.activeBindProfile].values);
+    } else {
+        const auto current = CurrentBindValues(loaded);
+        const bool hasPad = std::any_of(current.begin(), current.end(), [](UINT bind) { return IsPadBind(bind); });
+        loaded.activeBindProfile = hasPad ? (loaded.padLayout == 1 ? 2 : 1) : 0;
+        EnsureBindProfiles(loaded);
+    }
 
     loaded.configured = loaded.configured && loaded.target[0].set && loaded.target[1].set;
     ClampConfig(loaded);
@@ -285,6 +311,9 @@ bool ConfigManager::Load(AppConfig& cfg) const {
 
 bool ConfigManager::Save(const AppConfig& cfg, std::string& error) const {
     error.clear();
+    AppConfig state = cfg;
+    EnsureBindProfiles(state);
+    CaptureBindProfile(state);
     CreateDirectoryW(dir_.c_str(), nullptr);
 
     const std::wstring temp = path_ + L".tmp";
@@ -292,8 +321,8 @@ bool ConfigManager::Save(const AppConfig& cfg, std::string& error) const {
 
     wchar_t color1[16]{};
     wchar_t color2[16]{};
-    if (cfg.target[0].set) FormatColor(cfg.target[0], color1, std::size(color1));
-    if (cfg.target[1].set) FormatColor(cfg.target[1], color2, std::size(color2));
+    if (state.target[0].set) FormatColor(state.target[0], color1, std::size(color1));
+    if (state.target[1].set) FormatColor(state.target[1], color2, std::size(color2));
 
     auto writeInt = [&temp](const wchar_t* section, const wchar_t* key, int value) {
         wchar_t buffer[32]{};
@@ -301,95 +330,107 @@ bool ConfigManager::Save(const AppConfig& cfg, std::string& error) const {
         WritePrivateProfileStringW(section, key, buffer, temp.c_str());
     };
 
-    WritePrivateProfileStringW(L"General", L"Version", L"4", temp.c_str());
-    writeInt(L"General", L"Configured", cfg.configured ? 1 : 0);
-    writeInt(L"General", L"TutorialDone", cfg.tutorialDone ? 1 : 0);
-    writeInt(L"General", L"Language", static_cast<int>(cfg.language));
+    WritePrivateProfileStringW(L"General", L"Version", L"5", temp.c_str());
+    writeInt(L"General", L"Configured", state.configured ? 1 : 0);
+    writeInt(L"General", L"TutorialDone", state.tutorialDone ? 1 : 0);
+    writeInt(L"General", L"Language", static_cast<int>(state.language));
 
     WritePrivateProfileStringW(L"Targets", L"Color1", color1, temp.c_str());
     WritePrivateProfileStringW(L"Targets", L"Color2", color2, temp.c_str());
-    writeInt(L"Targets", L"Tolerance", cfg.tolerance);
+    writeInt(L"Targets", L"Tolerance", state.tolerance);
 
-    writeInt(L"Scan", L"X", static_cast<int>(cfg.box.left));
-    writeInt(L"Scan", L"Y", static_cast<int>(cfg.box.top));
-    writeInt(L"Scan", L"Width", BoxWidth(cfg.box));
-    writeInt(L"Scan", L"Height", BoxHeight(cfg.box));
-    writeInt(L"Scan", L"MissThreshold", cfg.missThreshold);
-    writeInt(L"Scan", L"UseMissThreshold", cfg.missThresholdEnabled ? 1 : 0);
-    writeInt(L"Scan", L"ScanIntervalMs", cfg.scanIntervalMs);
+    writeInt(L"Scan", L"X", static_cast<int>(state.box.left));
+    writeInt(L"Scan", L"Y", static_cast<int>(state.box.top));
+    writeInt(L"Scan", L"Width", BoxWidth(state.box));
+    writeInt(L"Scan", L"Height", BoxHeight(state.box));
+    writeInt(L"Scan", L"MissThreshold", state.missThreshold);
+    writeInt(L"Scan", L"UseMissThreshold", state.missThresholdEnabled ? 1 : 0);
+    writeInt(L"Scan", L"ScanIntervalMs", state.scanIntervalMs);
 
-    writeInt(L"Input", L"TriggerDelayMs", cfg.triggerDelayMs);
-    writeInt(L"Input", L"PumpAfterKill", cfg.pumpAfterKill ? 1 : 0);
-    writeInt(L"Input", L"PumpDelayMs", cfg.pumpDelayMs);
-    writeInt(L"Input", L"SingleShot", cfg.singleShot ? 1 : 0);
-    writeInt(L"Input", L"ShootKey", static_cast<int>(cfg.shootKey));
-    writeInt(L"Input", L"WallKey", static_cast<int>(cfg.wallKey));
-    writeInt(L"Input", L"PlaceKey", static_cast<int>(cfg.placeKey));
-    writeInt(L"Input", L"PumpKey", static_cast<int>(cfg.pumpKey));
-    writeInt(L"Input", L"StairKey", static_cast<int>(cfg.stairKey));
-    writeInt(L"Input", L"ConeKey", static_cast<int>(cfg.coneKey));
-    writeInt(L"Input", L"FloorKey", static_cast<int>(cfg.floorKey));
-    writeInt(L"Input", L"AutoShootKey", static_cast<int>(cfg.autoShootKey));
-    writeInt(L"Input", L"AutoWallKey", static_cast<int>(cfg.autoWallKey));
-    writeInt(L"Input", L"ExperimentalBuild", cfg.experimentalBuilds ? 1 : 0);
-    writeInt(L"Input", L"WallDelayMs", cfg.wallDelayMs);
+    writeInt(L"Input", L"TriggerDelayMs", state.triggerDelayMs);
+    writeInt(L"Input", L"PumpAfterKill", state.pumpAfterKill ? 1 : 0);
+    writeInt(L"Input", L"PumpDelayMs", state.pumpDelayMs);
+    writeInt(L"Input", L"SingleShot", state.singleShot ? 1 : 0);
+    writeInt(L"Input", L"ShootKey", static_cast<int>(state.shootKey));
+    writeInt(L"Input", L"WallKey", static_cast<int>(state.wallKey));
+    writeInt(L"Input", L"PlaceKey", static_cast<int>(state.placeKey));
+    writeInt(L"Input", L"PumpKey", static_cast<int>(state.pumpKey));
+    writeInt(L"Input", L"StairKey", static_cast<int>(state.stairKey));
+    writeInt(L"Input", L"ConeKey", static_cast<int>(state.coneKey));
+    writeInt(L"Input", L"FloorKey", static_cast<int>(state.floorKey));
+    writeInt(L"Input", L"AutoShootKey", static_cast<int>(state.autoShootKey));
+    writeInt(L"Input", L"AutoWallKey", static_cast<int>(state.autoWallKey));
+    writeInt(L"Input", L"ExperimentalBuild", state.experimentalBuilds ? 1 : 0);
+    writeInt(L"Input", L"WallDelayMs", state.wallDelayMs);
 
-    writeInt(L"Ui", L"DrawBox", cfg.drawBox ? 1 : 0);
-    writeInt(L"Ui", L"PanelX", cfg.panelX);
-    writeInt(L"Ui", L"PanelY", cfg.panelY);
-    writeInt(L"Ui", L"BoxR", cfg.boxR);
-    writeInt(L"Ui", L"BoxG", cfg.boxG);
-    writeInt(L"Ui", L"BoxB", cfg.boxB);
-    writeInt(L"Ui", L"BoxActiveColor", cfg.boxActiveColor ? 1 : 0);
-    writeInt(L"Ui", L"BoxActiveR", cfg.boxActiveR);
-    writeInt(L"Ui", L"BoxActiveG", cfg.boxActiveG);
-    writeInt(L"Ui", L"BoxActiveB", cfg.boxActiveB);
-    writeInt(L"Ui", L"BoxThickness", cfg.boxThickness);
-    writeInt(L"Ui", L"BoxRoundness", cfg.boxRoundness);
-    writeInt(L"Ui", L"WindowRounding", cfg.windowRounding);
-    writeInt(L"Ui", L"TrackerRounding", cfg.trackerRounding);
-    writeInt(L"Ui", L"HudX", cfg.hudX);
-    writeInt(L"Ui", L"HudY", cfg.hudY);
-    writeInt(L"Ui", L"SetupX", cfg.setupX);
-    writeInt(L"Ui", L"SetupY", cfg.setupY);
-    writeInt(L"Ui", L"AnalyzerX", cfg.analyzerX);
-    writeInt(L"Ui", L"AnalyzerY", cfg.analyzerY);
-    writeInt(L"Ui", L"AnalyzerBoxX", static_cast<int>(cfg.analyzerBox.left));
-    writeInt(L"Ui", L"AnalyzerBoxY", static_cast<int>(cfg.analyzerBox.top));
-    writeInt(L"Ui", L"AnalyzerBoxW", BoxWidth(cfg.analyzerBox));
-    writeInt(L"Ui", L"AnalyzerBoxH", BoxHeight(cfg.analyzerBox));
-    writeInt(L"Ui", L"HudLocked", cfg.hudLocked ? 1 : 0);
-    writeInt(L"Ui", L"PanelW", cfg.panelW);
-    writeInt(L"Ui", L"PanelH", cfg.panelH);
-    writeInt(L"Ui", L"HudW", cfg.hudW);
-    writeInt(L"Ui", L"HudH", cfg.hudH);
-    writeInt(L"Ui", L"HideToTray", cfg.hideToTray ? 1 : 0);
-    writeInt(L"Ui", L"HideFromTaskbar", cfg.hideFromTaskbar ? 1 : 0);
-    writeInt(L"Ui", L"SecColours", cfg.secColours ? 1 : 0);
-    writeInt(L"Ui", L"SecDetection", cfg.secDetection ? 1 : 0);
-    writeInt(L"Ui", L"SecScanBox", cfg.secScanBox ? 1 : 0);
-    writeInt(L"Ui", L"SecAdvanced", cfg.secAdvanced ? 1 : 0);
-    writeInt(L"Ui", L"SecHotkeys", cfg.secHotkeys ? 1 : 0);
-    writeInt(L"Ui", L"SecKeybinds", cfg.secKeybinds ? 1 : 0);
-    writeInt(L"Ui", L"SecExperimental", cfg.secExperimental ? 1 : 0);
-    writeInt(L"Ui", L"SecWindow", cfg.secWindow ? 1 : 0);
-    writeInt(L"Ui", L"SecAppearance", cfg.secAppearance ? 1 : 0);
-    writeInt(L"Ui", L"SecUpdates", cfg.secUpdates ? 1 : 0);
-    writeInt(L"Ui", L"SecContent", cfg.secContent ? 1 : 0);
-    writeInt(L"Ui", L"UpdateChoice", cfg.updateChoice);
-    writeInt(L"Ui", L"InstallHidden", cfg.installHidden ? 1 : 0);
-    writeInt(L"Ui", L"TutorialDevice", cfg.tutorialDevice);
-    writeInt(L"Controller", L"Layout", cfg.padLayout);
+    writeInt(L"Ui", L"DrawBox", state.drawBox ? 1 : 0);
+    writeInt(L"Ui", L"PanelX", state.panelX);
+    writeInt(L"Ui", L"PanelY", state.panelY);
+    writeInt(L"Ui", L"BoxR", state.boxR);
+    writeInt(L"Ui", L"BoxG", state.boxG);
+    writeInt(L"Ui", L"BoxB", state.boxB);
+    writeInt(L"Ui", L"BoxActiveColor", state.boxActiveColor ? 1 : 0);
+    writeInt(L"Ui", L"BoxActiveR", state.boxActiveR);
+    writeInt(L"Ui", L"BoxActiveG", state.boxActiveG);
+    writeInt(L"Ui", L"BoxActiveB", state.boxActiveB);
+    writeInt(L"Ui", L"BoxThickness", state.boxThickness);
+    writeInt(L"Ui", L"BoxRoundness", state.boxRoundness);
+    writeInt(L"Ui", L"WindowRounding", state.windowRounding);
+    writeInt(L"Ui", L"TrackerRounding", state.trackerRounding);
+    writeInt(L"Ui", L"HudX", state.hudX);
+    writeInt(L"Ui", L"HudY", state.hudY);
+    writeInt(L"Ui", L"SetupX", state.setupX);
+    writeInt(L"Ui", L"SetupY", state.setupY);
+    writeInt(L"Ui", L"AnalyzerX", state.analyzerX);
+    writeInt(L"Ui", L"AnalyzerY", state.analyzerY);
+    writeInt(L"Ui", L"AnalyzerBoxX", static_cast<int>(state.analyzerBox.left));
+    writeInt(L"Ui", L"AnalyzerBoxY", static_cast<int>(state.analyzerBox.top));
+    writeInt(L"Ui", L"AnalyzerBoxW", BoxWidth(state.analyzerBox));
+    writeInt(L"Ui", L"AnalyzerBoxH", BoxHeight(state.analyzerBox));
+    writeInt(L"Ui", L"HudLocked", state.hudLocked ? 1 : 0);
+    writeInt(L"Ui", L"PanelW", state.panelW);
+    writeInt(L"Ui", L"PanelH", state.panelH);
+    writeInt(L"Ui", L"HudW", state.hudW);
+    writeInt(L"Ui", L"HudH", state.hudH);
+    writeInt(L"Ui", L"HideToTray", state.hideToTray ? 1 : 0);
+    writeInt(L"Ui", L"HideFromTaskbar", state.hideFromTaskbar ? 1 : 0);
+    writeInt(L"Ui", L"SecColours", state.secColours ? 1 : 0);
+    writeInt(L"Ui", L"SecDetection", state.secDetection ? 1 : 0);
+    writeInt(L"Ui", L"SecScanBox", state.secScanBox ? 1 : 0);
+    writeInt(L"Ui", L"SecAdvanced", state.secAdvanced ? 1 : 0);
+    writeInt(L"Ui", L"SecHotkeys", state.secHotkeys ? 1 : 0);
+    writeInt(L"Ui", L"SecKeybinds", state.secKeybinds ? 1 : 0);
+    writeInt(L"Ui", L"SecExperimental", state.secExperimental ? 1 : 0);
+    writeInt(L"Ui", L"SecWindow", state.secWindow ? 1 : 0);
+    writeInt(L"Ui", L"SecAppearance", state.secAppearance ? 1 : 0);
+    writeInt(L"Ui", L"SecUpdates", state.secUpdates ? 1 : 0);
+    writeInt(L"Ui", L"SecContent", state.secContent ? 1 : 0);
+    writeInt(L"Ui", L"UpdateChoice", state.updateChoice);
+    writeInt(L"Ui", L"InstallHidden", state.installHidden ? 1 : 0);
+    writeInt(L"Ui", L"TutorialDevice", state.tutorialDevice);
+    writeInt(L"Controller", L"Layout", state.padLayout);
+    writeInt(L"Controller", L"ActiveProfile", state.activeBindProfile);
+    writeInt(L"Controller", L"ProfilesVersion", 1);
+    const wchar_t* bindSections[kBindProfileCount] = {L"BindsKBM", L"BindsPS5", L"BindsXbox"};
+    const wchar_t* bindKeys[kBindProfileSlots] = {
+        L"ShootKey", L"WallKey", L"PlaceKey", L"PumpKey", L"StairKey", L"ConeKey", L"FloorKey",
+        L"AutoShootKey", L"AutoWallKey", L"AutoPickKey", L"Arm", L"Menu", L"Box", L"Pick1",
+        L"Pick2", L"Hide", L"Invis", L"HudLock"};
+    for (int profile = 0; profile < kBindProfileCount; ++profile) {
+        for (int slot = 0; slot < kBindProfileSlots; ++slot) {
+            writeInt(bindSections[profile], bindKeys[slot], static_cast<int>(state.bindProfiles[profile].values[slot]));
+        }
+    }
 
-    writeInt(L"Hotkeys", L"Arm", static_cast<int>(cfg.hkArm));
-    writeInt(L"Hotkeys", L"Menu", static_cast<int>(cfg.hkMenu));
-    writeInt(L"Hotkeys", L"Box", static_cast<int>(cfg.hkBox));
-    writeInt(L"Hotkeys", L"Pick1", static_cast<int>(cfg.hkPick1));
-    writeInt(L"Hotkeys", L"Pick2", static_cast<int>(cfg.hkPick2));
-    writeInt(L"Hotkeys", L"Hide", static_cast<int>(cfg.hkHide));
-    writeInt(L"Hotkeys", L"Invis", static_cast<int>(cfg.hkInvis));
-    writeInt(L"Hotkeys", L"HudLock", static_cast<int>(cfg.hkHudLock));
-    writeInt(L"Hotkeys", L"AutoPick", static_cast<int>(cfg.hkAutoPick));
+    writeInt(L"Hotkeys", L"Arm", static_cast<int>(state.hkArm));
+    writeInt(L"Hotkeys", L"Menu", static_cast<int>(state.hkMenu));
+    writeInt(L"Hotkeys", L"Box", static_cast<int>(state.hkBox));
+    writeInt(L"Hotkeys", L"Pick1", static_cast<int>(state.hkPick1));
+    writeInt(L"Hotkeys", L"Pick2", static_cast<int>(state.hkPick2));
+    writeInt(L"Hotkeys", L"Hide", static_cast<int>(state.hkHide));
+    writeInt(L"Hotkeys", L"Invis", static_cast<int>(state.hkInvis));
+    writeInt(L"Hotkeys", L"HudLock", static_cast<int>(state.hkHudLock));
+    writeInt(L"Hotkeys", L"AutoPick", static_cast<int>(state.hkAutoPick));
 
     if (!FileExists(temp)) {
         error = "Could not create the settings file.";
