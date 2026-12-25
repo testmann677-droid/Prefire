@@ -1480,15 +1480,21 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         ImDrawList* fadeDl = ImGui::GetWindowDrawList();
         const ImVec2 wp = ImGui::GetWindowPos();
         const ImVec2 ws = ImGui::GetWindowSize();
-        const float fadeH = 14.0f * scale_;
+        // 12 px opaque band at the edge plus a 16 px gradient: a row that is
+        // cut by the edge disappears completely instead of ending in a hard
+        // sliver of text.
+        const float solidH = 12.0f * scale_;
+        const float gradH = 16.0f * scale_;
         ImVec4 bgc = ImGui::GetStyleColorVec4(ImGuiCol_WindowBg);
         bgc.w = 1.0f;
         const ImU32 solid = ImGui::GetColorU32(bgc);
         bgc.w = 0.0f;
         const ImU32 clear = ImGui::GetColorU32(bgc);
         const float fadeW = std::max(1.0f, ws.x - 12.0f * scale_);
-        fadeDl->AddRectFilledMultiColor(ImVec2(wp.x, wp.y), ImVec2(wp.x + fadeW, wp.y + fadeH), solid, solid, clear, clear);
-        fadeDl->AddRectFilledMultiColor(ImVec2(wp.x, wp.y + ws.y - fadeH), ImVec2(wp.x + fadeW, wp.y + ws.y), clear, clear, solid, solid);
+        fadeDl->AddRectFilled(ImVec2(wp.x, wp.y), ImVec2(wp.x + fadeW, wp.y + solidH), solid);
+        fadeDl->AddRectFilledMultiColor(ImVec2(wp.x, wp.y + solidH), ImVec2(wp.x + fadeW, wp.y + solidH + gradH), solid, solid, clear, clear);
+        fadeDl->AddRectFilledMultiColor(ImVec2(wp.x, wp.y + ws.y - solidH - gradH), ImVec2(wp.x + fadeW, wp.y + ws.y - solidH), clear, clear, solid, solid);
+        fadeDl->AddRectFilled(ImVec2(wp.x, wp.y + ws.y - solidH), ImVec2(wp.x + fadeW, wp.y + ws.y), solid);
     }
     ImGui::EndChild();
     ImGui::PopStyleVar(3);

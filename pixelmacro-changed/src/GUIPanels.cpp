@@ -308,54 +308,86 @@ void GUI::DrawAnalyzer(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         const std::string stepText = FmtInt2(S_STEP_OF, step + 1, 2);
         const float sw = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, stepText.c_str()).x;
         dl->AddText(font, fs, ImVec2(p.x + innerW - sw, p.y + (headerH - fs) * 0.5f),
-                    ImGui::GetColorU32(kMuted), stepText.c_str());
+                    ImGui::GetColorU32(ImVec4(0.72f, 0.75f, 0.80f, 1.0f)), stepText.c_str());
         ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + headerH + 14.0f * scale_));
     }
 
-    // Main message (wrapped, space reserved for two lines) and the one-word
-    // state line below it.
+    // Footer geometry is needed before the message well is drawn.
+    const float btnH = 46.0f * scale_;
+    const float gap = 8.0f * scale_;
+    const float footerTop = winPos.y + winSize.y - pad - btnH;
+
+    // Message well: one recessed card between the header and the footer holds
+    // the message and the state line, centred vertically, so the middle of
+    // the panel never reads as empty space.
     {
         const ImVec2 p = ImGui::GetCursorScreenPos();
-        const float bodyFs = baseFs * 1.10f;
-        const float lineH = bodyFs * 1.36f;
+        const float wellTop = p.y;
+        const float wellBottom = footerTop - 12.0f * scale_;
+        const float wellH = std::max(1.0f, wellBottom - wellTop);
+        const float bodyFs = baseFs * 1.16f;
+        const float lineH = bodyFs * 1.34f;
+        const float stateFs = baseFs * 1.24f;
+        const ImVec4 kWellFill(0.066f, 0.072f, 0.084f, 1.0f);
+        const ImVec4 kAmber(0.98f, 0.73f, 0.38f, 1.0f);
         Str msg = S_ANALYZER_PROMPT1;
-        Str state = S_ANALYZER_ANALYZING; // unused placeholder, state line only drawn when non-empty
+        Str state = S_ANALYZER_ANALYZING;
         bool hasState = true;
         ImVec4 msgCol = kText;
         ImVec4 stateCol = kAccent;
         switch (status) {
         case kWcPrompt1: msg = S_ANALYZER_PROMPT1; hasState = false; break;
-        case kWcAnalyzing1: msg = S_ANALYZER_PROMPT1; state = S_ANALYZER_ANALYZING; msgCol = kMuted; break;
-        case kWcFailed1: msg = S_ANALYZER_FAILED1; hasState = false; msgCol = kWarn; break;
+        case kWcAnalyzing1: msg = S_ANALYZER_PROMPT1; state = S_ANALYZER_ANALYZING; break;
+        case kWcFailed1: msg = S_ANALYZER_FAILED1; hasState = false; msgCol = kAmber; break;
         case kWcDetected: msg = S_ANALYZER_DETECTED; hasState = false; msgCol = kTextBright; break;
         case kWcPrompt2: msg = S_ANALYZER_PROMPT2; hasState = false; break;
-        case kWcAnalyzing2: msg = S_ANALYZER_PROMPT2; state = S_ANALYZER_ANALYZING; msgCol = kMuted; break;
-        case kWcFailed2: msg = S_ANALYZER_NOT_FOUND; hasState = false; msgCol = kWarn; break;
+        case kWcAnalyzing2: msg = S_ANALYZER_PROMPT2; state = S_ANALYZER_ANALYZING; break;
+        case kWcFailed2: msg = S_ANALYZER_NOT_FOUND; hasState = false; msgCol = kAmber; break;
         case kWcSaved: msg = S_ANALYZER_SAVED; hasState = false; msgCol = kTextBright; break;
         default: break;
         }
+        dl->AddRectFilled(ImVec2(innerStart.x, wellTop), ImVec2(innerStart.x + innerW, wellBottom),
+                          ImGui::GetColorU32(kWellFill), 10.0f * scale_);
+        dl->AddRect(ImVec2(innerStart.x, wellTop), ImVec2(innerStart.x + innerW, wellBottom),
+                    ImGui::GetColorU32(kBorder), 10.0f * scale_, 0, 1.0f);
+        const float textX = innerStart.x + 16.0f * scale_;
+        const float textW = std::max(1.0f, innerW - 32.0f * scale_);
         const std::string text = T(msg);
-        dl->AddText(font, bodyFs, p, ImGui::GetColorU32(msgCol), text.c_str(), nullptr, innerW);
+        // Count the wrapped lines so the state line always sits below the
+        // whole message in every language.
+        int textLines = 1;
+        {
+            const char* end = text.c_str() + text.size();
+            const char* cur = text.c_str();
+            while (cur < end && textLines < 5) {
+                const char* next = font->CalcWordWrapPosition(bodyFs, cur, end, textW);
+                if (next <= cur) break;
+                cur = next;
+                while (cur < end && (*cur == ' ' || *cur == '\n')) ++cur;
+                if (cur < end) ++textLines;
+            }
+        }
+        const float textH = lineH * static_cast<float>(textLines);
+        const float blockH = textH + (hasState ? 6.0f * scale_ + stateFs : 0.0f);
+        const float textY = wellTop + std::max(14.0f * scale_, (wellH - blockH) * 0.5f);
+        dl->AddText(font, bodyFs, ImVec2(textX, textY), ImGui::GetColorU32(msgCol), text.c_str(), nullptr, textW);
         if (hasState) {
-            const float stateFs = baseFs * 1.22f;
-            dl->AddText(font, stateFs, ImVec2(p.x, p.y + lineH * 2.0f + 4.0f * scale_),
+            dl->AddText(font, stateFs, ImVec2(textX, textY + textH + 6.0f * scale_),
                         ImGui::GetColorU32(stateCol), T(state));
         }
-        ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + lineH * 2.0f + 4.0f * scale_ + baseFs * 1.22f + 10.0f * scale_));
+        ImGui::SetCursorScreenPos(ImVec2(textX, wellBottom + 12.0f * scale_));
     }
 
     // Footer: the primary action (Scan with F1 / Continue with F2) and Close.
     // The saved state only needs Close. Each button shows its key under the
     // label.
     {
-        const float btnH = 46.0f * scale_;
-        const float gap = 8.0f * scale_;
         const bool saved = status == kWcSaved;
         const bool canContinue = AnalyzerCanContinue(status);
         const bool analyzing = AnalyzerIsAnalyzing(status);
         const float primaryW = saved ? 0.0f : std::max(1.0f, (innerW - gap) * 0.62f);
         const float closeW = saved ? innerW : std::max(1.0f, innerW - gap - primaryW);
-        const float bottomY = winPos.y + winSize.y - pad - btnH;
+        const float bottomY = footerTop;
         const float y = std::max(ImGui::GetCursorScreenPos().y + 4.0f * scale_, bottomY);
         ImGui::SetCursorScreenPos(ImVec2(innerStart.x, y));
         const float bindFs = fs * 0.86f;
@@ -394,15 +426,15 @@ void GUI::DrawAnalyzer(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             if (hovered) buttonHovered = true;
             if (ImGui::IsItemClicked() && !b.disabled) clicked = i;
             ImGui::PopID();
-            const float alpha = b.disabled ? ImGui::GetStyle().DisabledAlpha : 1.0f;
-            ImVec4 bg = b.accent && !b.disabled ? kAccentBg : (hovered ? kSurfaceHover : kSurfaceHi);
-            ImVec4 border = b.accent && !b.disabled ? kAccentDim : (hovered || held ? kBorderHi : kBorder);
+            const float alpha = b.disabled ? 0.82f : 1.0f;
+            ImVec4 bg = b.accent ? kAccentBg : (hovered ? kSurfaceHover : kSurfaceHi);
+            ImVec4 border = b.accent ? kAccentDim : (hovered || held ? kBorderHi : kBorder);
             bg.w = alpha;
             border.w = alpha;
             btnDl->AddRectFilled(bp, ImVec2(bp.x + bw, bp.y + btnH), ImGui::GetColorU32(bg), 8.0f * scale_);
             btnDl->AddRect(bp, ImVec2(bp.x + bw, bp.y + btnH), ImGui::GetColorU32(border), 8.0f * scale_, 0, 1.0f);
-            const ImVec4 labelCol = b.disabled ? ImVec4(kMuted.x, kMuted.y, kMuted.z, alpha) : kText;
-            const ImVec4 bindCol = b.disabled ? ImVec4(kMuted.x, kMuted.y, kMuted.z, alpha * 0.8f)
+            const ImVec4 labelCol = kTextBright;
+            const ImVec4 bindCol = b.disabled ? ImVec4(kText.x, kText.y, kText.z, 0.85f)
                                               : (b.accent ? kAccent : kMuted);
             const std::string labelShown = ElideText(b.label, std::max(1.0f, bw - 10.0f * scale_), font, fs);
             const std::string bindShown = ElideText(b.bindText, std::max(1.0f, bw - 10.0f * scale_), font, bindFs);
