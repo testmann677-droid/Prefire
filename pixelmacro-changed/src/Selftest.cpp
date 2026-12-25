@@ -1680,10 +1680,11 @@ int RunBenchmark(const std::wstring& outputPath) {
     const E2eStats e2eNew = measureE2e(kDefaultScanIntervalMs, 25, "new_4ms");
     const E2eStats e2eOld = measureE2e(16, 12, "oldref16_16ms");
 
-    // 6) Press-to-output delay: the time from a trigger press (keyboard key or
-    // controller button) while the macro is armed to the game input arriving
-    // (left click for keyboard, virtual pad report for controller). Both use
-    // the same engine loop and the same scan.
+    // 6) Press-to-output delay: the time from the trigger press (keyboard
+    // key or controller button) while the macro is armed to the first game
+    // input arriving (Place key hold for keyboard, virtual pad report for
+    // controller). Both use the same engine loop; the pad path goes through
+    // PadMask() and the ViGEm output call exactly like real hardware.
     struct PressStats {
         int trials = 0;
         int fired = 0;
@@ -1694,6 +1695,7 @@ int RunBenchmark(const std::wstring& outputPath) {
     auto measurePress = [&](bool pad, int trials, const char* name) {
         PressStats stats;
         stats.trials = trials;
+        const UINT watchKey = VK_F10; // keyboard Place hold that must arrive
         AppConfig ecfg;
         ecfg.target[0] = green;
         ecfg.target[1] = orange;
@@ -1707,11 +1709,11 @@ int RunBenchmark(const std::wstring& outputPath) {
         ecfg.scanIntervalMs = kDefaultScanIntervalMs;
         ecfg.box = e2eBox;
         ecfg.autoShootKey = 0;
-        ecfg.autoWallKey = pad ? PadBind(PadButton::L1) : VK_F12;   // trigger press
-        ecfg.shootKey = pad ? PadBind(PadButton::RT) : VK_LBUTTON;  // game input
+        ecfg.autoWallKey = pad ? PadBind(PadButton::L1) : VK_F12; // trigger press
+        ecfg.shootKey = pad ? PadBind(PadButton::RT) : VK_LBUTTON;
         ecfg.wallKey = pad ? PadBind(PadButton::LT) : VK_F11;
         ecfg.wallDelayMs = 0;
-        ecfg.placeKey = 0;
+        ecfg.placeKey = pad ? PadBind(PadButton::Triangle) : watchKey; // first game input
         ecfg.pumpKey = 0;
 
         source.SetShow(false);
@@ -1721,14 +1723,11 @@ int RunBenchmark(const std::wstring& outputPath) {
         e2e.Start(nullptr);
         Sleep(30);
         e2e.SetEnabled(true);
+        source.SetShow(true);
+        Sleep(80);
         std::vector<double> samples;
         for (int trial = 0; trial < trials; ++trial) {
-            // Colours lost: the engine rearms for the next press.
-            source.SetShow(false);
-            Sleep(360);
-            while (!pad && (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0) Sleep(5);
             source.SetShow(true);
-            Sleep(60);
             const int countBefore = VigemSendCount();
             std::atomic<bool> ready{false};
             std::atomic<bool> stopWatch{false};
@@ -1737,7 +1736,7 @@ int RunBenchmark(const std::wstring& outputPath) {
                 ready.store(true, std::memory_order_release);
                 while (!stopWatch.load(std::memory_order_relaxed)) {
                     const bool hit = pad ? (VigemSendCount() != countBefore)
-                                         : ((GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0);
+                                         : ((GetAsyncKeyState(watchKey) & 0x8000) != 0);
                     if (hit) {
                         outNs.store(std::chrono::duration_cast<std::chrono::nanoseconds>(
                                         Clock::now().time_since_epoch())
@@ -1764,7 +1763,12 @@ int RunBenchmark(const std::wstring& outputPath) {
                 samples.push_back(std::chrono::duration<double, std::milli>(outAt - pressAt).count());
                 ++stats.fired;
             }
-            Sleep(380);
+            // Let the trigger release finish and the held Place key come up.
+            Sleep(200);
+            if (!pad) {
+                const auto upDeadline = Clock::now() + std::chrono::milliseconds(500);
+                while ((GetAsyncKeyState(watchKey) & 0x8000) != 0 && Clock::now() < upDeadline) Sleep(1);
+            }
         }
         e2e.SetEnabled(false);
         e2e.Stop();
