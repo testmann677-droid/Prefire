@@ -213,6 +213,9 @@ private:
     float listScrollFrom_ = 0.0f;
     float listScrollTo_ = 0.0f;
     double listScrollStart_ = 0.0;
+    int listStopCount_ = 0;      // paged list stops (top + each section header)
+    float listStops_[16] = {};
+    int listSnapIndex_ = 0;      // stop the list rests on
     SectionUi sections_[11];
 };
 

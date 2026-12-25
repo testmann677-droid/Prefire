@@ -989,8 +989,27 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 0.0f);
-    ImGui::BeginChild("##menu_scroll", ImVec2(0.0f, scrollH), ImGuiChildFlags_None, ImGuiWindowFlags_None);
+    ImGui::BeginChild("##menu_scroll", ImVec2(0.0f, scrollH), ImGuiChildFlags_None,
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     const float scrollWinH = ImGui::GetWindowHeight();
+    // Paged list: one wheel step moves from one section header to the next.
+    // The list always rests with a section header at the top edge, so a
+    // scrolled page never starts with a cut row and no header is hidden.
+    if (listStopCount_ > 1 && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows |
+                                                       ImGuiHoveredFlags_AllowWhenBlockedByPopup)) {
+        const float wheel = ImGui::GetIO().MouseWheel;
+        if (wheel != 0.0f) {
+            int next = listSnapIndex_ + (wheel < 0.0f ? 1 : -1);
+            next = std::clamp(next, 0, listStopCount_ - 1);
+            if (next != listSnapIndex_) {
+                listSnapIndex_ = next;
+                listScrollFrom_ = ImGui::GetScrollY();
+                listScrollTo_ = listStops_[next];
+                listScrollStart_ = ImGui::GetTime();
+                listScrollAnim_ = true;
+            }
+        }
+    }
     if (listScrollAnim_) {
         const float t = std::clamp(static_cast<float>((ImGui::GetTime() - listScrollStart_) / kSectionScrollSeconds),
                                    0.0f, 1.0f);
@@ -1366,8 +1385,6 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
 
     // 9) Updates: check for updates, choose where to save, download and restart.
     DrawSection(sections_[8], "##body_updates", T(S_SEC_UPDATES), cfg.secUpdates, scale_, [&]() {
-        const std::string cur = Fmt1(S_UPDATE_CURRENT, in.appVersion ? in.appVersion : "");
-        ImGui::TextColored(kMuted, "%s", cur.c_str());
         std::string status;
         ImVec4 statusCol = kMuted;
         char buf[160]{};
@@ -1447,8 +1464,25 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     // 8 px bottom padding inside the scroll list so the last row never touches the edge.
     ImGui::Dummy(ImVec2(0.0f, 8.0f * scale_));
     listContentH_ = std::max(0.0f, ImGui::GetCursorPosY() - spacingY);
+    // Paged list stops: the top, then every section header.
+    listStopCount_ = 0;
+    listStops_[listStopCount_++] = 0.0f;
+    for (const SectionUi& section : sections_) {
+        if (!section.initialized || section.title.empty()) continue;
+        if (listStopCount_ < 16) listStops_[listStopCount_++] = section.headerContentY;
+    }
+    // Bottom room so the last section header can rest at the top of the view.
+    const float padBottom =
+        std::max(0.0f, scrollWinH - (ImGui::GetCursorPosY() - listStops_[listStopCount_ - 1]) - 8.0f * scale_);
+    ImGui::Dummy(ImVec2(0.0f, padBottom));
     // The section that was just opened (and is now fully open) asks for one
     // shared smooth scroll that puts its header at the top of the list.
+    bool anySectionAnim = false;
+    for (const SectionUi& section : sections_) {
+        if (!section.initialized) continue;
+        const float target = section.lastOpen ? 1.0f : 0.0f;
+        if (section.anim != target || section.animTo != target) anySectionAnim = true;
+    }
     for (SectionUi& section : sections_) {
         if (!section.initialized || !section.scrollPending) continue;
         if (!section.lastOpen) {
@@ -1457,74 +1491,36 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         }
         if (section.anim < 1.0f) continue;
         section.scrollPending = false;
-        const float maxScroll = std::max(0.0f, listContentH_ + 4.0f * scale_ - scrollWinH);
-        const float target = std::clamp(section.headerContentY - 4.0f * scale_, 0.0f, maxScroll);
+        for (int i = 0; i < listStopCount_; ++i) {
+            if (std::fabs(listStops_[i] - section.headerContentY) < 0.5f) listSnapIndex_ = i;
+        }
         const float cur = ImGui::GetScrollY();
-        if (std::fabs(target - cur) > 0.5f) {
+        if (std::fabs(listStops_[listSnapIndex_] - cur) > 0.5f) {
             listScrollFrom_ = cur;
-            listScrollTo_ = target;
+            listScrollTo_ = listStops_[listSnapIndex_];
             listScrollStart_ = ImGui::GetTime();
             listScrollAnim_ = true;
         }
     }
-    // Soft fade at the top and bottom edges of the scrolling list so a row
-    // that is half scrolled never ends in a hard cut line.
-    {
-        ImDrawList* fadeDl = ImGui::GetWindowDrawList();
-        const ImVec2 wp = ImGui::GetWindowPos();
-        const ImVec2 ws = ImGui::GetWindowSize();
-        // Masked edges: a row that is cut at the edge hides under a 20 px
-        // opaque band plus a 14 px gradient. Each mask only shows on a side
-        // where the list can still scroll, so the first row of an unscrolled
-        // list (for example the checked wall colour row) is never dimmed.
-        const float solidH = 26.0f * scale_;
-        const float gradH = 10.0f * scale_;
-        const bool moreAbove = ImGui::GetScrollY() > 0.5f;
-        const bool moreBelow = ImGui::GetScrollY() < ImGui::GetScrollMaxY() - 0.5f;
-        ImVec4 bgc = ImGui::GetStyleColorVec4(ImGuiCol_WindowBg);
-        bgc.w = 1.0f;
-        const ImU32 solid = ImGui::GetColorU32(bgc);
-        bgc.w = 0.0f;
-        const ImU32 clear = ImGui::GetColorU32(bgc);
-        const float fadeW = std::max(1.0f, ws.x - 12.0f * scale_);
-        if (moreAbove) {
-            fadeDl->AddRectFilled(ImVec2(wp.x, wp.y), ImVec2(wp.x + fadeW, wp.y + solidH), solid);
-            fadeDl->AddRectFilledMultiColor(ImVec2(wp.x, wp.y + solidH), ImVec2(wp.x + fadeW, wp.y + solidH + gradH), solid, solid, clear, clear);
-        }
-        if (moreBelow) {
-            fadeDl->AddRectFilledMultiColor(ImVec2(wp.x, wp.y + ws.y - solidH - gradH), ImVec2(wp.x + fadeW, wp.y + ws.y - solidH), clear, clear, solid, solid);
-            fadeDl->AddRectFilled(ImVec2(wp.x, wp.y + ws.y - solidH), ImVec2(wp.x + fadeW, wp.y + ws.y), solid);
-        }
+    // Rest on the current stop: keeps the header at the top after sections
+    // open, close or the list is re-laid out.
+    if (!listScrollAnim_ && !anySectionAnim && listStopCount_ > 0) {
+        listSnapIndex_ = std::clamp(listSnapIndex_, 0, listStopCount_ - 1);
+        const float want = listStops_[listSnapIndex_];
+        if (std::fabs(ImGui::GetScrollY() - want) > 0.5f) ImGui::SetScrollY(want);
     }
-    // Sticky section header: while the list is scrolled, the title of the
-    // section at the top of the view stays visible in a bar at the top edge,
-    // so a scrolled page always starts with a section title and no cut row.
+    // Opaque bottom band: hides a row that the page edge would cut in half.
     {
-        const float scrollY = ImGui::GetScrollY();
-        if (scrollY > 0.5f) {
-            const SectionUi* active = nullptr;
-            for (const SectionUi& section : sections_) {
-                if (!section.initialized || section.title.empty()) continue;
-                if (section.headerContentY <= scrollY + 6.0f * scale_) {
-                    if (!active || section.headerContentY > active->headerContentY) active = &section;
-                }
-            }
-            if (active) {
-                ImDrawList* sdl = ImGui::GetWindowDrawList();
-                const ImVec2 wp = ImGui::GetWindowPos();
-                const ImVec2 ws = ImGui::GetWindowSize();
-                const float barH = 28.0f * scale_;
-                const float barW = std::max(1.0f, ws.x - 12.0f * scale_);
-                sdl->AddRectFilled(ImVec2(wp.x, wp.y), ImVec2(wp.x + barW, wp.y + barH), ImGui::GetColorU32(kSurface),
-                                   6.0f * scale_);
-                sdl->AddRect(ImVec2(wp.x, wp.y), ImVec2(wp.x + barW, wp.y + barH), ImGui::GetColorU32(kBorder),
-                             6.0f * scale_, 0, 1.0f);
-                ImFont* const sfont = ImGui::GetFont();
-                const float sfs = ImGui::GetFontSize();
-                const std::string stitle = ElideText(active->title.c_str(), std::max(1.0f, barW - 20.0f * scale_));
-                sdl->AddText(sfont, sfs, ImVec2(wp.x + 10.0f * scale_, wp.y + (barH - sfs) * 0.5f),
-                             ImGui::GetColorU32(kTextBright), stitle.c_str());
-            }
+        const bool moreBelow = ImGui::GetScrollY() < ImGui::GetScrollMaxY() - 0.5f;
+        if (moreBelow) {
+            ImDrawList* fadeDl = ImGui::GetWindowDrawList();
+            const ImVec2 wp = ImGui::GetWindowPos();
+            const ImVec2 ws = ImGui::GetWindowSize();
+            ImVec4 bgc = ImGui::GetStyleColorVec4(ImGuiCol_WindowBg);
+            bgc.w = 1.0f;
+            const float bandH = 34.0f * scale_;
+            fadeDl->AddRectFilled(ImVec2(wp.x, wp.y + ws.y - bandH), ImVec2(wp.x + ws.x, wp.y + ws.y),
+                                  ImGui::GetColorU32(bgc));
         }
     }
     ImGui::EndChild();

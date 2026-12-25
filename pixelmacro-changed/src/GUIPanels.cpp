@@ -91,7 +91,7 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     // Header: drag dots, the Tutorial title and the step counter.
     {
         const ImVec2 p = innerStart;
-        const float headerH = 20.0f * scale_;
+        const float headerH = 22.0f * scale_;
         for (int row = 0; row < 3; ++row) {
             for (int col = 0; col < 2; ++col) {
                 dl->AddCircleFilled(
@@ -104,9 +104,10 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         dl->AddText(font, fs, ImVec2(p.x + 16.0f * scale_, p.y + (headerH - fs) * 0.5f),
                     ImGui::GetColorU32(kText), title.c_str());
         const std::string stepText = FmtInt2(S_STEP_OF, step + 1, kTutorialSteps);
-        const float sw = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, stepText.c_str()).x;
-        dl->AddText(font, fs, ImVec2(p.x + innerW - sw, p.y + (headerH - fs) * 0.5f),
-                    ImGui::GetColorU32(kMuted), stepText.c_str());
+        const float stepFs = fs * 1.12f;
+        const float sw = font->CalcTextSizeA(stepFs, FLT_MAX, 0.0f, stepText.c_str()).x;
+        dl->AddText(font, stepFs, ImVec2(p.x + innerW - sw, p.y + (headerH - stepFs) * 0.5f),
+                    ImGui::GetColorU32(kText), stepText.c_str());
         ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + headerH + 12.0f * scale_));
     }
 
@@ -348,7 +349,7 @@ void GUI::DrawAnalyzer(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     // Header: drag dots, title and the step number (1 of 2 / 2 of 2).
     {
         const ImVec2 p = innerStart;
-        const float headerH = 20.0f * scale_;
+        const float headerH = 22.0f * scale_;
         for (int row = 0; row < 3; ++row) {
             for (int col = 0; col < 2; ++col) {
                 dl->AddCircleFilled(
@@ -361,9 +362,10 @@ void GUI::DrawAnalyzer(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         dl->AddText(font, fs, ImVec2(p.x + 16.0f * scale_, p.y + (headerH - fs) * 0.5f),
                     ImGui::GetColorU32(kText), title.c_str());
         const std::string stepText = FmtInt2(S_STEP_OF, step + 1, 2);
-        const float sw = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, stepText.c_str()).x;
-        dl->AddText(font, fs, ImVec2(p.x + innerW - sw, p.y + (headerH - fs) * 0.5f),
-                    ImGui::GetColorU32(ImVec4(0.72f, 0.75f, 0.80f, 1.0f)), stepText.c_str());
+        const float stepFs = fs * 1.12f;
+        const float sw = font->CalcTextSizeA(stepFs, FLT_MAX, 0.0f, stepText.c_str()).x;
+        dl->AddText(font, stepFs, ImVec2(p.x + innerW - sw, p.y + (headerH - stepFs) * 0.5f),
+                    ImGui::GetColorU32(kText), stepText.c_str());
         ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + headerH + 14.0f * scale_));
     }
 
@@ -377,9 +379,8 @@ void GUI::DrawAnalyzer(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     // the panel never reads as empty space.
     {
         const ImVec2 p = ImGui::GetCursorScreenPos();
-        const float wellTop = p.y;
-        const float wellBottom = footerTop - 12.0f * scale_;
-        const float wellH = std::max(1.0f, wellBottom - wellTop);
+        const float availTop = p.y;
+        const float availBottom = footerTop - 12.0f * scale_;
         const float bodyFs = baseFs * 1.16f;
         const float lineH = bodyFs * 1.34f;
         const float stateFs = baseFs * 1.24f;
@@ -403,10 +404,6 @@ void GUI::DrawAnalyzer(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         case kWcSaved: msg = S_ANALYZER_SAVED; hasState = false; msgCol = kGreenText; break;
         default: break;
         }
-        dl->AddRectFilled(ImVec2(innerStart.x, wellTop), ImVec2(innerStart.x + innerW, wellBottom),
-                          ImGui::GetColorU32(kWellFill), 10.0f * scale_);
-        dl->AddRect(ImVec2(innerStart.x, wellTop), ImVec2(innerStart.x + innerW, wellBottom),
-                    ImGui::GetColorU32(kBorder), 10.0f * scale_, 0, 1.0f);
         const float dotR = 4.5f * scale_;
         const float dotX = innerStart.x + 16.0f * scale_ + dotR;
         const float textX = dotX + dotR + 11.0f * scale_;
@@ -430,7 +427,17 @@ void GUI::DrawAnalyzer(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         }
         const float textH = lineH * static_cast<float>(textLines);
         const float blockH = textH + (hasState ? 6.0f * scale_ + stateFs : 0.0f);
-        const float textY = wellTop + std::max(14.0f * scale_, (wellH - blockH) * 0.5f);
+        // The message well is sized to its text and centred in the card, so a
+        // one-line message never sits in a huge empty box.
+        const float wellH = blockH + 26.0f * scale_;
+        const float availH = std::max(1.0f, availBottom - availTop);
+        const float wellTop = availTop + std::max(0.0f, (availH - wellH) * 0.5f);
+        const float wellBottom = wellTop + wellH;
+        dl->AddRectFilled(ImVec2(innerStart.x, wellTop), ImVec2(innerStart.x + innerW, wellBottom),
+                          ImGui::GetColorU32(kWellFill), 10.0f * scale_);
+        dl->AddRect(ImVec2(innerStart.x, wellTop), ImVec2(innerStart.x + innerW, wellBottom),
+                    ImGui::GetColorU32(kBorder), 10.0f * scale_, 0, 1.0f);
+        const float textY = wellTop + (wellH - blockH) * 0.5f;
         dl->AddCircleFilled(ImVec2(dotX, textY + bodyFs * 0.52f), dotR, ImGui::GetColorU32(dotCol));
         dl->AddText(font, bodyFs, ImVec2(textX, textY), ImGui::GetColorU32(msgCol), text.c_str(), nullptr, textW);
         if (hasState) {
