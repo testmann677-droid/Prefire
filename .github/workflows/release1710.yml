@@ -1,0 +1,16 @@
+name: Release 1710
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the v1.7.10 pipeline
+        shell: pwsh
+        run: ./tools/release1710.ps1
