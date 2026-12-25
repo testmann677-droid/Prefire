@@ -21,11 +21,10 @@ jobs:
           echo "DL $dl"
           test -n "$dl"
           curl -sL -o /tmp/pm179.zip "$dl"
-          ls -l /tmp/pm179.zip
           unzip -o /tmp/pm179.zip
           rm -f pm-push179.yml
           git config user.name "pm-bot"
           git config user.email "pm-bot@users.noreply.github.com"
           git add -A
-          git commit -m "v1.7.9 source update" || echo "no changes"
+          git commit -m "v1.7.9 build fixes" || echo "no changes"
           git push
