@@ -718,10 +718,9 @@ $app = $null
 try {
     $app = Start-App 'hud-launch' $baseIni $ExeFull 'PixelMacroChangedWindow' 'none' $false '--hud'
     Start-Sleep -Milliseconds 2600
-    [Pm178Audit]::MoveResize($app.Hwnd, 0, 0, 1024, 720)
     [Pm178Audit]::Focus($app.Hwnd)
     Start-Sleep -Milliseconds 900
-    Save-Shot 'hud_launch_1024x720' $app.Hwnd 'hud' | Out-Null
+    Save-Shot 'hud_launch' $app.Hwnd 'hud' | Out-Null
     Log 'HUD_LAUNCH_OK'
 } catch {
     Log ('HUD_LAUNCH_WARN ' + $_.Exception.Message)

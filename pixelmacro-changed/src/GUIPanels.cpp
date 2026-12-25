@@ -330,6 +330,8 @@ void GUI::DrawAnalyzer(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         const float stateFs = baseFs * 1.24f;
         const ImVec4 kWellFill(0.066f, 0.072f, 0.084f, 1.0f);
         const ImVec4 kAmber(0.98f, 0.73f, 0.38f, 1.0f);
+        const ImVec4 kGreen(0.45f, 0.82f, 0.52f, 1.0f);
+        const ImVec4 kGreenText(0.72f, 0.93f, 0.76f, 1.0f);
         Str msg = S_ANALYZER_PROMPT1;
         Str state = S_ANALYZER_ANALYZING;
         bool hasState = true;
@@ -339,19 +341,23 @@ void GUI::DrawAnalyzer(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         case kWcPrompt1: msg = S_ANALYZER_PROMPT1; hasState = false; break;
         case kWcAnalyzing1: msg = S_ANALYZER_PROMPT1; state = S_ANALYZER_ANALYZING; break;
         case kWcFailed1: msg = S_ANALYZER_FAILED1; hasState = false; msgCol = kAmber; break;
-        case kWcDetected: msg = S_ANALYZER_DETECTED; hasState = false; msgCol = kTextBright; break;
+        case kWcDetected: msg = S_ANALYZER_DETECTED; hasState = false; msgCol = kGreenText; break;
         case kWcPrompt2: msg = S_ANALYZER_PROMPT2; hasState = false; break;
         case kWcAnalyzing2: msg = S_ANALYZER_PROMPT2; state = S_ANALYZER_ANALYZING; break;
         case kWcFailed2: msg = S_ANALYZER_NOT_FOUND; hasState = false; msgCol = kAmber; break;
-        case kWcSaved: msg = S_ANALYZER_SAVED; hasState = false; msgCol = kTextBright; break;
+        case kWcSaved: msg = S_ANALYZER_SAVED; hasState = false; msgCol = kGreenText; break;
         default: break;
         }
         dl->AddRectFilled(ImVec2(innerStart.x, wellTop), ImVec2(innerStart.x + innerW, wellBottom),
                           ImGui::GetColorU32(kWellFill), 10.0f * scale_);
         dl->AddRect(ImVec2(innerStart.x, wellTop), ImVec2(innerStart.x + innerW, wellBottom),
                     ImGui::GetColorU32(kBorder), 10.0f * scale_, 0, 1.0f);
-        const float textX = innerStart.x + 16.0f * scale_;
-        const float textW = std::max(1.0f, innerW - 32.0f * scale_);
+        const float dotR = 4.5f * scale_;
+        const float dotX = innerStart.x + 16.0f * scale_ + dotR;
+        const float textX = dotX + dotR + 11.0f * scale_;
+        const float textW = std::max(1.0f, innerStart.x + innerW - 16.0f * scale_ - textX);
+        const ImVec4 dotCol = (status == kWcDetected || status == kWcSaved) ? kGreen
+                              : ((status == kWcFailed1 || status == kWcFailed2) ? kAmber : kAccent);
         const std::string text = T(msg);
         // Count the wrapped lines so the state line always sits below the
         // whole message in every language.
@@ -370,6 +376,7 @@ void GUI::DrawAnalyzer(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         const float textH = lineH * static_cast<float>(textLines);
         const float blockH = textH + (hasState ? 6.0f * scale_ + stateFs : 0.0f);
         const float textY = wellTop + std::max(14.0f * scale_, (wellH - blockH) * 0.5f);
+        dl->AddCircleFilled(ImVec2(dotX, textY + bodyFs * 0.52f), dotR, ImGui::GetColorU32(dotCol));
         dl->AddText(font, bodyFs, ImVec2(textX, textY), ImGui::GetColorU32(msgCol), text.c_str(), nullptr, textW);
         if (hasState) {
             dl->AddText(font, stateFs, ImVec2(textX, textY + textH + 6.0f * scale_),
@@ -426,15 +433,15 @@ void GUI::DrawAnalyzer(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             if (hovered) buttonHovered = true;
             if (ImGui::IsItemClicked() && !b.disabled) clicked = i;
             ImGui::PopID();
-            const float alpha = b.disabled ? 0.82f : 1.0f;
+            const float alpha = b.disabled ? 0.60f : 1.0f;
             ImVec4 bg = b.accent ? kAccentBg : (hovered ? kSurfaceHover : kSurfaceHi);
             ImVec4 border = b.accent ? kAccentDim : (hovered || held ? kBorderHi : kBorder);
             bg.w = alpha;
             border.w = alpha;
             btnDl->AddRectFilled(bp, ImVec2(bp.x + bw, bp.y + btnH), ImGui::GetColorU32(bg), 8.0f * scale_);
             btnDl->AddRect(bp, ImVec2(bp.x + bw, bp.y + btnH), ImGui::GetColorU32(border), 8.0f * scale_, 0, 1.0f);
-            const ImVec4 labelCol = kTextBright;
-            const ImVec4 bindCol = b.disabled ? ImVec4(kText.x, kText.y, kText.z, 0.85f)
+            const ImVec4 labelCol = b.disabled ? ImVec4(0.74f, 0.77f, 0.82f, 1.0f) : kTextBright;
+            const ImVec4 bindCol = b.disabled ? ImVec4(kMuted.x, kMuted.y, kMuted.z, 0.9f)
                                               : (b.accent ? kAccent : kMuted);
             const std::string labelShown = ElideText(b.label, std::max(1.0f, bw - 10.0f * scale_), font, fs);
             const std::string bindShown = ElideText(b.bindText, std::max(1.0f, bw - 10.0f * scale_), font, bindFs);

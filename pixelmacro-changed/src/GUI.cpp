@@ -1266,11 +1266,11 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         // picked. PS5 pad and Xbox pad differ in where Shoot and Wall sit.
         const float qGap = 8.0f * scale_;
         const float qAvail = std::max(1.0f, ImGui::GetContentRegionAvail().x);
-        const float qHalf = (qAvail - qGap) * 0.5f;
+        const float qThird = std::max(1.0f, (qAvail - 2.0f * qGap) / 3.0f);
         const float qH = 28.0f * scale_;
         {
-            const std::string ps5 = ElideText(T(S_PRESET_PS5), std::max(1.0f, qHalf - 14.0f * scale_));
-            if (ImGui::Button(ps5.c_str(), ImVec2(qHalf, qH))) {
+            const std::string ps5 = ElideText(T(S_PRESET_PS5), std::max(1.0f, qThird - 14.0f * scale_));
+            if (ImGui::Button(ps5.c_str(), ImVec2(qThird, qH))) {
                 // PS5 pad: Wall on RT / R2, Shoot on R1 / RB, Pumpgun on
                 // Square / X, Place building on Triangle / Y, Auto Pick on L1 / LB.
                 cfg.shootKey = PadBind(PadButton::R1);
@@ -1281,8 +1281,8 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T(S_PRESET_PS5));
             ImGui::SameLine(0.0f, qGap);
-            const std::string xb = ElideText(T(S_PRESET_XBOX), std::max(1.0f, qHalf - 14.0f * scale_));
-            if (ImGui::Button(xb.c_str(), ImVec2(qHalf, qH))) {
+            const std::string xb = ElideText(T(S_PRESET_XBOX), std::max(1.0f, qThird - 14.0f * scale_));
+            if (ImGui::Button(xb.c_str(), ImVec2(qThird, qH))) {
                 // Xbox pad: Shoot on RT / R2, Wall on R1 / RB, Pumpgun on
                 // Square / X (X), Place building on Triangle / Y (Y), Auto Pick
                 // on L1 / LB.
@@ -1293,13 +1293,12 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
                 cfg.hkAutoPick = PadBind(PadButton::L1);
             }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T(S_PRESET_XBOX));
-        }
-        {
+            ImGui::SameLine(0.0f, qGap);
             // One click sets Wall to RT / R2 (R2 on PS5, RT on Xbox).
             const std::string wallText = ElideText(
                 Fmt1(S_QUICK_WALL, BindName(PadBind(PadButton::RT))).c_str(),
-                std::max(1.0f, qAvail - 14.0f * scale_));
-            if (ImGui::Button(wallText.c_str(), ImVec2(qAvail, qH))) {
+                std::max(1.0f, qThird - 14.0f * scale_));
+            if (ImGui::Button(wallText.c_str(), ImVec2(qThird, qH))) {
                 cfg.wallKey = PadBind(PadButton::RT);
             }
             if (ImGui::IsItemHovered()) {
@@ -1480,21 +1479,28 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         ImDrawList* fadeDl = ImGui::GetWindowDrawList();
         const ImVec2 wp = ImGui::GetWindowPos();
         const ImVec2 ws = ImGui::GetWindowSize();
-        // 12 px opaque band at the edge plus a 16 px gradient: a row that is
-        // cut by the edge disappears completely instead of ending in a hard
-        // sliver of text.
-        const float solidH = 12.0f * scale_;
-        const float gradH = 16.0f * scale_;
+        // Masked edges: a row that is cut at the edge hides under a 20 px
+        // opaque band plus a 14 px gradient. Each mask only shows on a side
+        // where the list can still scroll, so the first row of an unscrolled
+        // list (for example the checked wall colour row) is never dimmed.
+        const float solidH = 20.0f * scale_;
+        const float gradH = 14.0f * scale_;
+        const bool moreAbove = ImGui::GetScrollY() > 0.5f;
+        const bool moreBelow = ImGui::GetScrollY() < ImGui::GetScrollMaxY() - 0.5f;
         ImVec4 bgc = ImGui::GetStyleColorVec4(ImGuiCol_WindowBg);
         bgc.w = 1.0f;
         const ImU32 solid = ImGui::GetColorU32(bgc);
         bgc.w = 0.0f;
         const ImU32 clear = ImGui::GetColorU32(bgc);
         const float fadeW = std::max(1.0f, ws.x - 12.0f * scale_);
-        fadeDl->AddRectFilled(ImVec2(wp.x, wp.y), ImVec2(wp.x + fadeW, wp.y + solidH), solid);
-        fadeDl->AddRectFilledMultiColor(ImVec2(wp.x, wp.y + solidH), ImVec2(wp.x + fadeW, wp.y + solidH + gradH), solid, solid, clear, clear);
-        fadeDl->AddRectFilledMultiColor(ImVec2(wp.x, wp.y + ws.y - solidH - gradH), ImVec2(wp.x + fadeW, wp.y + ws.y - solidH), clear, clear, solid, solid);
-        fadeDl->AddRectFilled(ImVec2(wp.x, wp.y + ws.y - solidH), ImVec2(wp.x + fadeW, wp.y + ws.y), solid);
+        if (moreAbove) {
+            fadeDl->AddRectFilled(ImVec2(wp.x, wp.y), ImVec2(wp.x + fadeW, wp.y + solidH), solid);
+            fadeDl->AddRectFilledMultiColor(ImVec2(wp.x, wp.y + solidH), ImVec2(wp.x + fadeW, wp.y + solidH + gradH), solid, solid, clear, clear);
+        }
+        if (moreBelow) {
+            fadeDl->AddRectFilledMultiColor(ImVec2(wp.x, wp.y + ws.y - solidH - gradH), ImVec2(wp.x + fadeW, wp.y + ws.y - solidH), clear, clear, solid, solid);
+            fadeDl->AddRectFilled(ImVec2(wp.x, wp.y + ws.y - solidH), ImVec2(wp.x + fadeW, wp.y + ws.y), solid);
+        }
     }
     ImGui::EndChild();
     ImGui::PopStyleVar(3);

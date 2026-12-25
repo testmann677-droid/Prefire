@@ -19,8 +19,8 @@ namespace gui {
 const ImVec4 kAccent(0.47f, 0.63f, 0.79f, 1.0f);
 const ImVec4 kAccentDim(0.30f, 0.40f, 0.51f, 1.0f);
 const ImVec4 kText(0.90f, 0.92f, 0.95f, 1.0f);
-const ImVec4 kMuted(0.56f, 0.59f, 0.64f, 1.0f);
-const ImVec4 kDim(0.37f, 0.40f, 0.45f, 1.0f);
+const ImVec4 kMuted(0.65f, 0.68f, 0.73f, 1.0f);
+const ImVec4 kDim(0.48f, 0.51f, 0.57f, 1.0f);
 // Content cards sit darker than the graphite window background.
 const ImVec4 kSurface(0.043f, 0.047f, 0.056f, 1.0f);
 const ImVec4 kSurfaceHi(0.086f, 0.092f, 0.106f, 1.0f);
