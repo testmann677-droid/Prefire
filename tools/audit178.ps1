@@ -38,6 +38,7 @@ public static class Pm178Audit
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT r);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hWnd, IntPtr hdc, uint flags);
+    [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] public static extern IntPtr GetWindowDC(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr hWnd, IntPtr hdc);
     [DllImport("gdi32.dll")] public static extern bool BitBlt(IntPtr dst, int x, int y, int w, int h, IntPtr src, int sx, int sy, uint rop);
@@ -241,6 +242,12 @@ public static class Pm178Audit
             r = fr;
         }
         return new Rectangle(r.Left, r.Top, Math.Max(1, r.Right - r.Left), Math.Max(1, r.Bottom - r.Top));
+    }
+
+    // Test hook (WM_APP+12): wake the app so it renders a fresh frame at the current size.
+    public static void Wake(IntPtr hwnd)
+    {
+        if (hwnd != IntPtr.Zero) PostMessageW(hwnd, 0x800C, IntPtr.Zero, IntPtr.Zero);
     }
 
     public static Bitmap Grab(IntPtr hwnd, out string note)
@@ -531,6 +538,8 @@ function Stop-App($app) {
 }
 
 function Save-Shot([string]$name, [IntPtr]$hwnd, [string]$tag) {
+    [Pm178Audit]::Wake($hwnd)
+    Start-Sleep -Milliseconds 220
     [string]$note = ''
     $bmp = [Pm178Audit]::Grab($hwnd, [ref]$note)
     $path = Join-Path $OutFull ($name + '.png')

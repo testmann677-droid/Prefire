@@ -85,6 +85,7 @@ constexpr UINT kMsgQueryTray = WM_APP + 8;
 constexpr UINT kMsgQueryTaskbarHidden = WM_APP + 9;
 constexpr UINT kMsgQueryAnalyzer = WM_APP + 10; // 0 closed; else 1 + step*10 + status
 constexpr UINT kMsgTestPad = WM_APP + 11; // test hook: button = wParam, down = lParam (PM_TEST_PAD only)
+constexpr UINT kMsgWake = WM_APP + 12; // test hook: wake the UI so it renders a fresh frame at the current size
 constexpr UINT kTrayCallbackMessage = WM_APP + 20;
 constexpr UINT kMsgUpdateWake = WM_APP + 21;
 
@@ -2242,6 +2243,14 @@ bool App::HandleMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam,
     }
     if (message == kMsgUpdateWake) {
         uiActiveUntil_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(1500);
+        return true;
+    }
+    if (message == kMsgWake) {
+        // Screenshot helper: keeps the window in smooth mode long enough to
+        // present a fresh frame at the current size. Changes nothing else.
+        const auto wakeNow = std::chrono::steady_clock::now();
+        uiActiveUntil_ = wakeNow + std::chrono::milliseconds(3000);
+        uiWarmUntil_ = wakeNow + std::chrono::milliseconds(6000);
         return true;
     }
     switch (message) {

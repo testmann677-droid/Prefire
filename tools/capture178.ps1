@@ -41,6 +41,7 @@ public static class Pm177Capture
     [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hWnd, out RECT r);
     [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr hWnd, ref POINT p);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hWnd, IntPtr hdc, uint flags);
+    [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] public static extern IntPtr GetWindowDC(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr hWnd, IntPtr hdc);
     [DllImport("gdi32.dll")] public static extern bool BitBlt(IntPtr dst, int x, int y, int w, int h, IntPtr src, int sx, int sy, uint rop);
@@ -207,6 +208,12 @@ public static class Pm177Capture
         if (DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, out fr, Marshal.SizeOf(typeof(RECT))) == 0
             && fr.Right > fr.Left && fr.Bottom > fr.Top) r = fr;
         return new Rectangle(r.Left, r.Top, Math.Max(1, r.Right - r.Left), Math.Max(1, r.Bottom - r.Top));
+    }
+
+    // Test hook (WM_APP+12): wake the app so it renders a fresh frame at the current size.
+    public static void Wake(IntPtr hwnd)
+    {
+        if (hwnd != IntPtr.Zero) PostMessageW(hwnd, 0x800C, IntPtr.Zero, IntPtr.Zero);
     }
 
     public static Bitmap Grab(IntPtr hwnd, out string note)
@@ -602,6 +609,8 @@ function Stop-App($app) {
 }
 
 function Save-Shot([string]$name, [IntPtr]$hwnd) {
+    [Pm177Capture]::Wake($hwnd)
+    Start-Sleep -Milliseconds 220
     [string]$note = ''
     $bmp = [Pm177Capture]::Grab($hwnd, [ref]$note)
     $path = Join-Path $OutFull ($name + '.png')
@@ -666,25 +675,32 @@ foreach ($sp in $sizeShots) {
         [Pm177Capture]::Focus($app.Hwnd)
         Start-Sleep -Milliseconds 1200
         if ($sp.W -eq 1280) {
+            # The window is wider than the runner's 1024x768 screen. Wake the app
+            # so it renders a fresh frame at the new size, and nudge the size if
+            # the right side is still black.
             $ok = $false
-            for ($try = 0; $try -lt 10 -and -not $ok; $try++) {
+            for ($try = 0; $try -lt 12 -and -not $ok; $try++) {
+                [Pm177Capture]::Wake($app.Hwnd)
+                Start-Sleep -Milliseconds 300
                 [string]$warmNote = ''
                 $warm = [Pm177Capture]::Grab($app.Hwnd, [ref]$warmNote)
                 $rightNow = [Pm177Capture]::RightHalf($warm)
                 $warm.Dispose()
                 if ($rightNow -match '^(\d+)%' -and [int]$Matches[1] -le 20) { $ok = $true; break }
-                [Pm177Capture]::ClickAt($app.Hwnd, 300, 346)
-                Start-Sleep -Milliseconds 500
-                [Pm177Capture]::ClickAt($app.Hwnd, 300, 346)
-                Start-Sleep -Milliseconds 500
-                [Pm177Capture]::WheelAt($app.Hwnd, -2)
-                [Pm177Capture]::WheelAt($app.Hwnd, 2)
+                if ($try -ge 2) {
+                    [Pm177Capture]::MoveResize($app.Hwnd, 0, 0, 1279, 759)
+                    Start-Sleep -Milliseconds 200
+                    [Pm177Capture]::MoveResize($app.Hwnd, 0, 0, 1280, 760)
+                }
+                [Pm177Capture]::WheelAt($app.Hwnd, 1)
+                [Pm177Capture]::WheelAt($app.Hwnd, -1)
                 [Pm177Capture]::Focus($app.Hwnd)
-                Start-Sleep -Milliseconds 700
+                Start-Sleep -Milliseconds 300
             }
             Log ("1280x760 frame ready=" + $ok + " tries=" + ($try + 1))
+            if (-not $ok) { throw '1280x760 menu frame never became ready.' }
             [Pm177Capture]::Focus($app.Hwnd)
-            Start-Sleep -Milliseconds 700
+            Start-Sleep -Milliseconds 300
         } else {
             [Pm177Capture]::WheelAt($app.Hwnd, 1)
             [Pm177Capture]::WheelAt($app.Hwnd, -1)
