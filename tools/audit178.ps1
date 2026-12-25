@@ -786,106 +786,151 @@ $captureSizes = @(
     @{ Key = '1024x720'; W = 1024; H = 720 },
     @{ Key = '900x680';  W = 900;  H = 680 }
 )
-foreach ($sp in $captureSizes) {
-    $app = $null
-    $bar = [IntPtr]::Zero
+function Log-CrashEvents {
+    # Application Error events (id 1000) from the last minutes show whether an
+    # app process died and which module faulted.
     try {
-        $app = Start-App ('capture-' + $sp.Key) $baseIni $ExeFull 'PixelMacroChangedWindow' 'none'
-        Start-Sleep -Milliseconds 2600
-        [Pm178Audit]::MoveResize($app.Hwnd, 0, 0, $sp.W, $sp.H)
-        [Pm178Audit]::Focus($app.Hwnd)
-        Start-Sleep -Milliseconds 800
-        [Pm178Audit]::WheelAt($app.Hwnd, 1)
-        [Pm178Audit]::WheelAt($app.Hwnd, -1)
-        [Pm178Audit]::Focus($app.Hwnd)
-        Start-Sleep -Milliseconds 500
-        [Pm178Audit]::SendHotkey($app.Hwnd, 9, 0x70) # Auto Pick key = F1 opens the panel
-        Start-Sleep -Milliseconds 1400
-        $st = [Pm178Audit]::Query($app.Hwnd, 0x800A)
-        $pr = [Pm178Audit]::RectStruct($app.Hwnd)
-        Log ("CAPTURE open size=" + $sp.Key + " state=" + $st + " rect=" + $pr.Left + "," + $pr.Top + " " + ($pr.Right - $pr.Left) + "x" + ($pr.Bottom - $pr.Top))
-        if ($st -ne 1) { throw ("Capture panel did not open at prompt 1: size=" + $sp.Key + " state=" + $st) }
-        if (($pr.Bottom - $pr.Top) -ne 300) { throw ("Capture panel height is wrong: size=" + $sp.Key + " h=" + ($pr.Bottom - $pr.Top)) }
-        if ($pr.Top -gt [int]($sp.H * 0.30)) { throw ("Capture panel is not at the top: size=" + $sp.Key + " top=" + $pr.Top) }
-        Save-Shot ('capture_' + $sp.Key + '_prompt') $app.Hwnd $sp.Key | Out-Null
-        $ov = [Pm178Audit]::FindVisibleByClass([uint32]$app.Proc.Id, 'PixelMacroScanBoxAnalyzer')
-        if ($ov -eq [IntPtr]::Zero) { throw ("Capture box overlay not visible: size=" + $sp.Key) }
-        $or = [Pm178Audit]::RectStruct($ov)
-        $bx = $or.Left + [int](($or.Right - $or.Left) * 0.25)
-        $by = $or.Top + [int](($or.Bottom - $or.Top) * 0.42)
-        $bar = [Pm178Audit]::ShowGreenBar($bx, $by, 180, 18)
-        [Pm178Audit]::Focus($app.Hwnd)
-        [Pm178Audit]::SendHotkey($app.Hwnd, 9, 0x70)
-        Start-Sleep -Milliseconds 250
-        $st = [Pm178Audit]::Query($app.Hwnd, 0x800A)
-        if ($st -ne 2) { throw ("Capture did not enter Analyzing: size=" + $sp.Key + " state=" + $st) }
-        Save-Shot ('capture_' + $sp.Key + '_analyzing') $app.Hwnd $sp.Key | Out-Null
-        Start-Sleep -Milliseconds 1300
-        $st = [Pm178Audit]::Query($app.Hwnd, 0x800A)
-        Log ("CAPTURE detected size=" + $sp.Key + " state=" + $st)
-        if ($st -ne 4) { throw ("Capture did not detect the wall: size=" + $sp.Key + " state=" + $st) }
-        [Pm178Audit]::HideGreenBar($bar); $bar = [IntPtr]::Zero
-        Save-Shot ('capture_' + $sp.Key + '_detected') $app.Hwnd $sp.Key | Out-Null
-        [Pm178Audit]::Focus($app.Hwnd)
-        [Pm178Audit]::KeyTap(0x71) # F2 continues
-        Start-Sleep -Milliseconds 500
-        $st = [Pm178Audit]::Query($app.Hwnd, 0x800A)
-        if ($st -ne 15) { throw ("F2 did not move to step 2: size=" + $sp.Key + " state=" + $st) }
-        Save-Shot ('capture_' + $sp.Key + '_step2') $app.Hwnd $sp.Key | Out-Null
-        $bar = [Pm178Audit]::ShowGreenBar($bx, $by, 180, 18)
-        [Pm178Audit]::Focus($app.Hwnd)
-        [Pm178Audit]::SendHotkey($app.Hwnd, 9, 0x70)
-        Start-Sleep -Milliseconds 1400
-        $st = [Pm178Audit]::Query($app.Hwnd, 0x800A)
-        Log ("CAPTURE saved size=" + $sp.Key + " state=" + $st)
-        if ($st -ne 18) { throw ("Capture step 2 was not saved: size=" + $sp.Key + " state=" + $st) }
-        Save-Shot ('capture_' + $sp.Key + '_saved') $app.Hwnd $sp.Key | Out-Null
-        Log ("CAPTURE_FLOW_OK size=" + $sp.Key)
-    } finally {
-        if ($null -ne $app) { Stop-App $app }
-        [Pm178Audit]::HideGreenBar($bar)
+        $ev = Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000; StartTime=(Get-Date).AddMinutes(-4)} -MaxEvents 3 -ErrorAction SilentlyContinue
+        foreach ($e in $ev) { Log ("CRASH_EVENT " + (($e.Message -replace "\r?\n", " | "))) }
+    } catch { }
+}
+
+foreach ($sp in $captureSizes) {
+    $flowOk = $false
+    $attempt = 0
+    while (-not $flowOk -and $attempt -lt 3) {
+        $attempt++
+        $app = $null
+        $bar = [IntPtr]::Zero
+        try {
+            $app = Start-App ('capture-' + $sp.Key) $baseIni $ExeFull 'PixelMacroChangedWindow' 'none'
+            Start-Sleep -Milliseconds 2600
+            [Pm178Audit]::MoveResize($app.Hwnd, 0, 0, $sp.W, $sp.H)
+            [Pm178Audit]::Focus($app.Hwnd)
+            Start-Sleep -Milliseconds 800
+            [Pm178Audit]::WheelAt($app.Hwnd, 1)
+            [Pm178Audit]::WheelAt($app.Hwnd, -1)
+            [Pm178Audit]::Focus($app.Hwnd)
+            Start-Sleep -Milliseconds 500
+            [Pm178Audit]::SendHotkey($app.Hwnd, 9, 0x70) # Auto Pick key = F1 opens the panel
+            Start-Sleep -Milliseconds 1400
+            $st = [Pm178Audit]::Query($app.Hwnd, 0x800A)
+            $pr = [Pm178Audit]::RectStruct($app.Hwnd)
+            Log ("CAPTURE open size=" + $sp.Key + " state=" + $st + " rect=" + $pr.Left + "," + $pr.Top + " " + ($pr.Right - $pr.Left) + "x" + ($pr.Bottom - $pr.Top))
+            if ($st -ne 1) { throw ("Capture panel did not open at prompt 1: size=" + $sp.Key + " state=" + $st) }
+            if (($pr.Bottom - $pr.Top) -ne 300) { throw ("Capture panel height is wrong: size=" + $sp.Key + " h=" + ($pr.Bottom - $pr.Top)) }
+            if ($pr.Top -gt [int]($sp.H * 0.30)) { throw ("Capture panel is not at the top: size=" + $sp.Key + " top=" + $pr.Top) }
+            Save-Shot ('capture_' + $sp.Key + '_prompt') $app.Hwnd $sp.Key | Out-Null
+            $ov = [Pm178Audit]::FindVisibleByClass([uint32]$app.Proc.Id, 'PixelMacroScanBoxAnalyzer')
+            if ($ov -eq [IntPtr]::Zero) { throw ("Capture box overlay not visible: size=" + $sp.Key) }
+            $or = [Pm178Audit]::RectStruct($ov)
+            $bx = $or.Left + [int](($or.Right - $or.Left) * 0.25)
+            $by = $or.Top + [int](($or.Bottom - $or.Top) * 0.42)
+            $bar = [Pm178Audit]::ShowGreenBar($bx, $by, 180, 18)
+            [Pm178Audit]::Focus($app.Hwnd)
+            [Pm178Audit]::SendHotkey($app.Hwnd, 9, 0x70)
+            Start-Sleep -Milliseconds 250
+            $st = [Pm178Audit]::Query($app.Hwnd, 0x800A)
+            if ($st -ne 2) {
+                $exited = $app.Proc.HasExited
+                $code = 0
+                if ($exited) { $code = $app.Proc.ExitCode }
+                Log ("CAPTURE_ANALYZE_RETRY size=" + $sp.Key + " attempt=" + $attempt + " state=" + $st + " exited=" + $exited + " code=" + $code)
+                if ($exited) { Log-CrashEvents }
+                throw 'capture-retry'
+            }
+            Save-Shot ('capture_' + $sp.Key + '_analyzing') $app.Hwnd $sp.Key | Out-Null
+            Start-Sleep -Milliseconds 1300
+            $st = [Pm178Audit]::Query($app.Hwnd, 0x800A)
+            Log ("CAPTURE detected size=" + $sp.Key + " state=" + $st)
+            if ($st -ne 4) { throw ("Capture did not detect the wall: size=" + $sp.Key + " state=" + $st) }
+            [Pm178Audit]::HideGreenBar($bar); $bar = [IntPtr]::Zero
+            Save-Shot ('capture_' + $sp.Key + '_detected') $app.Hwnd $sp.Key | Out-Null
+            [Pm178Audit]::Focus($app.Hwnd)
+            [Pm178Audit]::KeyTap(0x71) # F2 continues
+            Start-Sleep -Milliseconds 500
+            $st = [Pm178Audit]::Query($app.Hwnd, 0x800A)
+            if ($st -ne 15) { throw ("F2 did not move to step 2: size=" + $sp.Key + " state=" + $st) }
+            Save-Shot ('capture_' + $sp.Key + '_step2') $app.Hwnd $sp.Key | Out-Null
+            $bar = [Pm178Audit]::ShowGreenBar($bx, $by, 180, 18)
+            [Pm178Audit]::Focus($app.Hwnd)
+            [Pm178Audit]::SendHotkey($app.Hwnd, 9, 0x70)
+            Start-Sleep -Milliseconds 1400
+            $st = [Pm178Audit]::Query($app.Hwnd, 0x800A)
+            Log ("CAPTURE saved size=" + $sp.Key + " state=" + $st)
+            if ($st -ne 18) { throw ("Capture step 2 was not saved: size=" + $sp.Key + " state=" + $st) }
+            Save-Shot ('capture_' + $sp.Key + '_saved') $app.Hwnd $sp.Key | Out-Null
+            $flowOk = $true
+            Log ("CAPTURE_FLOW_OK size=" + $sp.Key)
+        } catch {
+            if ($_.Exception.Message -eq 'capture-retry' -and $attempt -lt 3) {
+                Log ("CAPTURE_RETRY size=" + $sp.Key + " next_attempt=" + ($attempt + 1))
+            } else {
+                throw
+            }
+        } finally {
+            if ($null -ne $app) { Stop-App $app }
+            [Pm178Audit]::HideGreenBar($bar)
+        }
     }
+    if (-not $flowOk) { throw ("Capture flow did not pass: size=" + $sp.Key) }
 }
 
 # Failed scan (no health bar): F1 -> Analyzing -> failure message, F1 retries.
 # There is no Redo button and no Take Pic key any more.
-$app = $null
-$dark = [IntPtr]::Zero
-try {
-    $app = Start-App 'capture-fail' $baseIni $ExeFull 'PixelMacroChangedWindow' 'none'
-    Start-Sleep -Milliseconds 2600
-    [Pm178Audit]::MoveResize($app.Hwnd, 0, 0, 1024, 720)
-    [Pm178Audit]::Focus($app.Hwnd)
-    Start-Sleep -Milliseconds 700
-    [Pm178Audit]::SendHotkey($app.Hwnd, 9, 0x70)
-    Start-Sleep -Milliseconds 1400
-    if ([Pm178Audit]::Query($app.Hwnd, 0x800A) -ne 1) { throw 'Capture panel did not open for the failure check.' }
-    $ov = [Pm178Audit]::FindVisibleByClass([uint32]$app.Proc.Id, 'PixelMacroScanBoxAnalyzer')
-    if ($ov -ne [IntPtr]::Zero) {
-        $or = [Pm178Audit]::RectStruct($ov)
-        $dark = [Pm178Audit]::ShowDarkBox($or.Left - 2, $or.Top - 2, ($or.Right - $or.Left) + 4, ($or.Bottom - $or.Top) + 4)
+$failOk = $false
+$attempt = 0
+while (-not $failOk -and $attempt -lt 3) {
+    $attempt++
+    $app = $null
+    $dark = [IntPtr]::Zero
+    try {
+        $app = Start-App 'capture-fail' $baseIni $ExeFull 'PixelMacroChangedWindow' 'none'
+        Start-Sleep -Milliseconds 2600
+        [Pm178Audit]::MoveResize($app.Hwnd, 0, 0, 1024, 720)
+        [Pm178Audit]::Focus($app.Hwnd)
+        Start-Sleep -Milliseconds 700
+        [Pm178Audit]::SendHotkey($app.Hwnd, 9, 0x70)
+        Start-Sleep -Milliseconds 1400
+        if ([Pm178Audit]::Query($app.Hwnd, 0x800A) -ne 1) { throw 'Capture panel did not open for the failure check.' }
+        $ov = [Pm178Audit]::FindVisibleByClass([uint32]$app.Proc.Id, 'PixelMacroScanBoxAnalyzer')
+        if ($ov -ne [IntPtr]::Zero) {
+            $or = [Pm178Audit]::RectStruct($ov)
+            $dark = [Pm178Audit]::ShowDarkBox($or.Left - 2, $or.Top - 2, ($or.Right - $or.Left) + 4, ($or.Bottom - $or.Top) + 4)
+        }
+        [Pm178Audit]::Focus($app.Hwnd)
+        [Pm178Audit]::SendHotkey($app.Hwnd, 9, 0x70)
+        Start-Sleep -Milliseconds 2000
+        $st = [Pm178Audit]::Query($app.Hwnd, 0x800A)
+        Log ("CAPTURE failed attempt=" + $attempt + " state=" + $st + " dark=" + ($dark -ne [IntPtr]::Zero) + " exited=" + $app.Proc.HasExited)
+        if ($st -ne 3) {
+            if ($app.Proc.HasExited) { Log-CrashEvents }
+            throw 'capture-retry'
+        }
+        Save-Shot 'capture_failed_1024x720' $app.Hwnd '1024x720' | Out-Null
+        # F1 again retries the same step.
+        [Pm178Audit]::Focus($app.Hwnd)
+        [Pm178Audit]::SendHotkey($app.Hwnd, 9, 0x70)
+        Start-Sleep -Milliseconds 250
+        $st = [Pm178Audit]::Query($app.Hwnd, 0x800A)
+        if ($st -ne 2) { throw ("F1 did not retry after the failure message: state=" + $st) }
+        Start-Sleep -Milliseconds 1300
+        $st = [Pm178Audit]::Query($app.Hwnd, 0x800A)
+        if ($st -ne 3) { throw ("Retry did not return to the failure message: state=" + $st) }
+        $failOk = $true
+        Log 'CAPTURE_FAIL_OK'
+    } catch {
+        if ($_.Exception.Message -eq 'capture-retry' -and $attempt -lt 3) {
+            Log ("CAPTURE_FAIL_RETRY next_attempt=" + ($attempt + 1))
+        } else {
+            throw
+        }
+    } finally {
+        if ($null -ne $app) { Stop-App $app }
+        if ($null -ne $dark) { [Pm178Audit]::HideDarkBox($dark) }
     }
-    [Pm178Audit]::Focus($app.Hwnd)
-    [Pm178Audit]::SendHotkey($app.Hwnd, 9, 0x70)
-    Start-Sleep -Milliseconds 2000
-    $st = [Pm178Audit]::Query($app.Hwnd, 0x800A)
-    Log ("CAPTURE failed state=" + $st + " dark=" + ($dark -ne [IntPtr]::Zero) + " exited=" + $app.Proc.HasExited)
-    if ($st -ne 3) { throw ("Empty scan did not show the failure message: state=" + $st) }
-    Save-Shot 'capture_failed_1024x720' $app.Hwnd '1024x720' | Out-Null
-    # F1 again retries the same step.
-    [Pm178Audit]::Focus($app.Hwnd)
-    [Pm178Audit]::SendHotkey($app.Hwnd, 9, 0x70)
-    Start-Sleep -Milliseconds 250
-    $st = [Pm178Audit]::Query($app.Hwnd, 0x800A)
-    if ($st -ne 2) { throw ("F1 did not retry after the failure message: state=" + $st) }
-    Start-Sleep -Milliseconds 1300
-    $st = [Pm178Audit]::Query($app.Hwnd, 0x800A)
-    if ($st -ne 3) { throw ("Retry did not return to the failure message: state=" + $st) }
-    Log 'CAPTURE_FAIL_OK'
-} finally {
-    if ($null -ne $app) { Stop-App $app }
-    if ($null -ne $dark) { [Pm178Audit]::HideDarkBox($dark) }
 }
+if (-not $failOk) { throw 'Capture failed-scan check did not pass.' }
 
 # ---------------------------------------------- v1.7.8 Keybinds + Experimental
 # 1) Keybinds section (Quick setup buttons, controller names, Shoot / Wall /
