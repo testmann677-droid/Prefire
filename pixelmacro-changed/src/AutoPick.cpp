@@ -188,6 +188,35 @@ bool CaptureWithGdi(int originX, int originY, int width, int height, std::vector
     return ok;
 }
 
+// DXGI Desktop Duplication creates a D3D11 device and a duplication on every
+// scan. On some virtual displays that setup can fail with an access violation
+// inside the graphics stack. These guards turn such a fault into a normal
+// capture failure so the scan falls back to the GDI capture instead of
+// closing the app. They hold no C++ objects that need unwinding (SEH rule).
+int CaptureDesktopGuarded(int originX, int originY, int width, int height, std::uint8_t* pixels,
+                          int stride, std::string* error) {
+    __try {
+        return CaptureDesktopSnapshot(originX, originY, width, height, pixels, stride, *error) ? 1 : 0;
+    } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ||
+                        GetExceptionCode() == EXCEPTION_IN_PAGE_ERROR
+                    ? EXCEPTION_EXECUTE_HANDLER
+                    : EXCEPTION_CONTINUE_SEARCH) {
+        return -1;
+    }
+}
+
+int CaptureWithGdiGuarded(int originX, int originY, int width, int height, std::vector<std::uint8_t>* pixels,
+                          int stride) {
+    __try {
+        return CaptureWithGdi(originX, originY, width, height, *pixels, stride) ? 1 : 0;
+    } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ||
+                        GetExceptionCode() == EXCEPTION_IN_PAGE_ERROR
+                    ? EXCEPTION_EXECUTE_HANDLER
+                    : EXCEPTION_CONTINUE_SEARCH) {
+        return -1;
+    }
+}
+
 } // namespace
 
 bool CaptureScreenForAutoPick(int& originX, int& originY, int& width, int& height,
@@ -205,8 +234,12 @@ bool CaptureScreenForAutoPick(int& originX, int& originY, int& width, int& heigh
     pixels.assign(static_cast<std::size_t>(stride) * static_cast<std::size_t>(height), 0);
 
     std::string dxgiError;
-    if (CaptureDesktopSnapshot(originX, originY, width, height, pixels.data(), stride, dxgiError)) return true;
-    if (CaptureWithGdi(originX, originY, width, height, pixels, stride)) return true;
+    const int dxgi = CaptureDesktopGuarded(originX, originY, width, height, pixels.data(), stride, &dxgiError);
+    if (dxgi == 1) return true;
+    if (dxgi < 0) dxgiError = "the DXGI desktop capture stopped unexpectedly";
+    const int gdi = CaptureWithGdiGuarded(originX, originY, width, height, &pixels, stride);
+    if (gdi == 1) return true;
+    if (gdi < 0 && dxgiError.empty()) dxgiError = "the GDI screen capture stopped unexpectedly";
     error = dxgiError.empty() ? "the screen could not be captured" : dxgiError;
     return false;
 }
