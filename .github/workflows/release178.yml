@@ -1,0 +1,16 @@
+name: Release 178
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 55
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the v1.7.8 pipeline
+        shell: pwsh
+        run: ./tools/release178.ps1
