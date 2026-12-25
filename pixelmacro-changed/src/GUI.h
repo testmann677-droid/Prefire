@@ -216,6 +216,7 @@ private:
     int listStopCount_ = 0;      // paged list stops (top + each section header)
     float listStops_[16] = {};
     int listSnapIndex_ = 0;      // stop the list rests on
+    float spacers_[11] = {};     // page-break gap placed before each section
     SectionUi sections_[11];
 };
 
