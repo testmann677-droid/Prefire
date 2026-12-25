@@ -9,6 +9,7 @@ param(
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $script:lines = New-Object System.Collections.Generic.List[string]
+$script:results = @{}
 function Log([string]$line) {
     Write-Host $line
     $script:lines.Add($line) | Out-Null
@@ -197,6 +198,14 @@ function Measure-Idle([string]$srcExe, [string]$destName, [string]$tag, [string]
     $line = "PERF idle_{0}: pad={15} cpu_percent={1:F2} process_ms={2:F0} wall_ms={3:F0} cores={4} ws_start_mb={5:F2} ws_avg_mb={6:F2} ws_end_mb={7:F2} private_end_mb={8:F2} peak_ws_mb={9:F2} handles={10} threads={11} window_visible_start={12} window_visible_end={13} frames_presented_delta={14}" -f `
         $tag, $pct, ($t1 - $t0).TotalMilliseconds, $sw.Elapsed.TotalMilliseconds, $cores, ($ws0 / $mb), ((($sum / $n)) / $mb), ($ws1 / $mb), ($priv / $mb), ($peak / $mb), $handles, $threads, $visible, $visibleEnd, $framesDelta, $(if ($testPad) { 'connected' } else { 'none' })
     Log $line
+    $script:results[$tag] = @{
+        CpuPercent = $pct
+        WsAvgMb = ((($sum / $n)) / $mb)
+        FramesDelta = $framesDelta
+        EverVisible = ($visible -or $visibleEnd)
+        HudMode = $hudMode
+        Pad = $testPad
+    }
     try { if (-not $p.HasExited) { $p.Kill(); $p.WaitForExit(5000) | Out-Null } } catch { }
     Start-Sleep -Milliseconds 500
     if ($hudMode) {
@@ -217,7 +226,14 @@ Log 'NOTE idle: default settings; hidden runs use the hidden build window (hidde
 Log 'BEFORE = v1.7.7 normal exe (no pad). AFTER = v1.7.8 exes. PixelMacro menu open and both hidden runs are measured without a pad and with a pad connected; the HUD mode (--hud) is measured separately and must stay under 1% CPU and under 60 MB RAM. Hidden AFTER is measured locked (no test licence) and with the test licence copied. Hidden targets: CPU at or below 0.10%, 0 frames presented and never visible.'
 Log 'NOTE old hidden v1.7.7 is not measured again: it finds the newer release on open, updates itself and exits (expected updater behaviour).'
 
-Measure-Idle $OldExe 'PixelMacro.exe' 'before_pixelmacro_1_7_7' 'PixelMacroChangedWindow' 'keep' $false
+# Old baseline: once the v1.7.8 release is public, the v1.7.7 exe finds it,
+# updates itself and exits. That is expected, so a failure here is not fatal.
+try {
+    Measure-Idle $OldExe 'PixelMacro.exe' 'before_pixelmacro_1_7_7' 'PixelMacroChangedWindow' 'keep' $false
+} catch {
+    if ($script:results.ContainsKey('before_pixelmacro_1_7_7')) { $script:results.Remove('before_pixelmacro_1_7_7') }
+    Log 'PERF idle_before_pixelmacro_1_7_7 skipped=old_build_updated'
+}
 Measure-Idle $NewExe 'PixelMacro.exe' 'after_pixelmacro_1_7_8_menu_open' 'PixelMacroChangedWindow' 'keep' $false
 Measure-Idle $NewExe 'PixelMacro.exe' 'after_pixelmacro_1_7_8_menu_pad' 'PixelMacroChangedWindow' 'keep' $false (-1.0) $true
 Measure-Idle $NewExe 'PixelMacro.exe' 'after_pixelmacro_1_7_8_hud_mode' 'PixelMacroChangedWindow' 'keep' $false (-1.0) $false '--hud' $true
@@ -226,6 +242,65 @@ Measure-Idle $NewHidden 'Runtime Broker.exe' 'after_runtime_broker_1_7_8_locked'
 Measure-Idle $NewHidden 'Runtime Broker.exe' 'after_runtime_broker_1_7_8_locked_pad' 'RuntimeBrokerWindow' 'locked' $true 0.10 $true
 Measure-Idle $NewHidden 'Runtime Broker.exe' 'after_runtime_broker_1_7_8_licensed' 'RuntimeBrokerWindow' 'copy' $true 0.10 $false
 Measure-Idle $NewHidden 'Runtime Broker.exe' 'after_runtime_broker_1_7_8_licensed_pad' 'RuntimeBrokerWindow' 'copy' $true 0.10 $true
+
+# Flat summary lines (same names the reports quote).
+$inv = [System.Globalization.CultureInfo]::InvariantCulture
+function Fmt2($value) {
+    if ($null -eq $value) { return 'n/a' }
+    return ([double]$value).ToString('F2', $inv)
+}
+function Result([string]$tag) {
+    if ($script:results.ContainsKey($tag)) { return $script:results[$tag] }
+    return $null
+}
+$before = Result 'before_pixelmacro_1_7_7'
+$after = Result 'after_pixelmacro_1_7_8_menu_open'
+$afterPad = Result 'after_pixelmacro_1_7_8_menu_pad'
+$hud = Result 'after_pixelmacro_1_7_8_hud_mode'
+$hudPad = Result 'after_pixelmacro_1_7_8_hud_mode_pad'
+$hidLocked = Result 'after_runtime_broker_1_7_8_locked'
+$hidLockedPad = Result 'after_runtime_broker_1_7_8_locked_pad'
+$hidLicensed = Result 'after_runtime_broker_1_7_8_licensed'
+$hidLicensedPad = Result 'after_runtime_broker_1_7_8_licensed_pad'
+
+$beforeCpu = if ($null -ne $before) { $before.CpuPercent } else { $null }
+$afterCpu = if ($null -ne $after) { $after.CpuPercent } else { $null }
+$afterRam = if ($null -ne $after) { $after.WsAvgMb } else { $null }
+$afterPadCpu = if ($null -ne $afterPad) { $afterPad.CpuPercent } else { $null }
+$afterPadRam = if ($null -ne $afterPad) { $afterPad.WsAvgMb } else { $null }
+$hudCpu = if ($null -ne $hud) { $hud.CpuPercent } else { $null }
+$hudRam = if ($null -ne $hud) { $hud.WsAvgMb } else { $null }
+$hudPadCpu = if ($null -ne $hudPad) { $hudPad.CpuPercent } else { $null }
+$hudPadRam = if ($null -ne $hudPad) { $hudPad.WsAvgMb } else { $null }
+$hudOpen = ($null -ne $hud -and $hud.EverVisible -and $hud.FramesDelta -ge 1)
+$hudUnder1 = ($null -ne $hud -and $hud.CpuPercent -lt 1.0 -and $hudRam -lt 60.0)
+
+$hidFrames = @()
+$hidVisible = $false
+foreach ($r in @($hidLocked, $hidLockedPad, $hidLicensed, $hidLicensedPad)) {
+    if ($null -ne $r) {
+        $hidFrames += [int]$r.FramesDelta
+        if ($r.EverVisible) { $hidVisible = $true }
+    }
+}
+$hidFramesNoPad = if ($null -ne $hidLocked) { [int]$hidLocked.FramesDelta } else { -1 }
+$hidFramesPad = if ($null -ne $hidLockedPad) { [int]$hidLockedPad.FramesDelta } else { -1 }
+$hidZeroNever = ($hidFrames.Count -eq 4 -and -not $hidVisible -and ($hidFrames | Where-Object { $_ -ne 0 }).Count -eq 0)
+
+Log ('BEFORE_CPU_PERCENT=' + (Fmt2 $beforeCpu))
+Log ('AFTER_CPU_PERCENT=' + (Fmt2 $afterCpu))
+Log ('AFTER_RAM_MB=' + (Fmt2 $afterRam))
+Log ('AFTER_PAD_CPU_PERCENT=' + (Fmt2 $afterPadCpu))
+Log ('AFTER_PAD_RAM_MB=' + (Fmt2 $afterPadRam))
+Log ('HUD_MODE=' + $(if ($hudOpen) { '1' } else { '0' }))
+Log ('HUD_CPU_PERCENT=' + (Fmt2 $hudCpu))
+Log ('HUD_RAM_MB=' + (Fmt2 $hudRam))
+Log ('HUD_PAD_CPU_PERCENT=' + (Fmt2 $hudPadCpu))
+Log ('HUD_PAD_RAM_MB=' + (Fmt2 $hudPadRam))
+Log ('HUD_CPU_UNDER_1=' + $(if ($hudUnder1) { 'yes' } else { 'no' }))
+Log ('HIDDEN_FRAMES_NO_PAD=' + $hidFramesNoPad)
+Log ('HIDDEN_FRAMES_PAD=' + $hidFramesPad)
+Log ('HIDDEN_ZERO_FRAMES_NEVER_VISIBLE=' + $(if ($hidZeroNever) { 'yes' } else { 'no' }))
 
 Set-Content -LiteralPath (Join-Path $OutDir 'perf.txt') -Value ($script:lines -join "`r`n") -Encoding ASCII
 Write-Host 'PERF_ALL_OK'

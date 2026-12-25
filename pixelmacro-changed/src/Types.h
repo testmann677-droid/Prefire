@@ -257,6 +257,15 @@ struct EngineStatus {
     std::string inputError;
 };
 
+// Game output slots (Shoot, Wall, Pumpgun, Place building) are key presses
+// sent to the game. Windows cannot press a controller button without a
+// virtual gamepad driver, so a controller button in an output slot keeps the
+// slot's default keyboard/mouse key as the sent output.
+inline UINT OutputBindKey(UINT bind, UINT defaultKey) {
+    if (IsPadBind(bind)) return defaultKey;
+    return bind != 0 ? bind : defaultKey;
+}
+
 // Memorized builds: the four build slots that can be picked while the
 // Autoshoot + Wall trigger is held.
 enum class BuildSlot : int { Wall = 0, Stair = 1, Cone = 2, Floor = 3, Count = 4 };
@@ -295,15 +304,6 @@ inline BuildSlot BuildSlotForKey(const AppConfig& c, UINT key) {
         if (BuildBind(c, slot) == key) return slot;
     }
     return BuildSlot::Count;
-}
-
-// Game output slots (Shoot, Wall, Pumpgun, Place building) are key presses
-// sent to the game. Windows cannot press a controller button without a
-// virtual gamepad driver, so a controller button in an output slot keeps the
-// slot's default keyboard/mouse key as the sent output.
-inline UINT OutputBindKey(UINT bind, UINT defaultKey) {
-    if (IsPadBind(bind)) return defaultKey;
-    return bind != 0 ? bind : defaultKey;
 }
 
 inline int BoxWidth(const RECT& r) { return r.right - r.left; }

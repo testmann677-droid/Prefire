@@ -28,6 +28,8 @@ public static class Pm177Capture
 {
     [StructLayout(LayoutKind.Sequential)]
     public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct POINT { public int X; public int Y; }
     public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
     public delegate IntPtr WndProcDelegate(IntPtr h, uint msg, IntPtr w, IntPtr l);
 
@@ -36,6 +38,8 @@ public static class Pm177Capture
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr hWnd, StringBuilder sb, int max);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT r);
+    [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hWnd, out RECT r);
+    [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr hWnd, ref POINT p);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hWnd, IntPtr hdc, uint flags);
     [DllImport("user32.dll")] public static extern IntPtr GetWindowDC(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr hWnd, IntPtr hdc);
@@ -153,6 +157,31 @@ public static class Pm177Capture
     {
         RECT r = RectStruct(h);
         SetCursorPos(r.Left + relX, r.Top + relY);
+        Thread.Sleep(160);
+        mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+        Thread.Sleep(70);
+        mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+        Thread.Sleep(260);
+    }
+
+    public static int ClientW(IntPtr h)
+    {
+        RECT r; if (!GetClientRect(h, out r)) return 0;
+        return r.Right - r.Left;
+    }
+
+    public static int ClientH(IntPtr h)
+    {
+        RECT r; if (!GetClientRect(h, out r)) return 0;
+        return r.Bottom - r.Top;
+    }
+
+    // Clicks at a point given in client-area pixels (window-rect independent).
+    public static void ClickClient(IntPtr h, int cx, int cy)
+    {
+        POINT p; p.X = cx; p.Y = cy;
+        if (!ClientToScreen(h, ref p)) return;
+        SetCursorPos(p.X, p.Y);
         Thread.Sleep(160);
         mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
         Thread.Sleep(70);
@@ -855,41 +884,59 @@ try {
     if ($null -ne $app) { Stop-App $app }
 }
 
-# 9) Tutorial: 5 steps (intro, language, keybinds, auto detect, result).
+# 9) Tutorial: 5 steps (intro, language, keybinds, auto detect, result). A green
+# health bar window is shown on screen so Auto detect finds the wall colour.
+$bar = [IntPtr]::Zero
 $app = $null
 try {
+    $sw = [Pm177Capture]::GetSystemMetrics(0); $sh = [Pm177Capture]::GetSystemMetrics(1)
+    $bar = [Pm177Capture]::ShowGreenBar([int]($sw * 0.40), [int]($sh * 0.78), 200, 18)
     $app = Start-App 'tutorial' $tutIni $ExeFull 'PixelMacroChangedWindow' 'none'
     Start-Sleep -Milliseconds 2600
     [Pm177Capture]::Focus($app.Hwnd)
     Start-Sleep -Milliseconds 700
     $wr = [Pm177Capture]::RectStruct($app.Hwnd)
     $tw = $wr.Right - $wr.Left; $th = $wr.Bottom - $wr.Top
-    Log ("TUTORIAL rect=" + $wr.Left + "," + $wr.Top + " " + $tw + "x" + $th)
-    $innerW = $tw - 32
+    # The footer buttons live in the client area (16 px padding, 4 equal buttons
+    # with 6 px gaps, 32 px tall, 16 px from the bottom). Click at client
+    # coordinates so a native title bar cannot move the click. Fall back to the
+    # window rect (minus 31 px for a title bar when the rect is taller than the
+    # 520x340 card) if the client rect is not available.
+    $cw = [Pm177Capture]::ClientW($app.Hwnd)
+    $ch = [Pm177Capture]::ClientH($app.Hwnd)
+    $useClient = ($cw -gt 100 -and $ch -gt 100)
+    if (-not $useClient) {
+        $cw = $tw
+        $ch = $th
+        if ($th -gt 360) { $ch = $th - 31 }
+    }
+    Log ("TUTORIAL rect=" + $wr.Left + "," + $wr.Top + " " + $tw + "x" + $th + " client=" + $cw + "x" + $ch)
+    $innerW = $cw - 32
     $btnW = ($innerW - 18) / 4.0
     $nextX = [int](16 + 3 * ($btnW + 6) + $btnW / 2.0)
-    $btnY = $th - 32
+    $btnY = $ch - 32
     Save-Shot '19_tutorial_step1_intro' $app.Hwnd
     [Pm177Capture]::Focus($app.Hwnd)
-    [Pm177Capture]::ClickAt($app.Hwnd, $nextX, $btnY)
+    if ($useClient) { [Pm177Capture]::ClickClient($app.Hwnd, $nextX, $btnY) } else { [Pm177Capture]::ClickAt($app.Hwnd, $nextX, $btnY) }
     Start-Sleep -Milliseconds 600
     Save-Shot '20_tutorial_step2_language' $app.Hwnd
     [Pm177Capture]::Focus($app.Hwnd)
-    [Pm177Capture]::ClickAt($app.Hwnd, $nextX, $btnY)
+    if ($useClient) { [Pm177Capture]::ClickClient($app.Hwnd, $nextX, $btnY) } else { [Pm177Capture]::ClickAt($app.Hwnd, $nextX, $btnY) }
     Start-Sleep -Milliseconds 600
     Save-Shot '21_tutorial_step3_keybinds' $app.Hwnd
     [Pm177Capture]::Focus($app.Hwnd)
-    [Pm177Capture]::ClickAt($app.Hwnd, $nextX, $btnY)
-    Start-Sleep -Milliseconds 3800
+    if ($useClient) { [Pm177Capture]::ClickClient($app.Hwnd, $nextX, $btnY) } else { [Pm177Capture]::ClickAt($app.Hwnd, $nextX, $btnY) }
+    Start-Sleep -Milliseconds 4200
     Save-Shot '22_tutorial_step4_detect' $app.Hwnd
     [Pm177Capture]::Focus($app.Hwnd)
-    [Pm177Capture]::ClickAt($app.Hwnd, $nextX, $btnY)
+    if ($useClient) { [Pm177Capture]::ClickClient($app.Hwnd, $nextX, $btnY) } else { [Pm177Capture]::ClickAt($app.Hwnd, $nextX, $btnY) }
     Start-Sleep -Milliseconds 700
     Save-Shot '23_tutorial_step5_result' $app.Hwnd
 } catch {
     Log ("TUTORIAL_FAIL " + $_.Exception.Message)
 } finally {
     if ($null -ne $app) { Stop-App $app }
+    if ($bar -ne [IntPtr]::Zero) { [Pm177Capture]::HideGreenBar($bar) }
 }
 
 # 10) Hidden build menu (neutral Runtime Broker window).

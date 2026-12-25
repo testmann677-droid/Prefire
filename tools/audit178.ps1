@@ -492,7 +492,7 @@ $padIni = Set-IniKey $padIni 'ConeKey' '4108'
 $padIni = Set-IniKey $padIni 'FloorKey' '4106'
 $padIni = Set-IniKey $padIni 'AutoPick' '4101'
 
-function Start-App([string]$tag, [string]$iniText, [string]$exe, [string]$mainClass, [string]$uiTest = 'none', [bool]$testPad = $false) {
+function Start-App([string]$tag, [string]$iniText, [string]$exe, [string]$mainClass, [string]$uiTest = 'none', [bool]$testPad = $false, [string]$extraArgs = '') {
     $dir = Join-Path $env:TEMP ('pm178-audit-' + $tag)
     if (Test-Path -LiteralPath $dir) { Remove-Item -Recurse -Force -LiteralPath $dir }
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
@@ -504,7 +504,11 @@ function Start-App([string]$tag, [string]$iniText, [string]$exe, [string]$mainCl
     else { Remove-Item Env:PM_UPDATE_UI_TEST -ErrorAction SilentlyContinue }
     $oldPad = $env:PM_TEST_PAD
     if ($testPad) { $env:PM_TEST_PAD = '1' } else { Remove-Item Env:PM_TEST_PAD -ErrorAction SilentlyContinue }
-    $proc = Start-Process -FilePath $dest -WorkingDirectory $dir -PassThru
+    if ([string]::IsNullOrWhiteSpace($extraArgs)) {
+        $proc = Start-Process -FilePath $dest -WorkingDirectory $dir -PassThru
+    } else {
+        $proc = Start-Process -FilePath $dest -WorkingDirectory $dir -ArgumentList $extraArgs -PassThru
+    }
     $hwnd = [IntPtr]::Zero
     $deadline = (Get-Date).AddSeconds(20)
     while ((Get-Date) -lt $deadline) {
@@ -664,6 +668,22 @@ try {
     Stop-App $app
 }
 
+# HUD mode launched directly with --hud at 1024x720.
+$app = $null
+try {
+    $app = Start-App 'hud-launch' $baseIni $ExeFull 'PixelMacroChangedWindow' 'none' $false '--hud'
+    Start-Sleep -Milliseconds 2600
+    [Pm178Audit]::MoveResize($app.Hwnd, 0, 0, 1024, 720)
+    [Pm178Audit]::Focus($app.Hwnd)
+    Start-Sleep -Milliseconds 900
+    Save-Shot 'hud_launch_1024x720' $app.Hwnd 'hud' | Out-Null
+    Log 'HUD_LAUNCH_OK'
+} catch {
+    Log ('HUD_LAUNCH_WARN ' + $_.Exception.Message)
+} finally {
+    if ($null -ne $app) { Stop-App $app }
+}
+
 # Tutorial (5 steps: intro, language, keybinds, auto detect, result) with a
 # green bar on screen so Auto detect finds the wall colours.
 $setupIni = Set-IniKey (Set-IniKey $baseIni 'TutorialDone' '0') 'Configured' '0'
@@ -686,6 +706,9 @@ try {
     $btnW = ($innerW - 18) / 4.0
     $nextX = [int](16 + 3 * ($btnW + 6) + $btnW / 2.0)
     $btnY = $th - 32
+    # If the window has a native title bar the rect is taller than the 340 px
+    # client area; move the click up into the client area.
+    if ($th -gt 360) { $btnY = $th - 32 - 31 }
     Save-Shot 'tutorial_1024x720_step1_intro' $app.Hwnd 'tutorial' | Out-Null
     [Pm178Audit]::Focus($app.Hwnd)
     [Pm178Audit]::ClickAt($app.Hwnd, $nextX, $btnY)
@@ -900,6 +923,47 @@ try {
     Log 'RECORD_PROBE_SHOTS keys_rec_probe_00..02 saved (no click guessed)'
 } finally {
     Stop-App $app
+}
+
+# Controller (test pad) capture flow at 1024x720: L1/LB (Auto Pick) opens the
+# guided panel, L1/LB scans the green bar: prompt -> Analyzing -> Wall detected.
+$app = $null
+$bar = [IntPtr]::Zero
+try {
+    $app = Start-App 'pad-flow' $padIni $ExeFull 'PixelMacroChangedWindow' 'none' $true
+    Start-Sleep -Milliseconds 2600
+    [Pm178Audit]::MoveResize($app.Hwnd, 0, 0, 1024, 720)
+    [Pm178Audit]::Focus($app.Hwnd)
+    Start-Sleep -Milliseconds 800
+    [Pm178Audit]::PadTap($app.Hwnd, 5) # L1 / LB = Auto Pick (4101)
+    Start-Sleep -Milliseconds 1400
+    $st = [Pm178Audit]::Query($app.Hwnd, 0x800A)
+    Log ("PAD_FLOW open state=" + $st)
+    if ($st -ne 1) { throw ("Pad L1 did not open the capture panel: state=" + $st) }
+    Save-Shot 'pad_1024x720_prompt' $app.Hwnd '1024x720' | Out-Null
+    $ov = [Pm178Audit]::FindVisibleByClass([uint32]$app.Proc.Id, 'PixelMacroScanBoxAnalyzer')
+    if ($ov -eq [IntPtr]::Zero) { throw 'Pad flow capture box overlay not visible.' }
+    $or = [Pm178Audit]::RectStruct($ov)
+    $bx = $or.Left + [int](($or.Right - $or.Left) * 0.25)
+    $by = $or.Top + [int](($or.Bottom - $or.Top) * 0.42)
+    $bar = [Pm178Audit]::ShowGreenBar($bx, $by, 180, 18)
+    [Pm178Audit]::Focus($app.Hwnd)
+    [Pm178Audit]::PadTap($app.Hwnd, 5)
+    Start-Sleep -Milliseconds 250
+    $st = [Pm178Audit]::Query($app.Hwnd, 0x800A)
+    if ($st -ne 2) { throw ("Pad L1 did not enter Analyzing: state=" + $st) }
+    Start-Sleep -Milliseconds 1300
+    $st = [Pm178Audit]::Query($app.Hwnd, 0x800A)
+    Log ("PAD_FLOW detected state=" + $st)
+    if ($st -ne 4) { throw ("Pad scan did not detect the wall: state=" + $st) }
+    [Pm178Audit]::HideGreenBar($bar); $bar = [IntPtr]::Zero
+    Save-Shot 'pad_1024x720_detected' $app.Hwnd '1024x720' | Out-Null
+    Log 'PAD_FLOW_OK size=1024x720'
+} catch {
+    Log ('PAD_FLOW_WARN ' + $_.Exception.Message)
+} finally {
+    if ($null -ne $app) { Stop-App $app }
+    [Pm178Audit]::HideGreenBar($bar)
 }
 
 # Hidden build menu at 900x680 and maximized, plus collapsed at 1024x720.
