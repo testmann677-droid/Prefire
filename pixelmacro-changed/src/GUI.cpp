@@ -1000,17 +1000,10 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 0.0f);
-    ImGui::BeginChild("##menu_scroll", ImVec2(0.0f, scrollH), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollWithMouse);
+    ImGui::BeginChild("##menu_scroll", ImVec2(0.0f, scrollH), ImGuiChildFlags_None, ImGuiWindowFlags_None);
     const float scrollWinH = ImGui::GetWindowHeight();
-    // Wheel input drives the list scroll directly (the child ignores ImGui's
-    // own wheel scrolling), so a snap glide can never fight ImGui's scroll
-    // target.
-    if (ImGui::IsWindowHovered() && ImGui::GetIO().MouseWheel != 0.0f) {
-        wheelCarry_ += ImGui::GetIO().MouseWheel;
-        wheelTouchTime_ = ImGui::GetTime();
-    }
     if (listScrollAnim_) {
-        const float t = std::clamp(static_cast<float>((ImGui::GetTime() - listScrollStart_) / listScrollDur_),
+        const float t = std::clamp(static_cast<float>((ImGui::GetTime() - listScrollStart_) / kSectionScrollSeconds),
                                    0.0f, 1.0f);
         const float ease = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
         ImGui::SetScrollY(std::max(0.0f, listScrollFrom_ + (listScrollTo_ - listScrollFrom_) * ease));
@@ -1477,56 +1470,7 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             listScrollFrom_ = cur;
             listScrollTo_ = target;
             listScrollStart_ = ImGui::GetTime();
-            listScrollDur_ = kSectionScrollSeconds;
             listScrollAnim_ = true;
-        }
-    }
-    // Wheel scrolling: apply the pending notches, then glide to the nearest
-    // section header once the wheel stops, so a scrolled list starts on a
-    // whole row instead of cutting the row above it.
-    {
-        const float stopMax = std::max(0.0f, listContentH_ + 4.0f * scale_ - scrollWinH);
-        const double nowT = ImGui::GetTime();
-        const float wheelStep = 5.0f * ImGui::GetFontSize();
-        if (std::fabs(wheelCarry_) > 0.001f) {
-            const float curY = ImGui::GetScrollY();
-            const float baseY = listScrollAnim_ ? listScrollTo_ : curY;
-            const float targetY = std::clamp(baseY + wheelCarry_ * wheelStep, 0.0f, stopMax);
-            wheelCarry_ = 0.0f;
-            if (std::fabs(targetY - curY) > 0.5f) {
-                listScrollFrom_ = curY;
-                listScrollTo_ = targetY;
-                listScrollStart_ = nowT;
-                listScrollDur_ = 0.14;
-                listScrollAnim_ = true;
-            }
-        }
-        scrollStops_.clear();
-        scrollStops_.push_back(0.0f);
-        for (const SectionUi& section : sections_) {
-            if (!section.initialized) continue;
-            scrollStops_.push_back(std::clamp(section.headerContentY - 4.0f * scale_, 0.0f, stopMax));
-        }
-        scrollStops_.push_back(stopMax);
-        if (!listScrollAnim_ && wheelTouchTime_ >= 0.0 && nowT - wheelTouchTime_ >= 0.10 &&
-            nowT - wheelTouchTime_ <= 0.45) {
-            const float curY = ImGui::GetScrollY();
-            float bestStop = curY;
-            float bestDist = 1.0e9f;
-            for (const float stop : scrollStops_) {
-                const float d = std::fabs(stop - curY);
-                if (d < bestDist) {
-                    bestDist = d;
-                    bestStop = stop;
-                }
-            }
-            if (bestDist > 0.5f) {
-                listScrollFrom_ = curY;
-                listScrollTo_ = bestStop;
-                listScrollStart_ = nowT;
-                listScrollDur_ = 0.16;
-                listScrollAnim_ = true;
-            }
         }
     }
     // Soft fade at the top and bottom edges of the scrolling list so a row

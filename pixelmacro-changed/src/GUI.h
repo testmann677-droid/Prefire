@@ -5,7 +5,6 @@
 #include <windows.h>
 #include <cmath>
 #include <string>
-#include <vector>
 
 namespace pm {
 
@@ -213,10 +212,6 @@ private:
     float listScrollFrom_ = 0.0f;
     float listScrollTo_ = 0.0f;
     double listScrollStart_ = 0.0;
-    double listScrollDur_ = 0.30; // seconds; snapping uses a shorter glide
-    double wheelTouchTime_ = -1.0; // last frame with wheel input over the list
-    float wheelCarry_ = 0.0f; // wheel notches not applied yet
-    std::vector<float> scrollStops_; // section header stops in content space
     SectionUi sections_[11];
 };
 
