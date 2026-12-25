@@ -475,7 +475,7 @@ const char* kFr[] = {
 
 const char* kDe[] = {
     PM_BRAND_TITLE,
-    "Tutorial",
+    "Anleitung",
     "Aktivieren (%s)",
     "Stoppen (%s)",
     "Bereit",

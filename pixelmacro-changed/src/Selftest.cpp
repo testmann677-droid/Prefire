@@ -1114,10 +1114,10 @@ int RunConfigTest(const std::wstring& directory, const std::wstring& outputPath)
                      back.stairKey == PadBind(PadButton::L3) && back.coneKey == PadBind(PadButton::R3) &&
                      back.floorKey == PadBind(PadButton::L1) && back.autoShootKey == PadBind(PadButton::L1) &&
                      back.autoWallKey == PadBind(PadButton::LT) && back.hkAutoPick == PadBind(PadButton::L1) &&
-                     back.experimentalBuilds && iniPad.find("StairKey=4099") != std::string::npos &&
+                     back.experimentalBuilds &&
+                     iniPad.find("StairKey=" + std::to_string(PadBind(PadButton::L3))) != std::string::npos &&
                      iniPad.find("ExperimentalBuild=1") != std::string::npos,
-                 "ini has StairKey=" +
-                     std::to_string(iniPad.find("StairKey=") != std::string::npos));
+                 "expected StairKey=" + std::to_string(PadBind(PadButton::L3)));
     report.Check("controller_bind_names_in_ui",
                  BindName(back.wallKey) == "RT / R2" && BindName(back.placeKey) == "Triangle / Y" &&
                      BindName(back.stairKey) == "L3" && BindName(back.coneKey) == "R3" &&
@@ -1314,10 +1314,24 @@ int RunConfigTest(const std::wstring& directory, const std::wstring& outputPath)
                          owner.target[0].b == 0x16 && owner.target[1].set && owner.target[1].r == 0xAE &&
                          owner.target[1].g == 0x62 && owner.target[1].b == 0x01 && owner.tolerance == 0 &&
                          owner.configured);
-        report.Check("owner_ini_scan_section",
-                     owner.box.left == 392 && owner.box.top == 143 && BoxWidth(owner.box) == 1136 &&
-                         BoxHeight(owner.box) == 795 && owner.missThreshold == 2 && !owner.missThresholdEnabled &&
-                         owner.scanIntervalMs == 2);
+        {
+            const int svw = std::max(1, static_cast<int>(GetSystemMetrics(SM_CXVIRTUALSCREEN)));
+            const int svh = std::max(1, static_cast<int>(GetSystemMetrics(SM_CYVIRTUALSCREEN)));
+            const int svx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+            const int svy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+            // The scan box keeps its parsed size; its position is clamped to the
+            // screen when the saved box is larger than the current display.
+            const int ew = std::min(1136, svw);
+            const int eh = std::min(795, svh);
+            const int ex = std::clamp(392, svx, svx + svw - ew);
+            const int ey = std::clamp(143, svy, svy + svh - eh);
+            report.Check("owner_ini_scan_section",
+                         owner.box.left == ex && owner.box.top == ey && BoxWidth(owner.box) == ew &&
+                             BoxHeight(owner.box) == eh && owner.missThreshold == 2 &&
+                             !owner.missThresholdEnabled && owner.scanIntervalMs == 2,
+                         "box=" + std::to_string(owner.box.left) + "," + std::to_string(owner.box.top) + " " +
+                             std::to_string(BoxWidth(owner.box)) + "x" + std::to_string(BoxHeight(owner.box)));
+        }
         report.Check("owner_ini_input_delays_and_pump",
                      owner.triggerDelayMs == 0 && owner.pumpAfterKill && owner.pumpDelayMs == 124 &&
                          !owner.singleShot && owner.wallDelayMs == 10);
