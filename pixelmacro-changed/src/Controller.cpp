@@ -356,7 +356,9 @@ void PadTick(HWND window) {
     const long long now = MsNow();
 
     // No pad yet: probe XInput at most once per second, and open the slower
-    // DirectInput fallback only once every 3 seconds. Nothing else is read.
+    // DirectInput fallback only once every 10 seconds. Nothing else is read.
+    // The DirectInput device scan is the one costly probe, so a slower cadence
+    // keeps the hidden build idle CPU near zero while idle.
     if (g_source == PadSource::None) {
         if (now - g_lastProbeMs < 1000) return;
         g_lastProbeMs = now;
@@ -369,7 +371,7 @@ void PadTick(HWND window) {
             g_connected.store(true, std::memory_order_relaxed);
             return;
         }
-        if (now - g_lastDiProbeMs >= 3000) {
+        if (now - g_lastDiProbeMs >= 10000) {
             g_lastDiProbeMs = now;
             RefreshDirectInput(window);
             const UINT diMask = ReadDirectInput();
