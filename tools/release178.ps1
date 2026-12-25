@@ -63,6 +63,8 @@ Write-Host 'ALL_TESTS_PASSED'
 
 # 4) Screenshots.
 Step 'Capture screenshots'
+& cmd /c 'taskkill /F /IM PixelMacro.exe >nul 2>nul & taskkill /F /IM "Runtime Broker.exe" >nul 2>nul' | Out-Null
+
 New-Item -ItemType Directory -Force -Path shots | Out-Null
 & powershell -NoProfile -ExecutionPolicy Bypass -File tools\capture178.ps1 -ExePath $exe -OutDir (Join-Path (Get-Location) 'shots') -TestKey $env:PM_TEST_KEY -HiddenExe (Join-Path (Get-Location) 'dist\Runtime Broker.exe')
 if ($LASTEXITCODE -ne 0) { throw ('capture178.ps1 failed with exit code ' + $LASTEXITCODE + '.') }
@@ -79,6 +81,8 @@ if ($LASTEXITCODE -ne 0) { throw ('perf178.ps1 failed with exit code ' + $LASTEX
 
 # 6) UI audit.
 Step 'Run the UI audit'
+& cmd /c 'taskkill /F /IM PixelMacro.exe >nul 2>nul & taskkill /F /IM "Runtime Broker.exe" >nul 2>nul' | Out-Null
+
 New-Item -ItemType Directory -Force -Path audit-out | Out-Null
 & powershell -NoProfile -ExecutionPolicy Bypass -File tools\audit178.ps1 -ExePath $exe -HiddenExe (Join-Path (Get-Location) 'dist\Runtime Broker.exe') -OutDir (Join-Path (Get-Location) 'audit-out')
 if ($LASTEXITCODE -ne 0) { throw ('audit178.ps1 failed with exit code ' + $LASTEXITCODE + '.') }

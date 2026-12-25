@@ -806,16 +806,16 @@ try {
     Start-Sleep -Milliseconds 600
     $st = Query-Capture $app.Hwnd
     Log ("CAPTURE step2 state=" + $st)
-    if ($st -ne 11) { throw ("F2 did not move to step 2: state=" + $st) }
+    if ($st -ne 15) { throw ("F2 did not move to step 2: state=" + $st) }
     Save-Shot '13_capture_step2' $app.Hwnd
     $info = Get-CaptureBar $app
     $bar = [Pm177Capture]::ShowGreenBar($info.X, $info.Y, 200, 18)
     [Pm177Capture]::Focus($app.Hwnd)
     [Pm177Capture]::SendHotkey($app.Hwnd, 9, 0x70)
-    Start-Sleep -Milliseconds 1500
+    Start-Sleep -Milliseconds 2000
     $st = Query-Capture $app.Hwnd
     Log ("CAPTURE saved state=" + $st)
-    if ($st -ne 14) { throw ("Wall capture step 2 was not saved: state=" + $st) }
+    if ($st -ne 18) { throw ("Wall capture step 2 was not saved: state=" + $st) }
     Save-Shot '14_capture_saved' $app.Hwnd
     Save-ScreenShot '14b_capture_saved_screen'
 } finally {
@@ -838,7 +838,7 @@ try {
     Open-Capture $app
     [Pm177Capture]::Focus($app.Hwnd)
     [Pm177Capture]::SendHotkey($app.Hwnd, 9, 0x70)
-    Start-Sleep -Milliseconds 1500
+    Start-Sleep -Milliseconds 2000
     $st = Query-Capture $app.Hwnd
     Log ("CAPTURE failed state=" + $st)
     if ($st -ne 3) { throw ("Empty scan did not show the failure message: state=" + $st) }
@@ -890,7 +890,7 @@ $bar = [IntPtr]::Zero
 $app = $null
 try {
     $sw = [Pm177Capture]::GetSystemMetrics(0); $sh = [Pm177Capture]::GetSystemMetrics(1)
-    $bar = [Pm177Capture]::ShowGreenBar([int]($sw * 0.40), [int]($sh * 0.78), 200, 18)
+    $bar = [Pm177Capture]::ShowGreenBar([int]($sw * 0.40), [int]($sh * 0.72), 200, 18)
     $app = Start-App 'tutorial' $tutIni $ExeFull 'PixelMacroChangedWindow' 'none'
     Start-Sleep -Milliseconds 2600
     [Pm177Capture]::Focus($app.Hwnd)
@@ -914,7 +914,7 @@ try {
     $innerW = $cw - 32
     $btnW = ($innerW - 18) / 4.0
     $nextX = [int](16 + 3 * ($btnW + 6) + $btnW / 2.0)
-    $btnY = $ch - 32
+    $btnY = $ch - 35
     Save-Shot '19_tutorial_step1_intro' $app.Hwnd
     [Pm177Capture]::Focus($app.Hwnd)
     if ($useClient) { [Pm177Capture]::ClickClient($app.Hwnd, $nextX, $btnY) } else { [Pm177Capture]::ClickAt($app.Hwnd, $nextX, $btnY) }

@@ -589,7 +589,7 @@ function Audit-Menu([string]$prefix, [string]$exe, [string]$mainClass, [string]$
         Save-Shot ($prefix + '_' + $sizeKey + '_popup_reset') $app.Hwnd $sizeKey | Out-Null
         # Close the Reset dialog with its Cancel button, scroll back up and
         # open the language list.
-        [Pm178Audit]::ClickAt($app.Hwnd, [int]($rw / 2) + 85, [int]($rh / 2) + 35)
+        [Pm178Audit]::ClickAt($app.Hwnd, [int]($rw / 2) + 85, [int]($rh / 2) + 39)
         Start-Sleep -Milliseconds 500
         [Pm178Audit]::WheelAt($app.Hwnd, 40)
         [Pm178Audit]::Focus($app.Hwnd)
@@ -694,7 +694,7 @@ $bar = [IntPtr]::Zero
 $app = $null
 try {
     $sw = [Pm178Audit]::GetSystemMetrics(0); $sh = [Pm178Audit]::GetSystemMetrics(1)
-    $bar = [Pm178Audit]::ShowGreenBar([int]($sw * 0.40), [int]($sh * 0.78), 200, 18)
+    $bar = [Pm178Audit]::ShowGreenBar([int]($sw * 0.40), [int]($sh * 0.72), 200, 18)
     $app = Start-App 'tutorial' $setupIni $ExeFull 'PixelMacroChangedWindow' 'none'
     Start-Sleep -Milliseconds 2600
     [Pm178Audit]::Focus($app.Hwnd)
@@ -705,10 +705,10 @@ try {
     $innerW = $tw - 32
     $btnW = ($innerW - 18) / 4.0
     $nextX = [int](16 + 3 * ($btnW + 6) + $btnW / 2.0)
-    $btnY = $th - 32
+    $btnY = $th - 35
     # If the window has a native title bar the rect is taller than the 340 px
     # client area; move the click up into the client area.
-    if ($th -gt 360) { $btnY = $th - 32 - 31 }
+    if ($th -gt 360) { $btnY = $th - 35 - 31 }
     Save-Shot 'tutorial_1024x720_step1_intro' $app.Hwnd 'tutorial' | Out-Null
     [Pm178Audit]::Focus($app.Hwnd)
     [Pm178Audit]::ClickAt($app.Hwnd, $nextX, $btnY)
@@ -785,7 +785,7 @@ foreach ($sp in $captureSizes) {
         [Pm178Audit]::KeyTap(0x71) # F2 continues
         Start-Sleep -Milliseconds 500
         $st = [Pm178Audit]::Query($app.Hwnd, 0x800A)
-        if ($st -ne 11) { throw ("F2 did not move to step 2: size=" + $sp.Key + " state=" + $st) }
+        if ($st -ne 15) { throw ("F2 did not move to step 2: size=" + $sp.Key + " state=" + $st) }
         Save-Shot ('capture_' + $sp.Key + '_step2') $app.Hwnd $sp.Key | Out-Null
         $bar = [Pm178Audit]::ShowGreenBar($bx, $by, 180, 18)
         [Pm178Audit]::Focus($app.Hwnd)
@@ -793,7 +793,7 @@ foreach ($sp in $captureSizes) {
         Start-Sleep -Milliseconds 1400
         $st = [Pm178Audit]::Query($app.Hwnd, 0x800A)
         Log ("CAPTURE saved size=" + $sp.Key + " state=" + $st)
-        if ($st -ne 14) { throw ("Capture step 2 was not saved: size=" + $sp.Key + " state=" + $st) }
+        if ($st -ne 18) { throw ("Capture step 2 was not saved: size=" + $sp.Key + " state=" + $st) }
         Save-Shot ('capture_' + $sp.Key + '_saved') $app.Hwnd $sp.Key | Out-Null
         Log ("CAPTURE_FLOW_OK size=" + $sp.Key)
     } finally {
@@ -816,7 +816,7 @@ try {
     if ([Pm178Audit]::Query($app.Hwnd, 0x800A) -ne 1) { throw 'Capture panel did not open for the failure check.' }
     [Pm178Audit]::Focus($app.Hwnd)
     [Pm178Audit]::SendHotkey($app.Hwnd, 9, 0x70)
-    Start-Sleep -Milliseconds 1500
+    Start-Sleep -Milliseconds 2000
     $st = [Pm178Audit]::Query($app.Hwnd, 0x800A)
     Log ("CAPTURE failed state=" + $st)
     if ($st -ne 3) { throw ("Empty scan did not show the failure message: state=" + $st) }

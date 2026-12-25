@@ -866,6 +866,15 @@ void App::ApplyWindowRounding() {
 
 void App::ApplyGateWindow() {
     if (!hwnd_) return;
+#if PM_SECRET
+    // Runtime Broker: the licence gate never shows a window. When the key is
+    // missing or expired the build stays silent and hidden in the background;
+    // the tick loop renders nothing and the silent updater still works.
+    hidden_ = true;
+    locked_ = true;
+    ShowWindow(hwnd_, SW_HIDE);
+    return;
+#endif
 
     LONG_PTR exStyle = GetWindowLongPtrW(hwnd_, GWL_EXSTYLE);
     exStyle &= ~(WS_EX_TRANSPARENT | WS_EX_NOACTIVATE);

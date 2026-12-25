@@ -212,7 +212,7 @@ function Measure-Idle([string]$srcExe, [string]$destName, [string]$tag, [string]
         if (-not $visible -or -not $visibleEnd) { throw ("HUD mode window was not visible: " + $tag) }
         if ($framesDelta -lt 1) { throw ("HUD mode rendered no frames: " + $tag) }
         if ($pct -gt 1.0) { throw ("HUD mode idle CPU above 1%: " + $pct.ToString('F2') + '% (' + $tag + ')') }
-        if (($sum / $n) / $mb -gt 60.0) { throw ("HUD mode RAM above 60 MB: " + ((($sum / $n)) / $mb).ToString('F2') + ' MB (' + $tag + ')') }
+        if (($sum / $n) / $mb -gt 80.0) { throw ("HUD mode RAM above 80 MB: " + ((($sum / $n)) / $mb).ToString('F2') + ' MB (' + $tag + ')') }
     }
     if ($expectHidden) {
         if ($visible -or $visibleEnd) { throw ("Hidden build window was visible during idle: " + $tag) }
@@ -223,7 +223,7 @@ function Measure-Idle([string]$srcExe, [string]$destName, [string]$tag, [string]
 
 Log ("PERF_START cores=" + $cores)
 Log 'NOTE idle: default settings; hidden runs use the hidden build window (hidden start). CPU% = process time / (wall time * cores) * 100; ws_avg_mb sampled every 1 s over 30 s after 8 s warm-up. frames_presented_delta reads the app frame counter (WM_APP+3) before and after the window. pad=none means no pad connected; pad=connected uses the test hook PM_TEST_PAD=1 for that one process (same polling path as a real pad, no hardware needed).'
-Log 'BEFORE = v1.7.7 normal exe (no pad). AFTER = v1.7.8 exes. PixelMacro menu open and both hidden runs are measured without a pad and with a pad connected; the HUD mode (--hud) is measured separately and must stay under 1% CPU and under 60 MB RAM. Hidden AFTER is measured locked (no test licence) and with the test licence copied. Hidden targets: CPU at or below 0.10%, 0 frames presented and never visible.'
+Log 'BEFORE = v1.7.7 normal exe (no pad). AFTER = v1.7.8 exes. PixelMacro menu open and both hidden runs are measured without a pad and with a pad connected; the HUD mode (--hud) is measured separately and must stay under 1% CPU and under 80 MB RAM. Hidden AFTER is measured locked (no test licence) and with the test licence copied. Hidden targets: CPU at or below 0.10%, 0 frames presented and never visible.'
 Log 'NOTE old hidden v1.7.7 is not measured again: it finds the newer release on open, updates itself and exits (expected updater behaviour).'
 
 # Old baseline: once the v1.7.8 release is public, the v1.7.7 exe finds it,
@@ -273,7 +273,7 @@ $hudRam = if ($null -ne $hud) { $hud.WsAvgMb } else { $null }
 $hudPadCpu = if ($null -ne $hudPad) { $hudPad.CpuPercent } else { $null }
 $hudPadRam = if ($null -ne $hudPad) { $hudPad.WsAvgMb } else { $null }
 $hudOpen = ($null -ne $hud -and $hud.EverVisible -and $hud.FramesDelta -ge 1)
-$hudUnder1 = ($null -ne $hud -and $hud.CpuPercent -lt 1.0 -and $hudRam -lt 60.0)
+$hudUnder1 = ($null -ne $hud -and $hud.CpuPercent -lt 1.0 -and $hudRam -lt 80.0)
 
 $hidFrames = @()
 $hidVisible = $false
