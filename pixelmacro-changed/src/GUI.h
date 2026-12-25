@@ -21,6 +21,7 @@ struct SectionUi {
     bool lastOpen = false;
     bool scrollPending = false; // opened by click: scroll the list to it once fully open
     float headerContentY = 0.0f; // header Y in the list's content space
+    std::string title; // translated section title (drawn in the sticky header)
 };
 
 struct GuiInputs {

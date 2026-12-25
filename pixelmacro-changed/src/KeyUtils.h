@@ -11,6 +11,9 @@ bool IsTriggerKeyBindable(UINT virtualKey);
 // Hotkeys use RegisterHotKey, so they must be keyboard keys.
 bool IsHotkeyKey(UINT virtualKey);
 
+// Mouse buttons (Left, Right, Middle, Mouse 4, Mouse 5).
+bool IsMouseBind(UINT virtualKey);
+
 bool IsTriggerKeyDown(UINT virtualKey);
 
 // Human-readable key name ("Left Shift", "Left Click", "Mouse 5", "0", ...).

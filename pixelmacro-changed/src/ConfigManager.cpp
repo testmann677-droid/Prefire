@@ -85,10 +85,11 @@ UINT ReadAutoPickBind(const wchar_t* section, const wchar_t* key, UINT fallback,
 }
 
 UINT ReadHotkey(const wchar_t* section, const wchar_t* key, UINT fallback, const std::wstring& path) {
+    // A hotkey slot takes a keyboard key, a mouse button or a controller button.
     const int value = ReadInt(section, key, static_cast<int>(fallback), path);
-    if (value <= 0 || value > 0xFF) return fallback;
-    const UINT vk = static_cast<UINT>(value);
-    return IsHotkeyKey(vk) ? vk : fallback;
+    if (value <= 0) return fallback;
+    const UINT bind = static_cast<UINT>(value);
+    return IsBindBindable(bind) ? bind : fallback;
 }
 
 } // namespace
@@ -272,9 +273,12 @@ bool ConfigManager::Load(AppConfig& cfg) const {
     // The Auto Pick trigger accepts a keyboard key (stored in [Hotkeys]) or a
     // controller button. Older files only hold a keyboard key.
     loaded.hkAutoPick = ReadAutoPickBind(L"Hotkeys", L"AutoPick", kDefaultHkAutoPick, path_);
+    loaded.padLayout = std::clamp(ReadInt(L"Controller", L"Layout", 0, path_), 0, 1);
+    loaded.tutorialDevice = std::clamp(ReadInt(L"Ui", L"TutorialDevice", 0, path_), 0, 1);
 
     loaded.configured = loaded.configured && loaded.target[0].set && loaded.target[1].set;
     ClampConfig(loaded);
+    PadSetLayout(loaded.padLayout);
     cfg = loaded;
     return true;
 }
@@ -374,6 +378,8 @@ bool ConfigManager::Save(const AppConfig& cfg, std::string& error) const {
     writeInt(L"Ui", L"SecContent", cfg.secContent ? 1 : 0);
     writeInt(L"Ui", L"UpdateChoice", cfg.updateChoice);
     writeInt(L"Ui", L"InstallHidden", cfg.installHidden ? 1 : 0);
+    writeInt(L"Ui", L"TutorialDevice", cfg.tutorialDevice);
+    writeInt(L"Controller", L"Layout", cfg.padLayout);
 
     writeInt(L"Hotkeys", L"Arm", static_cast<int>(cfg.hkArm));
     writeInt(L"Hotkeys", L"Menu", static_cast<int>(cfg.hkMenu));

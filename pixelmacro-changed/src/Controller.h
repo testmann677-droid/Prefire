@@ -45,6 +45,11 @@ inline PadButton PadButtonOf(UINT bind) {
 
 inline UINT PadBit(PadButton button) { return 1u << (static_cast<int>(button) - 1); }
 
+// Controller naming layout preset: 0 = PS5 (DualSense names), 1 = Xbox names.
+enum class PadLayout : int { PS5 = 0, Xbox = 1 };
+void PadSetLayout(int layout); // 0 = PS5, 1 = Xbox
+int PadGetLayout();
+
 // True for any bind a keybind slot can hold: a keyboard key, a mouse button or
 // a controller button. Escape cannot be bound.
 bool IsBindBindable(UINT bind);
@@ -68,6 +73,11 @@ bool PadConnected();
 // Current controller buttons as a bitmask of PadBit(button). Safe to read from
 // any thread; it only returns the snapshot filled by PadTick.
 UINT PadMask();
+
+// Fast pad poll for the macro engine loop: refreshes the button snapshot for
+// XInput pads that are already connected, with no probing and no DirectInput
+// work. Does nothing when no pad is connected or in test mode.
+void PadEnginePoll();
 
 // Poll the controller. Call this ONLY from the normal app tick. When no pad is
 // present it only probes now and then and reads nothing else. When a pad is

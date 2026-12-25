@@ -1,6 +1,7 @@
 #include <windows.h>
 
 1 ICON "app.ico"
+101 RCDATA "ViGEmClient.dll"
 
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION 2,0,0,0

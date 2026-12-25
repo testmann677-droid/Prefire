@@ -144,6 +144,10 @@ struct AppConfig {
     int panelY = 16;
 
     Lang language = Lang::EN;
+    // Controller naming preset: 0 = PS5 (DualSense names), 1 = Xbox names.
+    int padLayout = 0;
+    // Tutorial first question: 0 = keyboard and mouse, 1 = controller.
+    int tutorialDevice = 0;
     bool tutorialDone = false; // setup wizard done
     // Setup wizard window position. -1 means the default centred position.
     int setupX = -1;
@@ -408,15 +412,18 @@ inline void ClampConfig(AppConfig& c) {
         (!IsPadBind(c.hkAutoPick) && !IsHotkeyKey(c.hkAutoPick))) {
         c.hkAutoPick = kDefaultHkAutoPick;
     }
-    // Other hotkeys are keyboard keys only.
-    if (!IsHotkeyKey(c.hkArm)) c.hkArm = kDefaultHkArm;
-    if (!IsHotkeyKey(c.hkMenu)) c.hkMenu = kDefaultHkMenu;
-    if (!IsHotkeyKey(c.hkBox)) c.hkBox = kDefaultHkBox;
-    if (!IsHotkeyKey(c.hkPick1)) c.hkPick1 = kDefaultHkPick1;
-    if (!IsHotkeyKey(c.hkPick2)) c.hkPick2 = kDefaultHkPick2;
-    if (!IsHotkeyKey(c.hkHide)) c.hkHide = kDefaultHkHide;
-    if (!IsHotkeyKey(c.hkInvis)) c.hkInvis = kDefaultHkInvis;
-    if (!IsHotkeyKey(c.hkHudLock)) c.hkHudLock = kDefaultHkHudLock;
+    // Every other hotkey also takes a keyboard key, a mouse button or a
+    // controller button. Pad and mouse hotkeys are polled by the app.
+    if (!IsBindBindable(c.hkArm)) c.hkArm = kDefaultHkArm;
+    if (!IsBindBindable(c.hkMenu)) c.hkMenu = kDefaultHkMenu;
+    if (!IsBindBindable(c.hkBox)) c.hkBox = kDefaultHkBox;
+    if (!IsBindBindable(c.hkPick1)) c.hkPick1 = kDefaultHkPick1;
+    if (!IsBindBindable(c.hkPick2)) c.hkPick2 = kDefaultHkPick2;
+    if (!IsBindBindable(c.hkHide)) c.hkHide = kDefaultHkHide;
+    if (!IsBindBindable(c.hkInvis)) c.hkInvis = kDefaultHkInvis;
+    if (!IsBindBindable(c.hkHudLock)) c.hkHudLock = kDefaultHkHudLock;
+    c.padLayout = std::clamp(c.padLayout, 0, 1);
+    c.tutorialDevice = std::clamp(c.tutorialDevice, 0, 1);
 
     const int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
     const int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
@@ -496,7 +503,8 @@ inline bool SameSettings(const AppConfig& a, const AppConfig& b) {
            a.box.right == b.box.right && a.box.bottom == b.box.bottom &&
            a.drawBox == b.drawBox && a.configured == b.configured &&
            a.panelX == b.panelX && a.panelY == b.panelY &&
-           a.language == b.language && a.tutorialDone == b.tutorialDone &&
+           a.language == b.language && a.padLayout == b.padLayout &&
+           a.tutorialDevice == b.tutorialDevice && a.tutorialDone == b.tutorialDone &&
            a.setupX == b.setupX && a.setupY == b.setupY &&
            a.analyzerX == b.analyzerX && a.analyzerY == b.analyzerY &&
            a.analyzerBox.left == b.analyzerBox.left && a.analyzerBox.top == b.analyzerBox.top &&

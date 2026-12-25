@@ -59,6 +59,8 @@ bool IsHotkeyKey(UINT vk) {
     return true;
 }
 
+bool IsMouseBind(UINT vk) { return IsMouseButton(vk); }
+
 bool IsTriggerKeyDown(UINT vk) {
     if (!IsTriggerKeyBindable(vk)) return false;
     return (GetAsyncKeyState(static_cast<int>(vk)) & 0x8000) != 0;

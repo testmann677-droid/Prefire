@@ -11,6 +11,7 @@
 #include "InputSimulator.h"
 #include "Types.h"
 #include "Update.h"
+#include "ViGEmOut.h"
 
 #include <windows.h>
 #include <timeapi.h>
@@ -245,9 +246,9 @@ void TestDefaults(Report& report) {
     bad.hideFromTaskbar = true;
     bad.hideToTray = true;
     bad.trackerRounding = -5;
-    bad.hkArm = VK_LBUTTON; // mouse cannot be a hotkey
-    bad.hkInvis = VK_LBUTTON;
-    bad.hkAutoPick = VK_LBUTTON;
+    bad.hkArm = 0; // zero is not a bindable key or button -> default
+    bad.hkInvis = 0;
+    bad.hkAutoPick = 0;
     bad.shootKey = 0x01;    // left click is allowed as a trigger
     bad.boxThickness = 0;
     ClampConfig(bad);
@@ -852,7 +853,7 @@ void TestUpdate(Report& report) {
     UpdateInfo bad;
     report.Check("update_parse_release_no_asset_fails",
                  !ParseLatestReleaseJson("{\"tag_name\":\"v1.7.4\",\"assets\":[]}", bad));
-    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.8",
+    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.9",
                  std::string("version=") + CurrentVersion());
     report.Check("update_asset_names", ExeAssetName() == "PixelMacro.exe" && NewExeName() == "PixelMacro.new.exe",
                  ExeAssetName() + " " + NewExeName());
@@ -879,17 +880,23 @@ void TestController(Report& report) {
                  PadBind(PadButton::RT) > 0xFF && IsPadBind(PadBind(PadButton::RT)) &&
                      !IsPadBind(VK_F1) && IsBindBindable(PadBind(PadButton::RT)) &&
                      IsBindBindable(VK_F1) && !IsBindBindable(0) && !IsPadBind(0));
-    report.Check("controller_button_names_clear",
-                 PadButtonName(PadButton::RT) == "RT / R2" &&
-                     PadButtonName(PadButton::LT) == "LT / L2" &&
-                     PadButtonName(PadButton::Triangle) == "Triangle / Y" &&
-                     PadButtonName(PadButton::Cross) == "Cross / A" &&
-                     PadButtonName(PadButton::Square) == "Square / X" &&
-                     PadButtonName(PadButton::Circle) == "Circle / B" &&
-                     PadButtonName(PadButton::DpadUp) == "D-pad Up" &&
-                     BindName(PadBind(PadButton::RT)) == "RT / R2" &&
-                     BindName(VK_F1) == VirtualKeyName(VK_F1) &&
-                     BindName(0) == "Not set");
+    PadSetLayout(0);
+    const bool ps5Names = PadButtonName(PadButton::RT) == "R2" && PadButtonName(PadButton::LT) == "L2" &&
+                          PadButtonName(PadButton::Triangle) == "Triangle" && PadButtonName(PadButton::Cross) == "Cross" &&
+                          PadButtonName(PadButton::Square) == "Square" && PadButtonName(PadButton::Circle) == "Circle" &&
+                          PadButtonName(PadButton::L1) == "L1" && PadButtonName(PadButton::R1) == "R1" &&
+                          PadButtonName(PadButton::Share) == "Create" && PadButtonName(PadButton::Options) == "Options" &&
+                          PadButtonName(PadButton::DpadUp) == "D-pad Up" &&
+                          BindName(PadBind(PadButton::RT)) == "R2" && BindName(VK_F1) == VirtualKeyName(VK_F1) &&
+                          BindName(0) == "Not set";
+    PadSetLayout(1);
+    const bool xboxNames = PadButtonName(PadButton::RT) == "RT" && PadButtonName(PadButton::LT) == "LT" &&
+                           PadButtonName(PadButton::Triangle) == "Y" && PadButtonName(PadButton::Cross) == "A" &&
+                           PadButtonName(PadButton::Square) == "X" && PadButtonName(PadButton::Circle) == "B" &&
+                           PadButtonName(PadButton::L1) == "LB" && PadButtonName(PadButton::R1) == "RB" &&
+                           PadButtonName(PadButton::Share) == "View" && PadButtonName(PadButton::Options) == "Menu";
+    PadSetLayout(0);
+    report.Check("controller_button_names_clear", ps5Names && xboxNames);
     report.Check("controller_bind_value_layout",
                  PadBind(PadButton::Cross) == kPadBindBase + 1 &&
                      PadBind(PadButton::DpadRight) == kPadBindBase + 16 &&
@@ -1118,10 +1125,14 @@ int RunConfigTest(const std::wstring& directory, const std::wstring& outputPath)
                      iniPad.find("StairKey=" + std::to_string(PadBind(PadButton::L3))) != std::string::npos &&
                      iniPad.find("ExperimentalBuild=1") != std::string::npos,
                  "expected StairKey=" + std::to_string(PadBind(PadButton::L3)));
-    report.Check("controller_bind_names_in_ui",
-                 BindName(back.wallKey) == "RT / R2" && BindName(back.placeKey) == "Triangle / Y" &&
-                     BindName(back.stairKey) == "L3" && BindName(back.coneKey) == "R3" &&
-                     BindName(back.floorKey) == "L1 / LB");
+    PadSetLayout(0);
+    const bool uiPs5 = BindName(back.wallKey) == "R2" && BindName(back.placeKey) == "Triangle" &&
+                       BindName(back.stairKey) == "L3" && BindName(back.coneKey) == "R3" && BindName(back.floorKey) == "L1";
+    PadSetLayout(1);
+    const bool uiXbox = BindName(back.wallKey) == "RT" && BindName(back.placeKey) == "Y" &&
+                        BindName(back.stairKey) == "L3" && BindName(back.coneKey) == "R3" && BindName(back.floorKey) == "LB";
+    PadSetLayout(0);
+    report.Check("controller_bind_names_in_ui", uiPs5 && uiXbox);
     cfg.shootKey = VK_LBUTTON;
     cfg.wallKey = kDefaultWallKey;
     cfg.placeKey = kDefaultPlaceKey;
@@ -1412,6 +1423,10 @@ int RunBenchmark(const std::wstring& outputPath) {
     report.text += "PixelMacro speed benchmark (synthetic frames, measured on this machine)\n";
 
     timeBeginPeriod(1);
+    // Test hooks: synthetic pad input and virtual pad output counting. Set
+    // before the engine starts, because both are cached on first use.
+    _putenv_s("PM_TEST_PAD", "1");
+    _putenv_s("PM_TEST_VIGEM", "1");
 
     const int W = 980;
     const int H = 821;
@@ -1664,6 +1679,120 @@ int RunBenchmark(const std::wstring& outputPath) {
     };
     const E2eStats e2eNew = measureE2e(kDefaultScanIntervalMs, 25, "new_4ms");
     const E2eStats e2eOld = measureE2e(16, 12, "oldref16_16ms");
+
+    // 6) Press-to-output delay: the time from a trigger press (keyboard key or
+    // controller button) while the macro is armed to the game input arriving
+    // (left click for keyboard, virtual pad report for controller). Both use
+    // the same engine loop and the same scan.
+    struct PressStats {
+        int trials = 0;
+        int fired = 0;
+        double avg = 0.0;
+        double best = 0.0;
+        double worst = 0.0;
+    };
+    auto measurePress = [&](bool pad, int trials, const char* name) {
+        PressStats stats;
+        stats.trials = trials;
+        AppConfig ecfg;
+        ecfg.target[0] = green;
+        ecfg.target[1] = orange;
+        ecfg.configured = true;
+        ecfg.tolerance = 0;
+        ecfg.triggerDelayMs = 0;
+        ecfg.missThresholdEnabled = false;
+        ecfg.missThreshold = 1;
+        ecfg.pumpAfterKill = false;
+        ecfg.singleShot = false;
+        ecfg.scanIntervalMs = kDefaultScanIntervalMs;
+        ecfg.box = e2eBox;
+        ecfg.autoShootKey = 0;
+        ecfg.autoWallKey = pad ? PadBind(PadButton::L1) : VK_F12;   // trigger press
+        ecfg.shootKey = pad ? PadBind(PadButton::RT) : VK_LBUTTON;  // game input
+        ecfg.wallKey = pad ? PadBind(PadButton::L2) : VK_F11;
+        ecfg.wallDelayMs = 0;
+        ecfg.placeKey = 0;
+        ecfg.pumpKey = 0;
+
+        source.SetShow(false);
+        SetFrameSource(&source);
+        MacroEngine e2e;
+        e2e.SetConfig(ecfg);
+        e2e.Start(nullptr);
+        Sleep(30);
+        e2e.SetEnabled(true);
+        std::vector<double> samples;
+        for (int trial = 0; trial < trials; ++trial) {
+            // Colours lost: the engine rearms for the next press.
+            source.SetShow(false);
+            Sleep(360);
+            while (!pad && (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0) Sleep(5);
+            source.SetShow(true);
+            Sleep(60);
+            const int countBefore = VigemSendCount();
+            std::atomic<bool> ready{false};
+            std::atomic<bool> stopWatch{false};
+            std::atomic<long long> outNs{-1};
+            std::thread watcher([&]() {
+                ready.store(true, std::memory_order_release);
+                while (!stopWatch.load(std::memory_order_relaxed)) {
+                    const bool hit = pad ? (VigemSendCount() != countBefore)
+                                         : ((GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0);
+                    if (hit) {
+                        outNs.store(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                        Clock::now().time_since_epoch())
+                                        .count(),
+                                    std::memory_order_release);
+                        break;
+                    }
+                    YieldProcessor();
+                }
+            });
+            while (!ready.load(std::memory_order_acquire)) YieldProcessor();
+            const auto pressAt = Clock::now();
+            if (pad) PadTestSetButton(static_cast<int>(PadButton::L1), true);
+            else pressKey(VK_F12, true);
+            const auto deadline = Clock::now() + std::chrono::milliseconds(1500);
+            while (outNs.load(std::memory_order_acquire) < 0 && Clock::now() < deadline) Sleep(0);
+            stopWatch.store(true, std::memory_order_relaxed);
+            watcher.join();
+            if (pad) PadTestSetButton(static_cast<int>(PadButton::L1), false);
+            else pressKey(VK_F12, false);
+            const long long ns = outNs.load(std::memory_order_acquire);
+            if (ns >= 0) {
+                const auto outAt = Clock::time_point(std::chrono::nanoseconds(ns));
+                samples.push_back(std::chrono::duration<double, std::milli>(outAt - pressAt).count());
+                ++stats.fired;
+            }
+            Sleep(380);
+        }
+        e2e.SetEnabled(false);
+        e2e.Stop();
+        SetFrameSource(nullptr);
+        source.SetShow(false);
+        PadTestSetButton(0, false);
+        if (!samples.empty()) {
+            double sum = 0.0;
+            stats.worst = samples[0];
+            stats.best = samples[0];
+            for (const double v : samples) {
+                sum += v;
+                stats.worst = std::max(stats.worst, v);
+                stats.best = std::min(stats.best, v);
+            }
+            stats.avg = sum / static_cast<double>(samples.size());
+        }
+        char line[512]{};
+        std::snprintf(line, sizeof(line), "bench_press_%s_trials=%d fired=%d avg_ms=%.2f min_ms=%.2f max_ms=%.2f\n",
+                      name, stats.trials, stats.fired, stats.avg, stats.best, stats.worst);
+        report.text += line;
+        return stats;
+    };
+    const PressStats pressKb = measurePress(false, 20, "keyboard_to_click");
+    const PressStats pressPad = measurePress(true, 20, "pad_to_pad");
+    const bool pressAllFired = pressKb.fired == pressKb.trials && pressPad.fired == pressPad.trials;
+    const bool padNotSlower = pressAllFired && pressPad.avg <= pressKb.avg;
+    report.text += "bench_press_pad_not_slower_than_keyboard=" + std::string(padNotSlower ? "yes" : "no") + "\n";
     report.text += "bench_e2e_note=old exe cannot run headless on this runner (it needs GUI key entry and DXGI "
                    "Desktop Duplication), so the old reference is the same engine, state machine and click path "
                    "with the old 16 ms loop; frames are synthetic (green+orange blocks inside the scan box)\n";
@@ -1702,6 +1831,11 @@ int RunBenchmark(const std::wstring& outputPath) {
     report.Check("bench_e2e_new_click_faster_than_oldref16",
                  e2eNew.avg < e2eOld.avg,
                  Num(e2eNew.avg, 2) + " ms vs " + Num(e2eOld.avg, 2) + " ms");
+    report.Check("bench_press_all_inputs_fired", pressAllFired,
+                 std::to_string(pressKb.fired) + "/" + std::to_string(pressKb.trials) + " vs " +
+                     std::to_string(pressPad.fired) + "/" + std::to_string(pressPad.trials));
+    report.Check("bench_press_pad_faster_or_equal_keyboard", padNotSlower,
+                 Num(pressPad.avg, 2) + " ms vs " + Num(pressKb.avg, 2) + " ms");
     report.text += "RESULT: " + std::to_string(report.passed) + " passed, " +
                    std::to_string(report.failures) + " failed\n";
     WriteOut(outputPath, report.text);

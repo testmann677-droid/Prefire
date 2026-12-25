@@ -1,5 +1,7 @@
 #include "InputSimulator.h"
 
+#include "ViGEmOut.h"
+
 #include <windows.h>
 
 namespace pm {
@@ -57,40 +59,82 @@ bool TapVirtualKey(UINT virtualKey, std::string& error) {
     return SendVirtualKey(virtualKey, false, error);
 }
 
-bool FireMacro(MacroPattern pattern, UINT shootKey, UINT wallKey, int wallDelayMs, bool pumpAfterKill,
-               int pumpDelayMs, UINT pumpKey, std::string& error) {
+bool SendBind(UINT bind, UINT defaultKey, bool down, std::string& error) {
+    if (IsPadBind(bind)) {
+        // Controller button output goes to the game through the virtual pad
+        // (ViGEmBus driver + ViGEmClient).
+        VigemEnsurePlugged();
+        std::string padError;
+        if (VigemSendButton(PadButtonOf(bind), down, padError)) {
+            error.clear();
+            return true;
+        }
+        // No driver: fall back to the slot's default keyboard/mouse key so the
+        // macro keeps working. The clear driver message stays in `error`.
+        std::string keyError;
+        if (SendVirtualKey(defaultKey, down, keyError)) {
+            error = padError;
+            return true;
+        }
+        error = padError;
+        return false;
+    }
+    return SendVirtualKey(bind != 0 ? bind : defaultKey, down, error);
+}
+
+bool TapBind(UINT bind, UINT defaultKey, std::string& error) {
+    std::string warn;
+    if (!SendBind(bind, defaultKey, true, error)) return false;
+    if (!error.empty()) warn = error;
+    Sleep(12);
+    if (!SendBind(bind, defaultKey, false, error)) return false;
+    if (!error.empty() && warn.empty()) warn = error;
+    error = warn;
+    return true;
+}
+
+bool FireMacro(MacroPattern pattern, UINT shootBind, UINT wallBind, int wallDelayMs, bool pumpAfterKill,
+               int pumpDelayMs, UINT pumpBind, std::string& error) {
     error.clear();
     if (pattern == MacroPattern::None) {
         error = "No trigger key is held.";
         return false;
     }
-    if (shootKey == 0) {
+    if (shootBind == 0) {
         error = "The Shoot keybind is not set.";
         return false;
     }
-    if (pattern == MacroPattern::Combo && wallKey == 0) {
+    if (pattern == MacroPattern::Combo && wallBind == 0) {
         error = "The Wall keybind is not set.";
         return false;
     }
 
-    // Click a shot of the user's Shoot keybind first (down, 10 ms, up).
-    // Combo uses the same shot and then taps the Wall keybind after the
+    // Click a shot of the user's Shoot bind first (down, 10 ms, up).
+    // Combo uses the same shot and then taps the Wall/build bind after the
     // user's delay. Shoot is never held across the Wall tap.
-    if (!SendVirtualKey(shootKey, true, error)) return false;
+    std::string warn;
+    if (!SendBind(shootBind, kDefaultShootKey, true, error)) return false;
+    if (!error.empty()) warn = error;
     Sleep(10);
-    if (!SendVirtualKey(shootKey, false, error)) return false;
+    if (!SendBind(shootBind, kDefaultShootKey, false, error)) return false;
+    if (!error.empty() && warn.empty()) warn = error;
 
     if (pattern == MacroPattern::Combo) {
         const int delay = wallDelayMs < 0 ? 0 : (wallDelayMs > 100 ? 100 : wallDelayMs);
         if (delay > 0) Sleep(static_cast<DWORD>(delay));
-        if (!TapVirtualKey(wallKey, error)) return false;
+        if (!TapBind(wallBind, kDefaultWallKey, error)) return false;
+        if (!error.empty() && warn.empty()) warn = error;
     }
 
-    if (pumpAfterKill && pumpKey != 0) {
+    if (pumpAfterKill && pumpBind != 0) {
         const int delay = pumpDelayMs < 0 ? 0 : pumpDelayMs;
         if (delay > 0) Sleep(static_cast<DWORD>(delay));
-        if (!TapVirtualKey(pumpKey, error)) return false;
+        if (!TapBind(pumpBind, kDefaultPumpKey, error)) return false;
+        if (!error.empty() && warn.empty()) warn = error;
     }
+    // A fallback key may have been sent instead of the pad button; keep that
+    // clear message so the menu can show it.
+    error = warn;
     return true;
 }
 

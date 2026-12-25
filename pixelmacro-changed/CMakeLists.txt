@@ -34,6 +34,7 @@ set(PM_COMMON_SOURCES
     src/InputSimulator.cpp
     src/KeyUtils.cpp
     src/Controller.cpp
+    src/ViGEmOut.cpp
     src/HotkeyManager.cpp
     src/MacroEngine.cpp
     src/ScanBoxOverlay.cpp

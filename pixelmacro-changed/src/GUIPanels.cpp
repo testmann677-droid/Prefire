@@ -121,7 +121,7 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         break;
     case kTutorialKeybinds:
         titleId = S_TUTORIAL_KEYS_TITLE;
-        bodyId = S_TUTORIAL_KEYS_BODY;
+        bodyId = (cfg.tutorialDevice == 1) ? S_TUT_KEYS_PAD_BODY : S_TUTORIAL_KEYS_BODY;
         break;
     case kTutorialDetect:
         titleId = S_TUTORIAL_DETECT_TITLE;
@@ -150,7 +150,38 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         ImGui::PopTextWrapPos();
     }
 
-    if (step == kTutorialLanguage) {
+    if (step == kTutorialIntro) {
+        // First question: keyboard and mouse or controller. The keybind step
+        // then shows the matching slots.
+        ImGui::Dummy(ImVec2(0.0f, 12.0f * scale_));
+        ImGui::PushStyleColor(ImGuiCol_Text, kText);
+        ImGui::TextUnformatted(T(S_TUT_DEVICE_Q));
+        ImGui::PopStyleColor();
+        ImGui::Dummy(ImVec2(0.0f, 4.0f * scale_));
+        const float gap = 8.0f * scale_;
+        const float btnW = std::max(1.0f, (innerW - gap) * 0.5f);
+        const float btnH = 36.0f * scale_;
+        for (int i = 0; i < 2; ++i) {
+            if (i == 1) ImGui::SameLine(0.0f, gap);
+            const bool selected = cfg.tutorialDevice == i;
+            const std::string full = T(i == 0 ? S_DEVICE_KB : S_DEVICE_PAD);
+            const std::string shown = ElideText(full, std::max(1.0f, btnW - 14.0f * scale_), font, fs);
+            ImGui::PushID(100 + i);
+            if (selected) PushAccentButton();
+            if (ImGui::Button(shown.c_str(), ImVec2(btnW, btnH))) cfg.tutorialDevice = i;
+            if (selected) PopAccentButton();
+            ImGui::PopID();
+            if (ImGui::IsItemHovered()) buttonHovered = true;
+            if (shown != full && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", full.c_str());
+        }
+    } else if (step == kTutorialKeybinds && cfg.tutorialDevice == 1) {
+        // Controller keybinds: the pad buttons used in game.
+        ImGui::Dummy(ImVec2(0.0f, 6.0f * scale_));
+        DrawKeybindRow(cfg, T(S_SHOOT_KEY), cfg.shootKey, 0, false, in);
+        DrawKeybindRow(cfg, T(S_WALL_KEY), cfg.wallKey, 1, false, in);
+        DrawKeybindRow(cfg, T(S_PLACE_KEY), cfg.placeKey, 2, false, in);
+        DrawKeybindRow(cfg, T(S_PUMP_KEY), cfg.pumpKey, 3, false, in);
+    } else if (step == kTutorialLanguage) {
         ImGui::Dummy(ImVec2(0.0f, 14.0f * scale_));
         const float gap = 8.0f * scale_;
         const float btnW = std::max(1.0f, (innerW - gap) * 0.5f);
@@ -202,6 +233,30 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered()) buttonHovered = true;
         if (detectShown != detectFull && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", detectFull.c_str());
+    } else if (step == kTutorialResult) {
+        // Clear success mark: green circle with a check when both wall
+        // colours are set, orange cross otherwise.
+        const bool ok = cfg.target[0].set && cfg.target[1].set;
+        ImGui::Dummy(ImVec2(0.0f, 10.0f * scale_));
+        const ImVec2 cp = ImGui::GetCursorScreenPos();
+        const float r = 15.0f * scale_;
+        const float cy = cp.y + r;
+        if (ok) {
+            dl->AddCircleFilled(ImVec2(cp.x + r, cy), r, ImGui::GetColorU32(ImVec4(0.42f, 0.82f, 0.50f, 1.0f)));
+            const ImU32 tick = ImGui::GetColorU32(ImVec4(0.05f, 0.10f, 0.06f, 1.0f));
+            dl->AddLine(ImVec2(cp.x + r - 7.0f * scale_, cy + 0.5f * scale_), ImVec2(cp.x + r - 2.0f * scale_, cy + 5.5f * scale_), tick,
+                        2.8f * scale_);
+            dl->AddLine(ImVec2(cp.x + r - 2.0f * scale_, cy + 5.5f * scale_), ImVec2(cp.x + r + 7.0f * scale_, cy - 5.5f * scale_), tick,
+                        2.8f * scale_);
+        } else {
+            dl->AddCircleFilled(ImVec2(cp.x + r, cy), r, ImGui::GetColorU32(kWarn));
+            const ImU32 cross = ImGui::GetColorU32(ImVec4(0.10f, 0.08f, 0.06f, 1.0f));
+            dl->AddLine(ImVec2(cp.x + r - 5.5f * scale_, cy - 5.5f * scale_), ImVec2(cp.x + r + 5.5f * scale_, cy + 5.5f * scale_), cross,
+                        2.6f * scale_);
+            dl->AddLine(ImVec2(cp.x + r + 5.5f * scale_, cy - 5.5f * scale_), ImVec2(cp.x + r - 5.5f * scale_, cy + 5.5f * scale_), cross,
+                        2.6f * scale_);
+        }
+        ImGui::Dummy(ImVec2(0.0f, r * 2.0f));
     }
 
     // Footer: Back, Replay tutorial, Skip and Next (Finish on the last step).
@@ -510,6 +565,19 @@ void GUI::DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     const float fontS = ImGui::GetFontSize();
     const float baseFs = ImGui::GetStyle().FontSizeBase;
     const float spacingX = ImGui::GetStyle().ItemSpacing.x;
+
+    // Licence information lives in the HUD only: plan and countdown at the
+    // top of the HUD card.
+    if (in.licensePlan && *in.licensePlan) {
+        const float licFs = baseFs * 0.84f;
+        const std::string licFull = in.licenseSeconds < 0.0 ? Fmt1(S_KEY_NEVER, in.licensePlan)
+                                                            : Fmt1(S_KEY_TIME_LEFT, Clock(in.licenseSeconds));
+        const std::string licText = ElideText(licFull, availW, font, licFs);
+        const ImVec2 lp = ImGui::GetCursorScreenPos();
+        const ImVec4 licCol = (in.licenseSeconds >= 0.0 && in.licenseSeconds < 60.0) ? kWarn : kMuted;
+        dl->AddText(font, licFs, lp, ImGui::GetColorU32(licCol), licText.c_str());
+        ImGui::Dummy(ImVec2(0.0f, licFs + 4.0f * scale_));
+    }
 
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
     const float availW = std::max(1.0f, ImGui::GetContentRegionAvail().x);

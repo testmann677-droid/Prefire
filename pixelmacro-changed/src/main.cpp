@@ -21,6 +21,7 @@
 #include "Invis.h"
 #include "License.h"
 #include "MacroEngine.h"
+#include "ViGEmOut.h"
 #include "ScanBoxOverlay.h"
 #include "ScreenColorPicker.h"
 #include "Selftest.h"
@@ -302,6 +303,7 @@ private:
     void ApplyBestSettings();
     void CloseSetup(bool finished);
     void ProcessHotkeys();
+    void RequestHotkey(int id);
     void ProcessAnalyzerKeys();
     void ResetAnalyzerKeyEdges();
     void ApplyGuiOutputs(const GuiOutputs& outputs);
@@ -344,6 +346,7 @@ private:
     bool analyzerFound_ = false;
     long long analyzerStartMs_ = 0;
     UINT prevPadMask_ = 0;      // controller buttons seen in the last app tick
+    bool mouseHkPrev_[9] = {};  // mouse-button hotkey state from the last tick
     bool continueKeyPrev_ = false; // F2 key edge while the capture panel is open
     bool wantAutoArm_ = false;
     bool clickThrough_ = false;
@@ -1599,8 +1602,27 @@ void App::CloseSetup(bool finished) {
     SaveConfig(false);
 }
 
+// One hotkey action, used by the keyboard hotkey message and by controller and
+// mouse button hotkeys from the app poll.
+void App::RequestHotkey(int id) {
+    switch (id) {
+    case HotkeyManager::kToggleMacro: requestToggle_ = true; break;
+    case HotkeyManager::kToggleBox: requestBox_ = true; break;
+    case HotkeyManager::kPick1: requestPickSlot_ = 0; break;
+    case HotkeyManager::kPick2: requestPickSlot_ = 1; break;
+    case HotkeyManager::kToggleMenu: requestMenu_ = true; break;
+    case HotkeyManager::kHideAll: requestHide_ = true; break;
+    case HotkeyManager::kInvis: requestInvis_ = true; break;
+    case HotkeyManager::kHudLock: requestHudLock_ = true; break;
+    case HotkeyManager::kAutoPick: requestAutoPick_ = true; break;
+    default: break;
+    }
+}
+
 // Pad button edges seen in this app tick. A button pressed while a bind slot
 // is listening goes into the slot; otherwise it runs the matching action.
+// Controller buttons and mouse buttons in hotkey slots run the same actions as
+// the keyboard hotkeys (those arrive through WM_HOTKEY).
 void App::ProcessHotkeys() {
     const UINT padNow = PadMask();
     const UINT padPressed = padNow & ~prevPadMask_;
@@ -1625,19 +1647,19 @@ void App::ProcessHotkeys() {
         requestHudLock_ = false;
         return;
     }
-    if (padPressed != 0) {
-        const auto hit = [padPressed](UINT bind) {
-            return IsPadBind(bind) && (padPressed & PadBit(PadButtonOf(bind))) != 0;
-        };
-        const bool autoPickHit = hit(cfg_.hkAutoPick);
-        const bool continueHit = hit(kCaptureContinueKey);
-        if (analyzerActive_) {
-            // The capture flow uses F1 (scan / retry) and F2 (continue) only.
-            if (continueHit && AnalyzerCanContinue(analyzerStatus_)) ContinueAnalyzer();
-            else if (autoPickHit) TriggerAnalyzer();
-        } else if (autoPickHit) {
-            TriggerAnalyzer();
+    const UINT hotkeyBinds[9] = {cfg_.hkArm, cfg_.hkMenu, cfg_.hkBox, cfg_.hkPick1, cfg_.hkPick2,
+                                 cfg_.hkHide, cfg_.hkInvis, cfg_.hkHudLock, cfg_.hkAutoPick};
+    for (int i = 0; i < 9; ++i) {
+        const UINT bind = hotkeyBinds[i];
+        bool pressed = false;
+        if (IsPadBind(bind)) {
+            pressed = (padPressed & PadBit(PadButtonOf(bind))) != 0;
+        } else if (IsMouseBind(bind)) {
+            const bool down = (GetAsyncKeyState(static_cast<int>(bind)) & 0x8000) != 0;
+            pressed = down && !mouseHkPrev_[i];
+            mouseHkPrev_[i] = down;
         }
+        if (pressed) RequestHotkey(i + 1);
     }
     if (requestHide_.exchange(false)) {
         ToggleHidden();
@@ -2061,6 +2083,7 @@ void App::Tick() {
 
     // Controller poll: only here in the normal app tick. With no pad
     // connected PadTick only probes now and then and reads nothing else.
+    PadSetLayout(cfg_.padLayout);
     PadTick(hwnd_);
     ProcessHotkeys();
     ProcessAnalyzerKeys();
@@ -2296,18 +2319,7 @@ bool App::HandleMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam,
         }
         return false;
     case WM_HOTKEY:
-        switch (static_cast<int>(wParam)) {
-        case HotkeyManager::kToggleMacro: requestToggle_ = true; break;
-        case HotkeyManager::kToggleBox: requestBox_ = true; break;
-        case HotkeyManager::kPick1: requestPickSlot_ = 0; break;
-        case HotkeyManager::kPick2: requestPickSlot_ = 1; break;
-        case HotkeyManager::kToggleMenu: requestMenu_ = true; break;
-        case HotkeyManager::kHideAll: requestHide_ = true; break;
-        case HotkeyManager::kInvis: requestInvis_ = true; break;
-        case HotkeyManager::kHudLock: requestHudLock_ = true; break;
-        case HotkeyManager::kAutoPick: requestAutoPick_ = true; break;
-        default: break;
-        }
+        RequestHotkey(static_cast<int>(wParam));
         return true;
     case WM_NCHITTEST:
         // Never let the hidden frame take clicks for caption drag or resize:
@@ -2351,6 +2363,7 @@ void App::Shutdown() {
     boxOverlay_.Shutdown();
     analyzerBox_.Shutdown();
     if (hwnd_) HotkeyManager::UnregisterAll(hwnd_);
+    VigemShutdown();
 
     if (ImGui::GetCurrentContext()) {
         ImGui_ImplDX11_Shutdown();

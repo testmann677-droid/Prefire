@@ -24,21 +24,25 @@ bool RegisterOne(HWND window, int id, UINT key, bool& flag, HotkeyStatus& status
 
 HotkeyStatus HotkeyManager::RegisterAll(HWND window, const AppConfig& cfg) {
     HotkeyStatus status;
-    RegisterOne(window, kToggleMacro, cfg.hkArm, status.arm, status);
-    RegisterOne(window, kToggleMenu, cfg.hkMenu, status.menu, status);
-    RegisterOne(window, kToggleBox, cfg.hkBox, status.box, status);
-    RegisterOne(window, kPick1, cfg.hkPick1, status.pick1, status);
-    RegisterOne(window, kPick2, cfg.hkPick2, status.pick2, status);
-    RegisterOne(window, kHideAll, cfg.hkHide, status.hide, status);
-    RegisterOne(window, kInvis, cfg.hkInvis, status.invis, status);
-    RegisterOne(window, kHudLock, cfg.hkHudLock, status.hudLock, status);
-    // Auto Pick trigger can be a controller button. It is then handled by the
-    // pad poll in the app tick, so there is nothing to register with Windows.
-    if (IsPadBind(cfg.hkAutoPick)) {
-        status.autoPick = true;
-    } else {
-        RegisterOne(window, kAutoPick, cfg.hkAutoPick, status.autoPick, status);
-    }
+    // A controller button or a mouse button in a hotkey slot is handled by the
+    // app poll (pad edges and mouse button edges), so there is nothing to
+    // register with Windows for it. Keyboard keys use RegisterHotKey.
+    const auto reg = [&](int id, UINT bind, bool& flag) {
+        if (bind != 0 && (IsPadBind(bind) || IsMouseBind(bind))) {
+            flag = true;
+            return;
+        }
+        RegisterOne(window, id, bind, flag, status);
+    };
+    reg(kToggleMacro, cfg.hkArm, status.arm);
+    reg(kToggleMenu, cfg.hkMenu, status.menu);
+    reg(kToggleBox, cfg.hkBox, status.box);
+    reg(kPick1, cfg.hkPick1, status.pick1);
+    reg(kPick2, cfg.hkPick2, status.pick2);
+    reg(kHideAll, cfg.hkHide, status.hide);
+    reg(kInvis, cfg.hkInvis, status.invis);
+    reg(kHudLock, cfg.hkHudLock, status.hudLock);
+    reg(kAutoPick, cfg.hkAutoPick, status.autoPick);
     return status;
 }
 

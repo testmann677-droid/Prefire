@@ -114,6 +114,7 @@ void MacroEngine::ThreadMain() {
     // after a shot: it ends only when the trigger key is let go (or when the
     // engine stops, so the key cannot stick down).
     UINT wallHeldKey = 0;
+    UINT wallHeldDefault = 0;
     UINT wallHoldTriggerKey = 0;
     bool comboHeldLast = false;
     // Memorized builds (Experimental): while the Autoshoot + Wall trigger is
@@ -123,10 +124,9 @@ void MacroEngine::ThreadMain() {
     UINT activeBuildSlot = 0; // BuildSlot: 0 wall, 1 stair, 2 cone, 3 floor
     bool buildDownLast[4] = {false, false, false, false};
     const auto tapPump = [&](const AppConfig& c) {
-        const UINT pumpKey = OutputBindKey(c.pumpKey, kDefaultPumpKey);
-        if (!c.pumpAfterKill || pumpKey == 0) return;
+        if (!c.pumpAfterKill || c.pumpKey == 0) return;
         std::string error;
-        if (!TapVirtualKey(pumpKey, error)) {
+        if (!TapBind(c.pumpKey, kDefaultPumpKey, error) || !error.empty()) {
             std::lock_guard<std::mutex> lock(errorMutex_);
             inputError_ = error;
         }
@@ -134,27 +134,39 @@ void MacroEngine::ThreadMain() {
     const auto releaseWall = [&]() {
         if (wallHeldKey == 0) return;
         const UINT key = wallHeldKey;
+        const UINT def = wallHeldDefault;
         wallHeldKey = 0;
+        wallHeldDefault = 0;
         wallHoldTriggerKey = 0;
         std::string error;
-        if (!SendVirtualKey(key, false, error)) {
+        if (!SendBind(key, def, false, error) || !error.empty()) {
             std::lock_guard<std::mutex> lock(errorMutex_);
             inputError_ = error;
         }
     };
     const auto holdWall = [&](UINT key, UINT triggerKey) {
         if (wallHeldKey != 0 || key == 0) return;
+        const UINT def = static_cast<UINT>('0');
         std::string error;
-        if (!SendVirtualKey(key, true, error)) {
+        if (!SendBind(key, def, true, error)) {
             std::lock_guard<std::mutex> lock(errorMutex_);
             inputError_ = error;
             return;
         }
         wallHeldKey = key;
+        wallHeldDefault = def;
         wallHoldTriggerKey = triggerKey;
+        if (!error.empty()) {
+            std::lock_guard<std::mutex> lock(errorMutex_);
+            inputError_ = error;
+        }
     };
 
     while (!stop_.load(std::memory_order_relaxed)) {
+        // Controller buttons: refresh the pad snapshot in the scan loop itself
+        // so a pad trigger is seen as fast as a keyboard trigger. Does nothing
+        // when no pad is connected.
+        PadEnginePoll();
         // F5 is the on/off switch for the scanner. While it is off this thread
         // blocks, releases the DXGI duplication and never touches the desktop.
         if (!enabled_.load(std::memory_order_relaxed)) {
@@ -240,7 +252,7 @@ void MacroEngine::ThreadMain() {
         const MacroPattern triggerPattern = DetectTriggerPattern(cfg.autoShootKey, cfg.autoWallKey);
         const bool comboDown = triggerPattern == MacroPattern::Combo;
         if (comboDown && !comboHeldLast) {
-            holdWall(OutputBindKey(cfg.placeKey, static_cast<UINT>('0')), cfg.autoWallKey);
+            holdWall(cfg.placeKey, cfg.autoWallKey);
         } else if (!comboDown) {
             releaseWall();
         }
@@ -441,12 +453,10 @@ void MacroEngine::ThreadMain() {
                             const BuildSlot fireSlot = (pattern == MacroPattern::Combo && activeBuildSlot < 4)
                                                            ? static_cast<BuildSlot>(activeBuildSlot)
                                                            : BuildSlot::Wall;
-                            const UINT fireBuild = BuildOutputKey(cfg, fireSlot);
-                            const bool fired = FireMacro(pattern,
-                                                         OutputBindKey(cfg.shootKey, kDefaultShootKey),
-                                                         fireBuild,
+                            const UINT fireBuild = BuildBind(cfg, fireSlot);
+                            const bool fired = FireMacro(pattern, cfg.shootKey, fireBuild,
                                                          cfg.wallDelayMs, cfg.pumpAfterKill, cfg.pumpDelayMs,
-                                                         OutputBindKey(cfg.pumpKey, kDefaultPumpKey), inputError);
+                                                         cfg.pumpKey, inputError);
                             // The Place bind stays held after the shot. It is
                             // released only when the trigger key is let go.
                             const long long afterMs = MsNow();
@@ -466,7 +476,9 @@ void MacroEngine::ThreadMain() {
                                     autoDisarmed_.store(true, std::memory_order_relaxed);
                                 }
                                 std::lock_guard<std::mutex> lock(errorMutex_);
-                                inputError_.clear();
+                                // Empty on success. Keeps the ViGEmBus driver
+                                // hint when a fallback key was sent.
+                                inputError_ = inputError;
                             } else {
                                 lastOutcome_.store(static_cast<int>(TriggerOutcome::SendFailed));
                                 std::lock_guard<std::mutex> lock(errorMutex_);

@@ -1,6 +1,7 @@
 #include "Controller.h"
 
 #include "KeyUtils.h"
+#include "ViGEmOut.h"
 
 #include <dinput.h>
 #include <xinput.h>
@@ -19,6 +20,7 @@ namespace {
 std::atomic<bool> g_connected{false};
 std::atomic<UINT> g_mask{0};
 std::atomic<UINT> g_testMask{0};
+std::atomic<int> g_layout{0};
 std::atomic<int> g_testMode{-1};
 
 long long MsNow() {
@@ -43,7 +45,7 @@ std::vector<DiPad> g_diPads;
 HWND g_window = nullptr;
 
 enum class PadSource { None, XInput, DirectInput };
-PadSource g_source = PadSource::None;
+std::atomic<PadSource> g_source{PadSource::None};
 long long g_lastProbeMs = -100000;
 long long g_lastDiProbeMs = -100000;
 
@@ -214,6 +216,7 @@ UINT ReadXInput(bool& any, bool fullScan) {
         g_xiUsers = 0;
         for (DWORD i = 0; i < XUSER_MAX_COUNT; ++i) {
             XINPUT_STATE state{};
+            if (VigemUserIndex() == static_cast<int>(i)) continue; // our own virtual pad
             if (g_xinputGetState(i, &state) == ERROR_SUCCESS) {
                 g_xiUsers |= (1u << i);
                 any = true;
@@ -225,6 +228,7 @@ UINT ReadXInput(bool& any, bool fullScan) {
     // Steady state: read only the user slots that had a pad at the last probe.
     for (DWORD i = 0; i < XUSER_MAX_COUNT; ++i) {
         if ((g_xiUsers & (1u << i)) == 0) continue;
+        if (VigemUserIndex() == static_cast<int>(i)) continue; // our own virtual pad
         XINPUT_STATE state{};
         if (g_xinputGetState(i, &state) == ERROR_SUCCESS) {
             any = true;
@@ -248,23 +252,30 @@ bool IsBindDown(UINT bind) {
     if (bind == 0) return false;
     if (IsPadBind(bind)) {
         const PadButton b = PadButtonOf(bind);
-        return (g_mask.load(std::memory_order_relaxed) & PadBit(b)) != 0;
+        return (PadMask() & PadBit(b)) != 0;
     }
     return (GetAsyncKeyState(static_cast<int>(bind)) & 0x8000) != 0;
 }
 
+void PadSetLayout(int layout) { g_layout.store(layout == 1 ? 1 : 0, std::memory_order_relaxed); }
+
+int PadGetLayout() { return g_layout.load(std::memory_order_relaxed); }
+
+// Player-facing controller button name. PS5 layout uses the DualSense names,
+// Xbox layout uses the Xbox names. No combined "A / Cross" strings any more.
 std::string PadButtonName(PadButton button) {
+    const bool xbox = g_layout.load(std::memory_order_relaxed) == 1;
     switch (button) {
-    case PadButton::Cross: return "Cross / A";
-    case PadButton::Circle: return "Circle / B";
-    case PadButton::Square: return "Square / X";
-    case PadButton::Triangle: return "Triangle / Y";
-    case PadButton::L1: return "L1 / LB";
-    case PadButton::R1: return "R1 / RB";
-    case PadButton::LT: return "LT / L2";
-    case PadButton::RT: return "RT / R2";
-    case PadButton::Share: return "Share / Back";
-    case PadButton::Options: return "Options / Start";
+    case PadButton::Cross: return xbox ? "A" : "Cross";
+    case PadButton::Circle: return xbox ? "B" : "Circle";
+    case PadButton::Square: return xbox ? "X" : "Square";
+    case PadButton::Triangle: return xbox ? "Y" : "Triangle";
+    case PadButton::L1: return xbox ? "LB" : "L1";
+    case PadButton::R1: return xbox ? "RB" : "R1";
+    case PadButton::LT: return xbox ? "LT" : "L2";
+    case PadButton::RT: return xbox ? "RT" : "R2";
+    case PadButton::Share: return xbox ? "View" : "Create";
+    case PadButton::Options: return xbox ? "Menu" : "Options";
     case PadButton::L3: return "L3";
     case PadButton::R3: return "R3";
     case PadButton::DpadUp: return "D-pad Up";
@@ -282,7 +293,35 @@ std::string BindName(UINT bind) {
 
 bool PadConnected() { return g_connected.load(std::memory_order_relaxed); }
 
-UINT PadMask() { return g_mask.load(std::memory_order_relaxed); }
+UINT PadMask() {
+    // Test hook: the injected button state is read directly, so the engine loop
+    // sees a button press at once, exactly like a real pad poll.
+    if (PadTestMode()) return g_testMask.load(std::memory_order_relaxed);
+    return g_mask.load(std::memory_order_relaxed);
+}
+
+// Engine-loop pad poll: only for XInput pads that are already connected. No
+// device probing, no DirectInput, nothing when the pad source is something
+// else. The app tick keeps doing the full PadTick.
+void PadEnginePoll() {
+    if (PadTestMode()) return;
+    if (g_source.load(std::memory_order_relaxed) != PadSource::XInput) return;
+    if (!g_xinputGetState) return;
+    const UINT users = g_xiUsers;
+    if (users == 0) return;
+    UINT mask = 0;
+    bool any = false;
+    for (DWORD i = 0; i < XUSER_MAX_COUNT; ++i) {
+        if ((users & (1u << i)) == 0) continue;
+        if (VigemUserIndex() == static_cast<int>(i)) continue;
+        XINPUT_STATE state{};
+        if (g_xinputGetState(i, &state) == ERROR_SUCCESS) {
+            any = true;
+            mask |= XInputMask(state.Gamepad);
+        }
+    }
+    if (any) g_mask.store(mask, std::memory_order_relaxed);
+}
 
 bool PadTestMode() {
     int mode = g_testMode.load(std::memory_order_relaxed);
