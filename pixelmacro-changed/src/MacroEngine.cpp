@@ -116,6 +116,21 @@ void MacroEngine::ThreadMain() {
     UINT wallHeldKey = 0;
     UINT wallHoldTriggerKey = 0;
     bool comboHeldLast = false;
+    // Memorized builds (Experimental): while the Autoshoot + Wall trigger is
+    // held, pressing Wall, Stair, Cone or Floor taps the pumpgun key and makes
+    // that build key the one used for the next placements. The scan loop keeps
+    // running: nothing is reset. Letting go of the trigger returns to Wall.
+    UINT activeBuildSlot = 0; // BuildSlot: 0 wall, 1 stair, 2 cone, 3 floor
+    bool buildDownLast[4] = {false, false, false, false};
+    const auto tapPump = [&](const AppConfig& c) {
+        const UINT pumpKey = OutputBindKey(c.pumpKey, kDefaultPumpKey);
+        if (!c.pumpAfterKill || pumpKey == 0) return;
+        std::string error;
+        if (!TapVirtualKey(pumpKey, error)) {
+            std::lock_guard<std::mutex> lock(errorMutex_);
+            inputError_ = error;
+        }
+    };
     const auto releaseWall = [&]() {
         if (wallHeldKey == 0) return;
         const UINT key = wallHeldKey;
@@ -230,6 +245,30 @@ void MacroEngine::ThreadMain() {
             releaseWall();
         }
         comboHeldLast = comboDown;
+
+        // Memorized builds: press edges of the four build keys while the
+        // combo trigger is held. A new build key taps the pumpgun key once and
+        // becomes the build key for the next placements.
+        {
+            const bool expOn = comboDown && cfg.experimentalBuilds;
+            bool pressedNow[4] = {false, false, false, false};
+            for (int slot = 0; slot < static_cast<int>(BuildSlot::Count); ++slot) {
+                const UINT bind = BuildBind(cfg, static_cast<BuildSlot>(slot));
+                const bool down = expOn && bind != 0 && IsBindDown(bind);
+                pressedNow[slot] = down && !buildDownLast[slot];
+                buildDownLast[slot] = down;
+            }
+            if (expOn) {
+                for (int slot = 0; slot < static_cast<int>(BuildSlot::Count); ++slot) {
+                    if (!pressedNow[slot]) continue;
+                    tapPump(cfg);
+                    activeBuildSlot = static_cast<UINT>(slot);
+                    break; // one switch per tick when two keys land together
+                }
+            } else {
+                activeBuildSlot = 0;
+            }
+        }
 
         // The macro cannot fire unless one of its trigger keys is down, so do
         // not capture while both are up. The short wait keeps key-press
@@ -395,10 +434,17 @@ void MacroEngine::ThreadMain() {
                             std::string inputError;
                             // Game output slots send a keyboard/mouse key. A
                             // controller button there keeps the slot's default
-                            // key (Windows cannot inject pad buttons).
+                            // key (Windows cannot inject pad buttons). The
+                            // Combo build key is the remembered build slot
+                            // (Wall unless Wall / Stair / Cone / Floor was
+                            // pressed while the trigger is held).
+                            const BuildSlot fireSlot = (pattern == MacroPattern::Combo && activeBuildSlot < 4)
+                                                           ? static_cast<BuildSlot>(activeBuildSlot)
+                                                           : BuildSlot::Wall;
+                            const UINT fireBuild = BuildOutputKey(cfg, fireSlot);
                             const bool fired = FireMacro(pattern,
                                                          OutputBindKey(cfg.shootKey, kDefaultShootKey),
-                                                         OutputBindKey(cfg.wallKey, kDefaultWallKey),
+                                                         fireBuild,
                                                          cfg.wallDelayMs, cfg.pumpAfterKill, cfg.pumpDelayMs,
                                                          OutputBindKey(cfg.pumpKey, kDefaultPumpKey), inputError);
                             // The Place bind stays held after the shot. It is

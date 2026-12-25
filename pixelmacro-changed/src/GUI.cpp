@@ -67,17 +67,25 @@ void DrawSection(SectionUi& s, const char* bodyId, const char* title, bool& open
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float rounding = 8.0f * scale;
-    // Every section header has the same height, fill, border and rounding in
-    // both states. Only the chevron shows whether it is open.
-    const ImU32 bg = ImGui::GetColorU32(hovered ? kSurfaceHover : kSurface);
-    const ImU32 border = ImGui::GetColorU32(hovered ? kBorderHi : kBorder);
-    dl->AddRectFilled(p, ImVec2(p.x + rowW, p.y + rowH), bg, rounding);
-    dl->AddRect(p, ImVec2(p.x + rowW, p.y + rowH), border, rounding, 0, 1.0f);
+    // Every section header has the same height and rounding. The open tab
+    // gets a clearly lighter fill, a brighter border, an accent bar on its left
+    // edge and brighter text, so the active tab is obvious at a glance.
+    const ImVec4 fill = open ? kTabActive : (hovered ? kSurfaceHover : kSurface);
+    const ImVec4 line = open ? kAccentDim : (hovered ? kBorderHi : kBorder);
+    dl->AddRectFilled(p, ImVec2(p.x + rowW, p.y + rowH), ImGui::GetColorU32(fill), rounding);
+    dl->AddRect(p, ImVec2(p.x + rowW, p.y + rowH), ImGui::GetColorU32(line), rounding, 0, open ? 1.4f : 1.0f);
+    if (open) {
+        const float barW = 3.0f * scale;
+        const float inset = 6.0f * scale;
+        dl->AddRectFilled(ImVec2(p.x + 5.0f * scale, p.y + inset), ImVec2(p.x + 5.0f * scale + barW, p.y + rowH - inset),
+                          ImGui::GetColorU32(kAccent), barW * 0.5f);
+    }
 
     const float fontH = ImGui::GetFontSize();
-    const ImU32 titleCol = ImGui::GetColorU32(kText);
+    const ImU32 titleCol = ImGui::GetColorU32(open ? kTextBright : kText);
     const std::string titleShown = ElideText(title, std::max(1.0f, rowW - 36.0f * scale));
-    dl->AddText(ImVec2(p.x + 12.0f * scale, p.y + (rowH - fontH) * 0.5f), titleCol, titleShown.c_str());
+    dl->AddText(ImVec2(p.x + (open ? 16.0f : 12.0f) * scale, p.y + (rowH - fontH) * 0.5f), titleCol,
+                titleShown.c_str());
 
     // Chevron on the right.
     const float cx = p.x + rowW - 15.0f * scale;
@@ -368,14 +376,6 @@ bool GUI::HandleRecordingMessage(UINT message, WPARAM wParam) {
             recordingSlot_ = -1;
             return true;
         }
-        // Backspace or Delete clears a card action bind while its slot is
-        // listening (Take Pic follows Auto Pick again; Redo / Next become
-        // "Not set").
-        if ((vk == VK_BACK || vk == VK_DELETE) && recordingSlot_ >= 6 && recordingSlot_ <= 8) {
-            pendingClear_ = true;
-            recorder_.Cancel();
-            return true;
-        }
         // Left and right modifiers share one message code. Pick the side that
         // is physically down so both can be bound separately.
         if (vk == VK_SHIFT) vk = (GetAsyncKeyState(VK_RSHIFT) & 0x8000) ? VK_RSHIFT : VK_LSHIFT;
@@ -416,14 +416,7 @@ bool GUI::HandleRecordingMessage(UINT message, WPARAM wParam) {
 void GUI::PollRecorder(AppConfig& cfg, const GuiInputs& in) {
     (void)in;
     recordTarget_ = &cfg;
-    if (pendingClear_) {
-        pendingClear_ = false;
-        if (recordingSlot_ == 6) cfg.hkTakePic = 0;
-        else if (recordingSlot_ == 7) cfg.hkRedo = 0;
-        else if (recordingSlot_ == 8) cfg.hkNext = 0;
-        recordingSlot_ = -1;
-        return;
-    }
+    pendingClear_ = false;
     if (!recorder_.Active()) {
         recordingSlot_ = -1;
         return;
@@ -451,10 +444,6 @@ void GUI::AcceptBind(AppConfig& cfg, UINT captured) {
         char buffer[512]{};
         std::snprintf(buffer, sizeof(buffer), T(message), name.c_str());
         recordWarning_ = buffer;
-        recordWarningUntil_ = ImGui::GetTime() + 4.0;
-    };
-    const auto sameCard = [&]() {
-        recordWarning_ = T(S_SAME_CARD_KEY);
         recordWarningUntil_ = ImGui::GetTime() + 4.0;
     };
     // A hotkey row that does not accept a pad must not take a controller button.
@@ -495,22 +484,17 @@ void GUI::AcceptBind(AppConfig& cfg, UINT captured) {
         } else if (slot == 5) {
             cfg.autoWallKey = captured;
         }
-    } else if (slot >= 6 && slot <= 8) {
-        // Card action keys must not clash with the general hotkeys or with each
-        // other / the Auto Pick trigger key.
-        const bool conflict = usedByHotkey(captured, false) ||
-                              (slot == 6 && (captured == cfg.hkRedo || captured == cfg.hkNext)) ||
-                              (slot == 7 && (captured == TakePicBind(cfg) || captured == cfg.hkNext)) ||
-                              (slot == 8 && (captured == TakePicBind(cfg) || captured == cfg.hkRedo));
-        if (conflict) {
-            if (usedByHotkey(captured, false)) reject(S_RESERVED_KEY, capturedName);
-            else sameCard();
-        } else if (slot == 6) {
-            cfg.hkTakePic = captured;
-        } else if (slot == 7) {
-            cfg.hkRedo = captured;
-        } else if (slot == 8) {
-            cfg.hkNext = captured;
+    } else if (slot >= 19 && slot <= 21) {
+        // Memorized build binds (Keybinds tab and Experimental tab): keyboard,
+        // mouse or controller button, never a hotkey.
+        if (usedByHotkey(captured, false)) {
+            reject(S_RESERVED_KEY, capturedName);
+        } else if (slot == 19) {
+            cfg.stairKey = captured;
+        } else if (slot == 20) {
+            cfg.coneKey = captured;
+        } else if (slot == 21) {
+            cfg.floorKey = captured;
         }
     } else if (slot >= 10 && slot <= 18) {
         // General hotkeys: keyboard keys only, no duplicates with other hotkeys.
@@ -518,8 +502,6 @@ void GUI::AcceptBind(AppConfig& cfg, UINT captured) {
             reject(S_HOTKEY_ONLY, capturedName);
         } else if (usedByHotkey(captured, slot == 18)) {
             reject(S_RESERVED_KEY, capturedName);
-        } else if (slot == 18 && cfg.hkTakePic == captured) {
-            sameCard();
         } else if (slot == 10) {
             cfg.hkArm = captured;
         } else if (slot == 11) {
@@ -1313,19 +1295,16 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         DrawKeybindRow(cfg, T(S_PLACE_KEY), cfg.placeKey, 2, false, in);
         DrawKeybindRow(cfg, T(S_PUMP_KEY), cfg.pumpKey, 3, false, in);
         ImGui::Dummy(ImVec2(0.0f, 2.0f * scale_));
-        // Auto Pick card action binds: Take Pic follows the Auto Pick trigger
-        // key until its own key is recorded (shown as "F1 (Auto Pick)").
-        const std::string followText =
-            cfg.hkTakePic == 0 ? Fmt1(S_FOLLOWS_AUTOPICK, BindName(cfg.hkAutoPick)) : std::string();
-        DrawKeybindRow(cfg, T(S_TAKE_PIC_KEY), cfg.hkTakePic, 6, false, in, true,
-                       cfg.hkTakePic == 0 ? followText.c_str() : nullptr);
-        DrawKeybindRow(cfg, T(S_REDO_KEY), cfg.hkRedo, 7, false, in);
-        DrawKeybindRow(cfg, T(S_NEXT_KEY), cfg.hkNext, 8, false, in);
+        // Memorized builds: the three build keys used by the Experimental
+        // mechanic, also listed in the Experimental tab.
+        DrawKeybindRow(cfg, T(S_STAIR_KEY), cfg.stairKey, 19, false, in);
+        DrawKeybindRow(cfg, T(S_CONE_KEY), cfg.coneKey, 20, false, in);
+        DrawKeybindRow(cfg, T(S_FLOOR_KEY), cfg.floorKey, 21, false, in);
         std::string warn;
         if (cfg.shootKey != 0 && cfg.shootKey == cfg.wallKey) warn = T(S_SAME_KEY);
-        else if (CardBindsConflict(cfg)) warn = T(S_SAME_CARD_KEY);
         else if (IsPadBind(cfg.shootKey) || IsPadBind(cfg.wallKey) || IsPadBind(cfg.placeKey) ||
-                 IsPadBind(cfg.pumpKey))
+                 IsPadBind(cfg.pumpKey) || IsPadBind(cfg.stairKey) || IsPadBind(cfg.coneKey) ||
+                 IsPadBind(cfg.floorKey))
             warn = T(S_PAD_OUTPUT_NOTE);
         if (!warn.empty()) {
             const float warnW = std::max(1.0f, ImGui::GetContentRegionAvail().x);
@@ -1335,6 +1314,16 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         } else {
             ImGui::Dummy(ImVec2(0.0f, ImGui::GetTextLineHeight()));
         }
+    });
+
+    // 6b) Experimental: memorized builds. Enable toggle plus the Stair, Cone
+    //     and Floor keybinds (same binds as the Keybinds tab).
+    DrawSection(sections_[10], "##body_experimental", T(S_SEC_EXPERIMENTAL), cfg.secExperimental, scale_, [&]() {
+        CheckboxFit(T(S_EXPERIMENTAL_ENABLE), &cfg.experimentalBuilds);
+        ImGui::Dummy(ImVec2(0.0f, 4.0f * scale_));
+        DrawKeybindRow(cfg, T(S_STAIR_KEY), cfg.stairKey, 19, false, in);
+        DrawKeybindRow(cfg, T(S_CONE_KEY), cfg.coneKey, 20, false, in);
+        DrawKeybindRow(cfg, T(S_FLOOR_KEY), cfg.floorKey, 21, false, in);
     });
 
     // 7) Window: Invis state and Invis hotkey. PixelMacro has no open/close animation.

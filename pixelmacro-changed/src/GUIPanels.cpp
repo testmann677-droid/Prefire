@@ -55,6 +55,7 @@ std::string ElideText(const std::string& text, float maxWidth, ImFont* font = nu
 } // namespace
 
 void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
+    PollRecorder(cfg, in);
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const ImVec2 c0 = ImGui::GetCursorScreenPos();
     ImGui::PushStyleColor(ImGuiCol_ChildBg, kSurface);
@@ -66,14 +67,14 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     dl->AddRect(c0, ImVec2(c0.x + avail.x, c0.y + avail.y), ImGui::GetColorU32(kBorder), 12.0f * scale_, 0,
                 1.0f);
 
-    // The whole Setup card is draggable like a normal window. The drag area is
-    // submitted first, so the Next / Skip / Redo buttons below win the mouse
+    // The whole Tutorial card is draggable like a normal window. The drag area
+    // is submitted first, so the buttons and keybind rows below win the mouse
     // over their own rects.
     const ImVec2 winPos = ImGui::GetWindowPos();
     const ImVec2 winSize = ImGui::GetWindowSize();
     const ImVec2 innerStart = ImGui::GetCursorScreenPos();
     ImGui::SetCursorScreenPos(winPos);
-    ImGui::SetNextItemAllowOverlap(); // Next / Skip / Redo drawn later still take their own clicks
+    ImGui::SetNextItemAllowOverlap();
     ImGui::InvisibleButton("##setupdrag", winSize);
     const bool dragHovered = ImGui::IsItemHovered();
     DragWindow(in, ImGui::IsItemActivated(), &cfg.setupX, &cfg.setupY);
@@ -85,8 +86,9 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     const float innerW = std::max(1.0f, winSize.x - 32.0f * scale_);
     const float pad = 16.0f * scale_;
     bool buttonHovered = false;
+    const int step = std::clamp(in.setupStep, 0, kTutorialSteps - 1);
 
-    // Header: visible drag handle and "Setup" on the left, step text on the right.
+    // Header: drag dots, the Tutorial title and the step counter.
     {
         const ImVec2 p = innerStart;
         const float headerH = 20.0f * scale_;
@@ -97,69 +99,149 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
                     1.7f * scale_, ImGui::GetColorU32(kMuted));
             }
         }
-        const std::string titleFull = T(S_REPLAY_TUTORIAL); // "Setup"
+        const std::string titleFull = T(S_REPLAY_TUTORIAL);
         const std::string title = ElideText(titleFull, innerW - 96.0f * scale_, font, fs);
         dl->AddText(font, fs, ImVec2(p.x + 16.0f * scale_, p.y + (headerH - fs) * 0.5f),
                     ImGui::GetColorU32(kText), title.c_str());
-        const std::string stepText = FmtInt2(S_STEP_OF, in.setupStep + 1, 2);
+        const std::string stepText = FmtInt2(S_STEP_OF, step + 1, kTutorialSteps);
         const float sw = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, stepText.c_str()).x;
         dl->AddText(font, fs, ImVec2(p.x + innerW - sw, p.y + (headerH - fs) * 0.5f),
                     ImGui::GetColorU32(kMuted), stepText.c_str());
-        ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + headerH + 14.0f * scale_));
+        ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + headerH + 12.0f * scale_));
     }
 
-    // Step name (plain words) and one short hint line.
+    // Step title and short body text.
+    Str titleId = S_TUTORIAL_INTRO_TITLE;
+    Str bodyId = S_TUTORIAL_INTRO_BODY;
+    bool hasBody = true;
+    switch (step) {
+    case kTutorialLanguage:
+        titleId = S_TUTORIAL_LANG_TITLE;
+        hasBody = false;
+        break;
+    case kTutorialKeybinds:
+        titleId = S_TUTORIAL_KEYS_TITLE;
+        bodyId = S_TUTORIAL_KEYS_BODY;
+        break;
+    case kTutorialDetect:
+        titleId = S_TUTORIAL_DETECT_TITLE;
+        bodyId = S_TUTORIAL_DETECT_BODY;
+        break;
+    case kTutorialResult:
+        titleId = S_TUTORIAL_RESULT_TITLE;
+        bodyId = (cfg.target[0].set && cfg.target[1].set) ? S_TUTORIAL_RESULT_FOUND : S_TUTORIAL_RESULT_NONE;
+        break;
+    default:
+        break;
+    }
     {
         const ImVec2 p = ImGui::GetCursorScreenPos();
-        const float titleFs = baseFs * 1.32f;
-        const std::string titleFull = T(in.setupStep == 0 ? S_SETUP_FULL_TITLE : S_SETUP_DAMAGED_TITLE);
+        const float titleFs = baseFs * 1.34f;
+        const std::string titleFull = T(titleId);
         const std::string title = ElideText(titleFull, innerW, font, titleFs);
         dl->AddText(font, titleFs, p, ImGui::GetColorU32(kText), title.c_str());
         ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + titleFs + 8.0f * scale_));
-        const std::string hintFull = T(in.setupStep == 0 ? S_SETUP_FULL_HINT : S_SETUP_DAMAGED_HINT);
-        const std::string hint = ElideText(hintFull, innerW, font, fs);
-        ImGui::TextColored(kMuted, "%s", hint.c_str());
-        if (hint != hintFull && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", hintFull.c_str());
+    }
+    if (hasBody) {
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + innerW);
+        ImGui::PushStyleColor(ImGuiCol_Text, kMuted);
+        ImGui::TextUnformatted(T(bodyId));
+        ImGui::PopStyleColor();
+        ImGui::PopTextWrapPos();
     }
 
-    // Status word only: "Analyzing", then "Applied" (or "Not found."). No
-    // colour value, no swatch and no extra text.
-    {
-        ImGui::Dummy(ImVec2(0.0f, 12.0f * scale_));
-        const ImVec2 p = ImGui::GetCursorScreenPos();
-        const float statusFs = baseFs * 1.25f;
-        Str statusId = S_SETUP_ANALYZING;
+    if (step == kTutorialLanguage) {
+        ImGui::Dummy(ImVec2(0.0f, 14.0f * scale_));
+        const float gap = 8.0f * scale_;
+        const float btnW = std::max(1.0f, (innerW - gap) * 0.5f);
+        const float btnH = 40.0f * scale_;
+        const Lang langs[4] = {Lang::EN, Lang::FR, Lang::DE, Lang::RU};
+        for (int i = 0; i < 4; ++i) {
+            if (i % 2 == 1) ImGui::SameLine(0.0f, gap);
+            const bool selected = cfg.language == langs[i];
+            const std::string full = LanguageName(langs[i]);
+            const std::string shown = ElideText(full, std::max(1.0f, btnW - 16.0f * scale_), font, fs);
+            ImGui::PushID(i);
+            if (selected) PushAccentButton();
+            if (ImGui::Button(shown.c_str(), ImVec2(btnW, btnH))) {
+                cfg.language = langs[i];
+                SetLanguage(cfg.language);
+            }
+            if (selected) PopAccentButton();
+            ImGui::PopID();
+            if (ImGui::IsItemHovered()) buttonHovered = true;
+            if (shown != full && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", full.c_str());
+        }
+    } else if (step == kTutorialKeybinds) {
+        ImGui::Dummy(ImVec2(0.0f, 6.0f * scale_));
+        DrawKeybindRow(cfg, T(S_SHOOT_KEY), cfg.shootKey, 0, false, in);
+        DrawKeybindRow(cfg, T(S_WALL_KEY), cfg.wallKey, 1, false, in);
+        DrawKeybindRow(cfg, T(S_PLACE_KEY), cfg.placeKey, 2, false, in);
+        DrawKeybindRow(cfg, T(S_PUMP_KEY), cfg.pumpKey, 3, false, in);
+    } else if (step == kTutorialDetect) {
+        ImGui::Dummy(ImVec2(0.0f, 10.0f * scale_));
+        const float statusFs = baseFs * 1.18f;
+        const ImVec2 sp = ImGui::GetCursorScreenPos();
+        Str stId = S_SETUP_ANALYZING;
         ImVec4 col = kAccent;
         if (in.setupStatus == 1) {
-            statusId = S_SETUP_APPLIED;
+            stId = S_TUTORIAL_DETECT_FOUND;
         } else if (in.setupStatus == 2) {
-            statusId = S_SETUP_NOT_FOUND;
+            stId = S_TUTORIAL_DETECT_FAILED;
             col = kWarn;
         }
-        dl->AddText(font, statusFs, p, ImGui::GetColorU32(col), T(statusId));
-        ImGui::Dummy(ImVec2(innerW, statusFs + 4.0f * scale_));
+        const std::string statusShown = ElideText(T(stId), innerW, font, statusFs);
+        dl->AddText(font, statusFs, sp, ImGui::GetColorU32(col), statusShown.c_str());
+        ImGui::SetCursorScreenPos(ImVec2(sp.x, sp.y + statusFs + 12.0f * scale_));
+        const std::string detectFull = T(S_TUTORIAL_DETECT_BUTTON);
+        const std::string detectShown = ElideText(detectFull, std::max(1.0f, innerW - 16.0f * scale_), font, fs);
+        ImGui::BeginDisabled(in.setupStatus == 0);
+        PushAccentButton();
+        if (ImGui::Button(detectShown.c_str(), ImVec2(innerW, 32.0f * scale_))) out.setupDetect = true;
+        PopAccentButton();
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered()) buttonHovered = true;
+        if (detectShown != detectFull && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", detectFull.c_str());
     }
 
-    // Footer buttons: Next, Skip, Redo (same size, pinned to the bottom).
+    // Footer: Back, Replay tutorial, Skip and Next (Finish on the last step).
     {
-        const float btnH = 34.0f * scale_;
-        const float gap = 8.0f * scale_;
-        const float btnW = (innerW - gap * 2.0f) / 3.0f;
+        const float btnH = 32.0f * scale_;
+        const float gap = 6.0f * scale_;
+        const float btnW = std::max(1.0f, (innerW - gap * 3.0f) / 4.0f);
         const float bottomY = winPos.y + winSize.y - pad - btnH;
         const float y = std::max(ImGui::GetCursorScreenPos().y + 4.0f * scale_, bottomY);
         ImGui::SetCursorScreenPos(ImVec2(innerStart.x, y));
-        const char* labels[3] = {T(S_SETUP_NEXT), T(S_SETUP_SKIP), T(S_SETUP_REDO)};
-        for (int i = 0; i < 3; ++i) {
+        struct Btn {
+            Str id;
+            bool accent;
+            bool disabled;
+            int action;
+        };
+        const Btn btns[4] = {
+            {S_TUTORIAL_BACK, false, step == 0, 0},
+            {S_TUTORIAL_REPLAY, false, false, 1},
+            {S_SETUP_SKIP, false, step == kTutorialResult, 2},
+            {step == kTutorialResult ? S_TUTORIAL_FINISH : S_SETUP_NEXT, true, false, 3},
+        };
+        for (int i = 0; i < 4; ++i) {
             if (i > 0) ImGui::SameLine(0.0f, gap);
-            const std::string shown = ElideText(labels[i], std::max(1.0f, btnW - 12.0f * scale_), font, fs);
-            if (i == 0) PushAccentButton();
+            const std::string full = T(btns[i].id);
+            const std::string shown = ElideText(full, std::max(1.0f, btnW - 8.0f * scale_), font, fs);
+            ImGui::PushID(i);
+            ImGui::BeginDisabled(btns[i].disabled);
+            if (btns[i].accent) PushAccentButton();
             const bool clicked = ImGui::Button(shown.c_str(), ImVec2(btnW, btnH));
-            if (i == 0) PopAccentButton();
+            if (btns[i].accent) PopAccentButton();
+            ImGui::EndDisabled();
+            ImGui::PopID();
             if (ImGui::IsItemHovered()) buttonHovered = true;
+            if (shown != full && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", full.c_str());
             if (clicked) {
-                if (i == 0) out.setupNext = true;
-                else if (i == 1) out.setupSkip = true;
-                else out.setupRedo = true;
+                if (btns[i].action == 0) out.setupBack = true;
+                else if (btns[i].action == 1) out.setupRedo = true;
+                else if (btns[i].action == 2) out.setupSkip = true;
+                else out.setupNext = true;
             }
         }
     }
@@ -170,9 +252,11 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     ImGui::PopStyleColor();
 }
 
-// Wall Color Analyzer (F1): same card style as Setup. It shows one short
-// prompt (or result line), the Scan button and Close. It never names a colour,
-// never shows a value or swatch and never explains how the scan works.
+// Guided wall capture (Configure in the Colours section). Same card style as
+// the tutorial. The panel is anchored in the top-right corner by the main app.
+// F1 starts the scan, "Analyzing..." shows for about one second, then the
+// result: wall detected and F2 continues, or a failure message where F1
+// retries. Step 2 saves the damaged wall colours and says it is done.
 void GUI::DrawAnalyzer(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const ImVec2 c0 = ImGui::GetCursorScreenPos();
@@ -203,8 +287,10 @@ void GUI::DrawAnalyzer(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     const float innerW = std::max(1.0f, winSize.x - 32.0f * scale_);
     const float pad = 16.0f * scale_;
     bool buttonHovered = false;
+    const int status = in.analyzerStatus;
+    const int step = status >= kWcPrompt2 ? 1 : 0;
 
-    // Header: drag dots and the title on the left, step text on the right.
+    // Header: drag dots, title and the step number (1 of 2 / 2 of 2).
     {
         const ImVec2 p = innerStart;
         const float headerH = 20.0f * scale_;
@@ -219,63 +305,56 @@ void GUI::DrawAnalyzer(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         const std::string title = ElideText(titleFull, innerW - 96.0f * scale_, font, fs);
         dl->AddText(font, fs, ImVec2(p.x + 16.0f * scale_, p.y + (headerH - fs) * 0.5f),
                     ImGui::GetColorU32(kText), title.c_str());
-        const std::string stepText = FmtInt2(S_STEP_OF, in.analyzerStep + 1, 2);
+        const std::string stepText = FmtInt2(S_STEP_OF, step + 1, 2);
         const float sw = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, stepText.c_str()).x;
         dl->AddText(font, fs, ImVec2(p.x + innerW - sw, p.y + (headerH - fs) * 0.5f),
                     ImGui::GetColorU32(kMuted), stepText.c_str());
         ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + headerH + 14.0f * scale_));
     }
 
-    // Main text: prompt, captured line, failure line. Space is reserved for
-    // three lines so the layout never jumps between states.
+    // Main message (wrapped, space reserved for two lines) and the one-word
+    // state line below it.
     {
         const ImVec2 p = ImGui::GetCursorScreenPos();
         const float bodyFs = baseFs * 1.10f;
-        const float lineH = bodyFs * 1.38f;
-        std::string text;
-        ImVec4 col = kText;
-        const std::string scanKey = BindName(TakePicBind(cfg));
-        const std::string redoKey = BindName(cfg.hkRedo != 0 ? cfg.hkRedo : TakePicBind(cfg));
-        if (in.analyzerStatus == kAnalyzerCaptured) {
-            text = Fmt1(in.analyzerStep == 0 ? S_ANALYZER_DONE1 : S_ANALYZER_DONE2, redoKey);
-        } else if (in.analyzerStatus == kAnalyzerNotFound) {
-            text = Fmt1(S_ANALYZER_NOT_FOUND, scanKey);
-            col = kWarn;
-        } else if (in.analyzerStatus == kAnalyzerAnalyzing) {
-            text = Fmt1(in.analyzerStep == 0 ? S_ANALYZER_PROMPT1 : S_ANALYZER_PROMPT2, scanKey);
-            col = kMuted;
-        } else {
-            text = Fmt1(in.analyzerStep == 0 ? S_ANALYZER_PROMPT1 : S_ANALYZER_PROMPT2, scanKey);
+        const float lineH = bodyFs * 1.36f;
+        Str msg = S_ANALYZER_PROMPT1;
+        Str state = S_ANALYZER_ANALYZING; // unused placeholder, state line only drawn when non-empty
+        bool hasState = true;
+        ImVec4 msgCol = kText;
+        ImVec4 stateCol = kAccent;
+        switch (status) {
+        case kWcPrompt1: msg = S_ANALYZER_PROMPT1; hasState = false; break;
+        case kWcAnalyzing1: msg = S_ANALYZER_PROMPT1; state = S_ANALYZER_ANALYZING; msgCol = kMuted; break;
+        case kWcFailed1: msg = S_ANALYZER_FAILED1; hasState = false; msgCol = kWarn; break;
+        case kWcDetected: msg = S_ANALYZER_DETECTED; hasState = false; msgCol = kTextBright; break;
+        case kWcPrompt2: msg = S_ANALYZER_PROMPT2; hasState = false; break;
+        case kWcAnalyzing2: msg = S_ANALYZER_PROMPT2; state = S_ANALYZER_ANALYZING; msgCol = kMuted; break;
+        case kWcFailed2: msg = S_ANALYZER_NOT_FOUND; hasState = false; msgCol = kWarn; break;
+        case kWcSaved: msg = S_ANALYZER_SAVED; hasState = false; msgCol = kTextBright; break;
+        default: break;
         }
-        if (!text.empty()) {
-            dl->AddText(font, bodyFs, p, ImGui::GetColorU32(col), text.c_str(), nullptr, innerW);
+        const std::string text = T(msg);
+        dl->AddText(font, bodyFs, p, ImGui::GetColorU32(msgCol), text.c_str(), nullptr, innerW);
+        if (hasState) {
+            const float stateFs = baseFs * 1.22f;
+            dl->AddText(font, stateFs, ImVec2(p.x, p.y + lineH * 2.0f + 4.0f * scale_),
+                        ImGui::GetColorU32(stateCol), T(state));
         }
-        ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + lineH * 3.0f));
+        ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + lineH * 2.0f + 4.0f * scale_ + baseFs * 1.22f + 10.0f * scale_));
     }
 
-    // Status line: the step state in one word ("Analyzing" / "Captured" /
-    // "Not found."). The step number stays in the header on the right.
+    // Footer: the primary action (Scan with F1 / Continue with F2) and Close.
+    // The saved state only needs Close. Each button shows its key under the
+    // label.
     {
-        const ImVec2 p = ImGui::GetCursorScreenPos();
-        const float statusFs = baseFs * 1.25f;
-        if (in.analyzerStatus == kAnalyzerAnalyzing) {
-            dl->AddText(font, statusFs, p, ImGui::GetColorU32(kAccent), T(S_SETUP_ANALYZING));
-        } else if (in.analyzerStatus == kAnalyzerCaptured) {
-            dl->AddText(font, statusFs, p, ImGui::GetColorU32(kAccent), T(S_ANALYZER_CAPTURED));
-        } else if (in.analyzerStatus == kAnalyzerNotFound) {
-            dl->AddText(font, statusFs, p, ImGui::GetColorU32(kWarn), T(S_SETUP_NOT_FOUND));
-        }
-        ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + statusFs + 4.0f * scale_));
-    }
-
-    // Footer buttons: Scan (Take Pic: current step), Redo (scan the current
-    // step again at any time, also while Analyzing), Next (explicit step
-    // advance, enabled only after a capture) and Close. Each button shows its
-    // key or controller button under the label.
-    {
-        const float btnH = 44.0f * scale_;
-        const float gap = 6.0f * scale_;
-        const float btnW = std::max(1.0f, (innerW - gap * 3.0f) / 4.0f);
+        const float btnH = 46.0f * scale_;
+        const float gap = 8.0f * scale_;
+        const bool saved = status == kWcSaved;
+        const bool canContinue = AnalyzerCanContinue(status);
+        const bool analyzing = AnalyzerIsAnalyzing(status);
+        const float primaryW = saved ? 0.0f : std::max(1.0f, (innerW - gap) * 0.62f);
+        const float closeW = saved ? innerW : std::max(1.0f, innerW - gap - primaryW);
         const float bottomY = winPos.y + winSize.y - pad - btnH;
         const float y = std::max(ImGui::GetCursorScreenPos().y + 4.0f * scale_, bottomY);
         ImGui::SetCursorScreenPos(ImVec2(innerStart.x, y));
@@ -286,27 +365,30 @@ void GUI::DrawAnalyzer(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             bool accent = false;
             bool disabled = false;
         };
-        CardButton buttons[4];
-        buttons[0].label = T(S_ANALYZER_SCAN);
-        buttons[0].bindText = BindName(TakePicBind(cfg));
-        buttons[0].accent = true;
-        buttons[0].disabled = in.analyzerStatus == kAnalyzerAnalyzing;
-        buttons[1].label = T(S_ANALYZER_REDO);
-        buttons[1].bindText = BindName(cfg.hkRedo);
-        buttons[2].label = T(S_SETUP_NEXT);
-        buttons[2].bindText = BindName(cfg.hkNext);
-        buttons[2].disabled = !AnalyzerCanAdvance(in.analyzerStatus);
-        buttons[3].label = T(S_CLOSE);
-        buttons[3].bindText = "Esc";
+        CardButton buttons[2];
+        int count = 0;
+        if (!saved) {
+            CardButton& b = buttons[count++];
+            b.label = T(canContinue ? S_ANALYZER_CONTINUE : S_ANALYZER_SCAN);
+            b.bindText = canContinue ? BindName(kCaptureContinueKey) : BindName(cfg.hkAutoPick);
+            b.accent = true;
+            b.disabled = analyzing;
+        }
+        CardButton& closeBtn = buttons[count++];
+        closeBtn.label = T(S_CLOSE);
+        closeBtn.bindText = "Esc";
 
         ImDrawList* btnDl = ImGui::GetWindowDrawList();
         int clicked = -1;
-        for (int i = 0; i < 4; ++i) {
-            if (i > 0) ImGui::SameLine(0.0f, gap);
-            const CardButton& b = buttons[i];
+        float x = innerStart.x;
+        for (int i = 0; i < 2; ++i) {
+            if (i >= count) break;
+            ImGui::SetCursorScreenPos(ImVec2(x, y));
+            CardButton& b = buttons[i];
+            const float bw = (i == 0 && count == 2) ? primaryW : closeW;
             ImGui::PushID(i);
             const ImVec2 bp = ImGui::GetCursorScreenPos();
-            ImGui::InvisibleButton("##cardbtn", ImVec2(btnW, btnH));
+            ImGui::InvisibleButton("##cardbtn", ImVec2(bw, btnH));
             const bool hovered = ImGui::IsItemHovered();
             const bool held = ImGui::IsItemActive();
             if (hovered) buttonHovered = true;
@@ -317,30 +399,32 @@ void GUI::DrawAnalyzer(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             ImVec4 border = b.accent && !b.disabled ? kAccentDim : (hovered || held ? kBorderHi : kBorder);
             bg.w = alpha;
             border.w = alpha;
-            btnDl->AddRectFilled(bp, ImVec2(bp.x + btnW, bp.y + btnH), ImGui::GetColorU32(bg), 8.0f * scale_);
-            btnDl->AddRect(bp, ImVec2(bp.x + btnW, bp.y + btnH), ImGui::GetColorU32(border), 8.0f * scale_, 0, 1.0f);
-            const ImVec4 labelCol = b.disabled ? ImVec4(kMuted.x, kMuted.y, kMuted.z, alpha)
-                                               : (hovered ? kText : kText);
+            btnDl->AddRectFilled(bp, ImVec2(bp.x + bw, bp.y + btnH), ImGui::GetColorU32(bg), 8.0f * scale_);
+            btnDl->AddRect(bp, ImVec2(bp.x + bw, bp.y + btnH), ImGui::GetColorU32(border), 8.0f * scale_, 0, 1.0f);
+            const ImVec4 labelCol = b.disabled ? ImVec4(kMuted.x, kMuted.y, kMuted.z, alpha) : kText;
             const ImVec4 bindCol = b.disabled ? ImVec4(kMuted.x, kMuted.y, kMuted.z, alpha * 0.8f)
-                                              : (b.bindText == T(S_NOT_SET_KEY) ? kMuted : kAccent);
-            const std::string labelShown =
-                ElideText(b.label, std::max(1.0f, btnW - 8.0f * scale_), font, fs);
-            const std::string bindShown =
-                ElideText(b.bindText, std::max(1.0f, btnW - 8.0f * scale_), font, bindFs);
+                                              : (b.accent ? kAccent : kMuted);
+            const std::string labelShown = ElideText(b.label, std::max(1.0f, bw - 10.0f * scale_), font, fs);
+            const std::string bindShown = ElideText(b.bindText, std::max(1.0f, bw - 10.0f * scale_), font, bindFs);
             const float labelW = TextWidthAt(labelShown, font, fs);
             const float bindW = TextWidthAt(bindShown, font, bindFs);
             const float totalH = fs + 2.0f * scale_ + bindFs;
             const float top = bp.y + (btnH - totalH) * 0.5f;
-            btnDl->AddText(font, fs, ImVec2(bp.x + (btnW - labelW) * 0.5f, top),
+            btnDl->AddText(font, fs, ImVec2(bp.x + (bw - labelW) * 0.5f, top),
                            ImGui::GetColorU32(labelCol), labelShown.c_str());
-            btnDl->AddText(font, bindFs, ImVec2(bp.x + (btnW - bindW) * 0.5f, top + fs + 2.0f * scale_),
+            btnDl->AddText(font, bindFs, ImVec2(bp.x + (bw - bindW) * 0.5f, top + fs + 2.0f * scale_),
                            ImGui::GetColorU32(bindCol), bindShown.c_str());
             if (hovered && bindShown != b.bindText) ImGui::SetTooltip("%s", b.bindText.c_str());
+            x += bw + gap;
         }
-        if (clicked == 0 && !buttons[0].disabled) out.analyzerScan = true;
-        else if (clicked == 1) out.analyzerRedo = true;
-        else if (clicked == 2 && !buttons[2].disabled) out.analyzerNext = true;
-        else if (clicked == 3) out.analyzerClose = true;
+        if (saved) {
+            if (clicked == 0) out.analyzerClose = true;
+        } else if (clicked == 0) {
+            if (canContinue) out.analyzerContinue = true;
+            else if (!buttons[0].disabled) out.analyzerScan = true;
+        } else if (clicked == 1) {
+            out.analyzerClose = true;
+        }
     }
     if (dragHovered && !buttonHovered) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
 
@@ -364,8 +448,7 @@ void GUI::DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     ImGui::BeginChild("##hudcard", ImVec2(avail.x, avail.y), ImGuiChildFlags_AlwaysUseWindowPadding,
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRect(c0, ImVec2(c0.x + avail.x, c0.y + avail.y), ImGui::GetColorU32(kBorder), 10.0f * scale_,
-                0, 1.0f);
+    // No border line around the HUD box: the card fill alone defines the box.
 
     // Whole HUD body is one drag area when unlocked. Submitted first, so the
     // Lock, close, Arm/Disarm and Menu buttons drawn below still take their

@@ -76,13 +76,6 @@ UINT ReadTrigger(const wchar_t* section, const wchar_t* key, UINT fallback, cons
     return IsBindBindable(bind) ? bind : 0;
 }
 
-UINT ReadCardBind(const wchar_t* section, const wchar_t* key, const std::wstring& path) {
-    const int value = ReadInt(section, key, 0, path);
-    if (value <= 0) return 0;
-    const UINT bind = static_cast<UINT>(value);
-    return IsBindBindable(bind) ? bind : 0;
-}
-
 UINT ReadAutoPickBind(const wchar_t* section, const wchar_t* key, UINT fallback, const std::wstring& path) {
     const int value = ReadInt(section, key, static_cast<int>(fallback), path);
     if (value <= 0) return fallback;
@@ -172,28 +165,44 @@ bool ConfigManager::Load(AppConfig& cfg) const {
     loaded.pumpDelayMs = ReadInt(L"Input", L"PumpDelayMs", oldShiftDelay, path_);
     loaded.singleShot = ReadInt(L"Input", L"SingleShot", kDefaultSingleShot ? 1 : 0, path_) != 0;
 
-    // Old builds stored the triggers as ClickKey / ComboKey. Use them as the
-    // fallback when the new keys are absent or blank, so old settings keep
-    // working. Output binds were hardcoded in the old build; default them to
-    // the old keys (Left Click, Mouse 5, 0, Left Shift).
-    const auto MigrateTrigger = [&](const wchar_t* legacyKey, UINT fallback) {
-        const int value = ReadInt(L"Input", legacyKey, 0, path_);
-        if (value > 0 && IsBindBindable(static_cast<UINT>(value))) {
-            return static_cast<UINT>(value);
-        }
-        return fallback;
-    };
-    const UINT legacyAutoShoot = MigrateTrigger(L"ClickKey", kDefaultAutoShootKey);
-    const UINT legacyAutoWall = MigrateTrigger(L"ComboKey", kDefaultAutoWallKey);
-    loaded.shootKey = ReadTrigger(L"Input", L"ShootKey", kDefaultShootKey, path_);
-    loaded.wallKey = ReadTrigger(L"Input", L"WallKey", kDefaultWallKey, path_);
-    loaded.placeKey = ReadTrigger(L"Input", L"PlaceKey", kDefaultPlaceKey, path_);
-    loaded.pumpKey = ReadTrigger(L"Input", L"PumpKey", kDefaultPumpKey, path_);
-    loaded.autoShootKey = ReadTrigger(L"Input", L"AutoShootKey", legacyAutoShoot, path_);
-    loaded.autoWallKey = ReadTrigger(L"Input", L"AutoWallKey", legacyAutoWall, path_);
-    loaded.hkTakePic = ReadCardBind(L"Input", L"TakePicKey", path_);
-    loaded.hkRedo = ReadCardBind(L"Input", L"RedoKey", path_);
-    loaded.hkNext = ReadCardBind(L"Input", L"NextKey", path_);
+    // Keybind part: this build has its own keybind layout (Shoot left click,
+    // Wall Mouse 5, Pumpgun Shift, Place building 0, Stair / Cone / Floor and
+    // F1 / F2 for the capture flow). Settings files from the old layout
+    // (Version 3 and older) keep every other section but their keybinds are
+    // not applied: the new defaults are used instead. Files written by this
+    // build (Version 4+) store and reload their keybinds as usual.
+    if (settingsVersion >= kSettingsVersion) {
+        const auto MigrateTrigger = [&](const wchar_t* legacyKey, UINT fallback) {
+            const int value = ReadInt(L"Input", legacyKey, 0, path_);
+            if (value > 0 && IsBindBindable(static_cast<UINT>(value))) {
+                return static_cast<UINT>(value);
+            }
+            return fallback;
+        };
+        const UINT legacyAutoShoot = MigrateTrigger(L"ClickKey", kDefaultAutoShootKey);
+        const UINT legacyAutoWall = MigrateTrigger(L"ComboKey", kDefaultAutoWallKey);
+        loaded.shootKey = ReadTrigger(L"Input", L"ShootKey", kDefaultShootKey, path_);
+        loaded.wallKey = ReadTrigger(L"Input", L"WallKey", kDefaultWallKey, path_);
+        loaded.placeKey = ReadTrigger(L"Input", L"PlaceKey", kDefaultPlaceKey, path_);
+        loaded.pumpKey = ReadTrigger(L"Input", L"PumpKey", kDefaultPumpKey, path_);
+        loaded.stairKey = ReadTrigger(L"Input", L"StairKey", kDefaultStairKey, path_);
+        loaded.coneKey = ReadTrigger(L"Input", L"ConeKey", kDefaultConeKey, path_);
+        loaded.floorKey = ReadTrigger(L"Input", L"FloorKey", kDefaultFloorKey, path_);
+        loaded.autoShootKey = ReadTrigger(L"Input", L"AutoShootKey", legacyAutoShoot, path_);
+        loaded.autoWallKey = ReadTrigger(L"Input", L"AutoWallKey", legacyAutoWall, path_);
+        loaded.experimentalBuilds = ReadInt(L"Input", L"ExperimentalBuild", 0, path_) != 0;
+    } else {
+        loaded.shootKey = kDefaultShootKey;
+        loaded.wallKey = kDefaultWallKey;
+        loaded.placeKey = kDefaultPlaceKey;
+        loaded.pumpKey = kDefaultPumpKey;
+        loaded.stairKey = kDefaultStairKey;
+        loaded.coneKey = kDefaultConeKey;
+        loaded.floorKey = kDefaultFloorKey;
+        loaded.autoShootKey = kDefaultAutoShootKey;
+        loaded.autoWallKey = kDefaultAutoWallKey;
+        loaded.experimentalBuilds = false;
+    }
     loaded.wallDelayMs = ReadInt(L"Input", L"WallDelayMs", kDefaultWallDelayMs, path_);
 
     loaded.drawBox = ReadInt(L"Ui", L"DrawBox", 0, path_) != 0;
@@ -244,6 +253,7 @@ bool ConfigManager::Load(AppConfig& cfg) const {
     loaded.secAdvanced = ReadInt(L"Ui", L"SecAdvanced", 0, path_) != 0;
     loaded.secHotkeys = ReadInt(L"Ui", L"SecHotkeys", 0, path_) != 0;
     loaded.secKeybinds = ReadInt(L"Ui", L"SecKeybinds", 0, path_) != 0;
+    loaded.secExperimental = ReadInt(L"Ui", L"SecExperimental", 0, path_) != 0;
     loaded.secWindow = ReadInt(L"Ui", L"SecWindow", 0, path_) != 0;
     loaded.secAppearance = ReadInt(L"Ui", L"SecAppearance", 0, path_) != 0;
     loaded.secUpdates = ReadInt(L"Ui", L"SecUpdates", 0, path_) != 0;
@@ -287,7 +297,7 @@ bool ConfigManager::Save(const AppConfig& cfg, std::string& error) const {
         WritePrivateProfileStringW(section, key, buffer, temp.c_str());
     };
 
-    WritePrivateProfileStringW(L"General", L"Version", L"3", temp.c_str());
+    WritePrivateProfileStringW(L"General", L"Version", L"4", temp.c_str());
     writeInt(L"General", L"Configured", cfg.configured ? 1 : 0);
     writeInt(L"General", L"TutorialDone", cfg.tutorialDone ? 1 : 0);
     writeInt(L"General", L"Language", static_cast<int>(cfg.language));
@@ -312,11 +322,12 @@ bool ConfigManager::Save(const AppConfig& cfg, std::string& error) const {
     writeInt(L"Input", L"WallKey", static_cast<int>(cfg.wallKey));
     writeInt(L"Input", L"PlaceKey", static_cast<int>(cfg.placeKey));
     writeInt(L"Input", L"PumpKey", static_cast<int>(cfg.pumpKey));
+    writeInt(L"Input", L"StairKey", static_cast<int>(cfg.stairKey));
+    writeInt(L"Input", L"ConeKey", static_cast<int>(cfg.coneKey));
+    writeInt(L"Input", L"FloorKey", static_cast<int>(cfg.floorKey));
     writeInt(L"Input", L"AutoShootKey", static_cast<int>(cfg.autoShootKey));
     writeInt(L"Input", L"AutoWallKey", static_cast<int>(cfg.autoWallKey));
-    writeInt(L"Input", L"TakePicKey", static_cast<int>(cfg.hkTakePic));
-    writeInt(L"Input", L"RedoKey", static_cast<int>(cfg.hkRedo));
-    writeInt(L"Input", L"NextKey", static_cast<int>(cfg.hkNext));
+    writeInt(L"Input", L"ExperimentalBuild", cfg.experimentalBuilds ? 1 : 0);
     writeInt(L"Input", L"WallDelayMs", cfg.wallDelayMs);
 
     writeInt(L"Ui", L"DrawBox", cfg.drawBox ? 1 : 0);
@@ -356,6 +367,7 @@ bool ConfigManager::Save(const AppConfig& cfg, std::string& error) const {
     writeInt(L"Ui", L"SecAdvanced", cfg.secAdvanced ? 1 : 0);
     writeInt(L"Ui", L"SecHotkeys", cfg.secHotkeys ? 1 : 0);
     writeInt(L"Ui", L"SecKeybinds", cfg.secKeybinds ? 1 : 0);
+    writeInt(L"Ui", L"SecExperimental", cfg.secExperimental ? 1 : 0);
     writeInt(L"Ui", L"SecWindow", cfg.secWindow ? 1 : 0);
     writeInt(L"Ui", L"SecAppearance", cfg.secAppearance ? 1 : 0);
     writeInt(L"Ui", L"SecUpdates", cfg.secUpdates ? 1 : 0);

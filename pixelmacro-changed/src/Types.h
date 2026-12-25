@@ -41,6 +41,19 @@ inline constexpr UINT kDefaultPumpKey = VK_LSHIFT;     // Pumpgun
 inline constexpr UINT kDefaultAutoShootKey = VK_LSHIFT;
 inline constexpr UINT kDefaultAutoWallKey = VK_LMENU;
 
+// Memorized builds (Experimental): Stair, Cone and Floor. The Wall bind is the
+// existing Wall keybind. Defaults: Stair = Mouse 4, Cone = E, Floor = F.
+inline constexpr UINT kDefaultStairKey = VK_XBUTTON1;
+inline constexpr UINT kDefaultConeKey = 'E';
+inline constexpr UINT kDefaultFloorKey = 'F';
+
+// Saved settings format written by this build. Version 3 and older files hold
+// the old keybind layout, so their keybinds are not applied on load.
+constexpr int kSettingsVersion = 4;
+
+// Key that continues the wall capture flow after a wall is detected.
+inline constexpr UINT kCaptureContinueKey = VK_F2;
+
 // Active scan box colour while a trigger key is held (green by default).
 constexpr std::uint8_t kDefaultBoxActiveR = 40;
 constexpr std::uint8_t kDefaultBoxActiveG = 255;
@@ -110,6 +123,14 @@ struct AppConfig {
     UINT placeKey = kDefaultPlaceKey;   // Place building (0)
     UINT pumpKey = kDefaultPumpKey;     // Pumpgun (Left Shift)
 
+    // Memorized builds (Experimental tab). While the Autoshoot + Wall trigger
+    // is held, pressing Wall, Stair, Cone or Floor switches the build key used
+    // for the next placements. Default stays Wall.
+    UINT stairKey = kDefaultStairKey; // Stair (Mouse 4)
+    UINT coneKey = kDefaultConeKey;   // Cone (E)
+    UINT floorKey = kDefaultFloorKey; // Floor (F)
+    bool experimentalBuilds = false;  // Enable toggle in the Experimental tab
+
     // Top trigger keys. Both use the old pixel scan: when the wall colours
     // disappear, fire the output sequence below.
     UINT autoShootKey = kDefaultAutoShootKey; // Autoshoot key (Click trigger)
@@ -144,13 +165,7 @@ struct AppConfig {
     UINT hkInvis = kDefaultHkInvis;
     UINT hkHudLock = kDefaultHkHudLock; // Lock / unlock the HUD position
     // Auto Pick trigger key. Keyboard key or controller button.
-    UINT hkAutoPick = kDefaultHkAutoPick; // Auto pick the wall colour from the health bar
-    // Auto Pick card action binds. 0 = not set. Take Pic 0 follows the Auto
-    // Pick trigger key (so one press scans the current step); a value here
-    // gives Take Pic its own key. Redo and Next start with no key.
-    UINT hkTakePic = 0;
-    UINT hkRedo = 0;
-    UINT hkNext = 0;
+    UINT hkAutoPick = kDefaultHkAutoPick; // F1: scan key of the wall capture flow
 
     // Scan box style.
     std::uint8_t boxR = 255;
@@ -193,6 +208,7 @@ struct AppConfig {
     bool secAdvanced = false;
     bool secHotkeys = false;
     bool secKeybinds = false;
+    bool secExperimental = false;
     bool secWindow = false;
     bool secAppearance = false;
     bool secUpdates = false;
@@ -241,24 +257,44 @@ struct EngineStatus {
     std::string inputError;
 };
 
-// Auto Pick card action binds. Take Pic falls back to the Auto Pick trigger
-// key while hkTakePic is 0 (shown in the UI as "F1 (Auto Pick)").
-inline UINT TakePicBind(const AppConfig& c) { return c.hkTakePic != 0 ? c.hkTakePic : c.hkAutoPick; }
-inline UINT RedoBind(const AppConfig& c) { return c.hkRedo; }
-inline UINT NextBind(const AppConfig& c) { return c.hkNext; }
+// Memorized builds: the four build slots that can be picked while the
+// Autoshoot + Wall trigger is held.
+enum class BuildSlot : int { Wall = 0, Stair = 1, Cone = 2, Floor = 3, Count = 4 };
 
-// True when two Auto Pick card action binds use the same key.
-inline bool CardBindsConflict(const AppConfig& c) {
-    // hkTakePic == 0 means "follow Auto Pick" (one action, not a conflict);
-    // an explicit Take Pic bind that equals Auto Pick is a real conflict.
-    const UINT keys[4] = {c.hkAutoPick, c.hkTakePic, c.hkRedo, c.hkNext};
-    for (int i = 0; i < 4; ++i) {
-        if (keys[i] == 0) continue;
-        for (int j = i + 1; j < 4; ++j) {
-            if (keys[i] == keys[j]) return true;
-        }
+inline UINT BuildBind(const AppConfig& c, BuildSlot slot) {
+    switch (slot) {
+    case BuildSlot::Stair: return c.stairKey;
+    case BuildSlot::Cone: return c.coneKey;
+    case BuildSlot::Floor: return c.floorKey;
+    default: return c.wallKey;
     }
-    return false;
+}
+
+inline UINT BuildDefaultKey(BuildSlot slot) {
+    switch (slot) {
+    case BuildSlot::Stair: return kDefaultStairKey;
+    case BuildSlot::Cone: return kDefaultConeKey;
+    case BuildSlot::Floor: return kDefaultFloorKey;
+    default: return kDefaultWallKey;
+    }
+}
+
+// The key the macro sends for a build slot. A controller button in a build
+// slot keeps the slot's default keyboard/mouse key (Windows cannot press pad
+// buttons without a virtual gamepad driver).
+inline UINT BuildOutputKey(const AppConfig& c, BuildSlot slot) {
+    return OutputBindKey(BuildBind(c, slot), BuildDefaultKey(slot));
+}
+
+// Which slot a freshly pressed key matches, or BuildSlot::Count when the key
+// is not a build bind. Wall wins when two slots share a key.
+inline BuildSlot BuildSlotForKey(const AppConfig& c, UINT key) {
+    if (key == 0) return BuildSlot::Count;
+    const BuildSlot order[4] = {BuildSlot::Wall, BuildSlot::Stair, BuildSlot::Cone, BuildSlot::Floor};
+    for (const BuildSlot slot : order) {
+        if (BuildBind(c, slot) == key) return slot;
+    }
+    return BuildSlot::Count;
 }
 
 // Game output slots (Shoot, Wall, Pumpgun, Place building) are key presses
@@ -363,18 +399,15 @@ inline void ClampConfig(AppConfig& c) {
     if (!IsBindBindable(c.pumpKey)) c.pumpKey = kDefaultPumpKey;
     if (!IsBindBindable(c.autoShootKey)) c.autoShootKey = kDefaultAutoShootKey;
     if (!IsBindBindable(c.autoWallKey)) c.autoWallKey = kDefaultAutoWallKey;
+    if (!IsBindBindable(c.stairKey)) c.stairKey = kDefaultStairKey;
+    if (!IsBindBindable(c.coneKey)) c.coneKey = kDefaultConeKey;
+    if (!IsBindBindable(c.floorKey)) c.floorKey = kDefaultFloorKey;
 
     // Auto Pick trigger: keyboard key or controller button (no mouse button).
     if (!IsBindBindable(c.hkAutoPick) ||
         (!IsPadBind(c.hkAutoPick) && !IsHotkeyKey(c.hkAutoPick))) {
         c.hkAutoPick = kDefaultHkAutoPick;
     }
-    // Card action binds: 0 is allowed (not set / follow Auto Pick for Take Pic);
-    // any other value must be a keyboard key, mouse button or controller button.
-    if (c.hkTakePic != 0 && !IsBindBindable(c.hkTakePic)) c.hkTakePic = 0;
-    if (c.hkRedo != 0 && !IsBindBindable(c.hkRedo)) c.hkRedo = 0;
-    if (c.hkNext != 0 && !IsBindBindable(c.hkNext)) c.hkNext = 0;
-
     // Other hotkeys are keyboard keys only.
     if (!IsHotkeyKey(c.hkArm)) c.hkArm = kDefaultHkArm;
     if (!IsHotkeyKey(c.hkMenu)) c.hkMenu = kDefaultHkMenu;
@@ -457,6 +490,8 @@ inline bool SameSettings(const AppConfig& a, const AppConfig& b) {
            a.singleShot == b.singleShot && a.wallDelayMs == b.wallDelayMs &&
            a.shootKey == b.shootKey && a.wallKey == b.wallKey && a.placeKey == b.placeKey &&
            a.pumpKey == b.pumpKey && a.autoShootKey == b.autoShootKey && a.autoWallKey == b.autoWallKey &&
+           a.stairKey == b.stairKey && a.coneKey == b.coneKey && a.floorKey == b.floorKey &&
+           a.experimentalBuilds == b.experimentalBuilds &&
            a.box.left == b.box.left && a.box.top == b.box.top &&
            a.box.right == b.box.right && a.box.bottom == b.box.bottom &&
            a.drawBox == b.drawBox && a.configured == b.configured &&
@@ -469,7 +504,6 @@ inline bool SameSettings(const AppConfig& a, const AppConfig& b) {
            a.hkArm == b.hkArm && a.hkMenu == b.hkMenu && a.hkBox == b.hkBox &&
            a.hkPick1 == b.hkPick1 && a.hkPick2 == b.hkPick2 && a.hkHide == b.hkHide &&
            a.hkInvis == b.hkInvis && a.hkHudLock == b.hkHudLock && a.hkAutoPick == b.hkAutoPick &&
-           a.hkTakePic == b.hkTakePic && a.hkRedo == b.hkRedo && a.hkNext == b.hkNext &&
            a.boxR == b.boxR && a.boxG == b.boxG && a.boxB == b.boxB &&
            a.boxActiveColor == b.boxActiveColor &&
            a.boxActiveR == b.boxActiveR && a.boxActiveG == b.boxActiveG && a.boxActiveB == b.boxActiveB &&
@@ -482,6 +516,7 @@ inline bool SameSettings(const AppConfig& a, const AppConfig& b) {
            a.secColours == b.secColours && a.secDetection == b.secDetection &&
            a.secScanBox == b.secScanBox && a.secAdvanced == b.secAdvanced &&
            a.secHotkeys == b.secHotkeys && a.secKeybinds == b.secKeybinds &&
+           a.secExperimental == b.secExperimental &&
            a.secWindow == b.secWindow && a.secAppearance == b.secAppearance &&
            a.secUpdates == b.secUpdates && a.secContent == b.secContent &&
            a.updateChoice == b.updateChoice && a.installHidden == b.installHidden &&

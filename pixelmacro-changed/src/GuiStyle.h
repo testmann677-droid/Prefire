@@ -25,6 +25,9 @@ const ImVec4 kDim(0.37f, 0.40f, 0.45f, 1.0f);
 const ImVec4 kSurface(0.043f, 0.047f, 0.056f, 1.0f);
 const ImVec4 kSurfaceHi(0.086f, 0.092f, 0.106f, 1.0f);
 const ImVec4 kSurfaceHover(0.112f, 0.120f, 0.138f, 1.0f);
+// Open tab header: clearly lighter than the closed tabs.
+const ImVec4 kTabActive(0.165f, 0.190f, 0.235f, 1.0f);
+const ImVec4 kTextBright(0.97f, 0.98f, 1.0f, 1.0f);
 const ImVec4 kBorder(0.160f, 0.172f, 0.196f, 1.0f);
 const ImVec4 kBorderHi(0.255f, 0.275f, 0.320f, 1.0f);
 const ImVec4 kWarn(0.78f, 0.67f, 0.47f, 1.0f);

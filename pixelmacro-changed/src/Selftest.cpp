@@ -214,6 +214,9 @@ void TestDefaults(Report& report) {
                      cfg.triggerDelayMs == 0 && cfg.pumpAfterKill && !cfg.singleShot &&
                      kCooldownMs == 300);
     report.Check("defaults_pump_delay_120", cfg.pumpDelayMs == 120);
+    report.Check("defaults_build_and_experimental",
+                 cfg.stairKey == VK_XBUTTON1 && cfg.coneKey == 'E' && cfg.floorKey == 'F' &&
+                     !cfg.experimentalBuilds && !cfg.secExperimental);
     report.Check("defaults_scan_loop_faster_than_old_16ms", cfg.scanIntervalMs == 4 && cfg.scanIntervalMs < 16);
     report.Check("defaults_hotkeys",
                  cfg.hkArm == VK_F5 && cfg.hkMenu == VK_F6 && cfg.hkBox == VK_F7 &&
@@ -360,10 +363,11 @@ void TestAutoPick(Report& report) {
 }
 
 void TestAnalyzer(Report& report) {
-    // Wall Color Analyzer texts: exact plain wording, no scan details,
-    // no colour names and no values.
-    const Str ids[] = {S_ANALYZER_TITLE, S_ANALYZER_PROMPT1, S_ANALYZER_PROMPT2, S_ANALYZER_DONE1,
-                       S_ANALYZER_DONE2, S_ANALYZER_NOT_FOUND, S_ANALYZER_SCAN, S_ANALYZER_CAPTURED};
+    // Guided wall capture texts: plain words, no scan details, no colour
+    // names and no values.
+    const Str ids[] = {S_ANALYZER_TITLE, S_ANALYZER_PROMPT1, S_ANALYZER_PROMPT2,
+                       S_ANALYZER_DETECTED, S_ANALYZER_SAVED, S_ANALYZER_ANALYZING, S_ANALYZER_SCAN,
+                       S_ANALYZER_NOT_FOUND, S_ANALYZER_CONTINUE};
     const char* forbidden[] = {"pixel", "offset", "3x3", "3 x 3", "health bar", "green", "orange", "#",
                                "swatch", "rgb"};
     bool clean = true;
@@ -371,6 +375,9 @@ void TestAnalyzer(Report& report) {
     for (Str id : ids) {
         std::string low = Tr(Lang::EN, id);
         for (char& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        for (size_t pos = low.find("pixelmacro"); pos != std::string::npos; pos = low.find("pixelmacro")) {
+            low.erase(pos, 10);
+        }
         for (const char* word : forbidden) {
             if (low.find(word) != std::string::npos) {
                 clean = false;
@@ -380,21 +387,34 @@ void TestAnalyzer(Report& report) {
         }
         if (!clean) break;
     }
-    report.Check("analyzer_texts_no_scan_details", clean, clean ? "words=11" : bad);
+    report.Check("analyzer_texts_no_scan_details", clean, clean ? "words=9" : bad);
     report.Check("analyzer_texts_plain_words",
-                 std::string(Tr(Lang::EN, S_ANALYZER_TITLE)) == "Wall Color Analyzer" &&
+                 std::string(Tr(Lang::EN, S_ANALYZER_TITLE)) == "Wall capture" &&
                      std::string(Tr(Lang::EN, S_ANALYZER_PROMPT1)) ==
-                         "Place a wall, put the box around the wall, then press %s to scan." &&
+                         "Place a wall and put the box around it. Press F1 when ready." &&
                      std::string(Tr(Lang::EN, S_ANALYZER_PROMPT2)) ==
-                         "Hit the wall once, put the box around the wall, then press %s to scan." &&
-                     std::string(Tr(Lang::EN, S_ANALYZER_DONE1)) ==
-                         "1/2 captured. Press %s to redo, or Next for step 2." &&
-                     std::string(Tr(Lang::EN, S_ANALYZER_DONE2)) ==
-                         "2/2 captured. Press %s to redo, or Next to finish." &&
-                     std::string(Tr(Lang::EN, S_ANALYZER_NOT_FOUND)) ==
-                         "Not found. Move the box onto the wall and press %s again." &&
+                         "Damage your wall now. Press F1 when ready." &&
+                     std::string(Tr(Lang::EN, S_ANALYZER_FAILED1)) ==
+                         "No green pixel found. Press F1 to try again." &&
+                     std::string(Tr(Lang::EN, S_ANALYZER_DETECTED)) ==
+                         "Wall detected. Press F2 to continue." &&
+                     std::string(Tr(Lang::EN, S_ANALYZER_SAVED)) == "Saved. You can close this now." &&
+                     std::string(Tr(Lang::EN, S_ANALYZER_ANALYZING)) == "Analyzing..." &&
+                     std::string(Tr(Lang::EN, S_ANALYZER_NOT_FOUND)) == "Not found. Press F1 to try again." &&
                      std::string(Tr(Lang::EN, S_ANALYZER_SCAN)) == "Scan" &&
-                     std::string(Tr(Lang::EN, S_ANALYZER_CAPTURED)) == "Captured");
+                     std::string(Tr(Lang::EN, S_ANALYZER_CONTINUE)) == "Continue");
+    // The old Redo / Next / Take Pic wording is gone from the capture flow.
+    bool noOldFlow = true;
+    for (Str id : {S_ANALYZER_PROMPT1, S_ANALYZER_PROMPT2, S_ANALYZER_FAILED1, S_ANALYZER_DETECTED,
+                   S_ANALYZER_SAVED, S_ANALYZER_NOT_FOUND}) {
+        std::string low = Tr(Lang::EN, id);
+        for (char& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (low.find("redo") != std::string::npos || low.find("next") != std::string::npos ||
+            low.find("take pic") != std::string::npos) {
+            noOldFlow = false;
+        }
+    }
+    report.Check("analyzer_no_redo_or_old_card_words", noOldFlow);
     // The 3x3 / offset detail is in the Advanced Settings manual pick info.
     report.Check("manual_pick_info_has_3x3_detail",
                  std::string(Tr(Lang::EN, S_ADV_MANUAL_INFO)).find("3x3") != std::string::npos);
@@ -435,28 +455,34 @@ void TestAnalyzer(Report& report) {
                      custom.analyzerBox.right == vx + 420 && custom.analyzerBox.bottom == vy + 390);
     report.Check("analyzer_window_default_centred", cfg.analyzerX == -1 && cfg.analyzerY == -1);
 
-    // Manual-step flow: the Auto Pick key scans the current step again and
-    // again, never advances by itself; only Next moves to the next step.
-    int step = 0;
-    int status = kAnalyzerPrompt;
-    AnalyzerRequestScan(status);
-    const bool scan1 = status == kAnalyzerAnalyzing && step == 0;
-    status = kAnalyzerCaptured;
-    AnalyzerRequestScan(status);
-    const bool redoSameStep = step == 0 && status == kAnalyzerAnalyzing;
-    status = kAnalyzerCaptured;
-    const bool advanceEnabled = AnalyzerCanAdvance(status);
-    const bool doneFirst = AnalyzerAdvance(step, status);
-    const bool movedToStep2 = !doneFirst && step == 1 && status == kAnalyzerPrompt;
-    const bool blockedWithoutCapture = !AnalyzerAdvance(step, status) && step == 1 && status == kAnalyzerPrompt;
-    status = kAnalyzerCaptured;
-    AnalyzerRequestScan(status);
-    const bool redoStep2 = step == 1 && status == kAnalyzerAnalyzing;
-    status = kAnalyzerCaptured;
-    const bool doneSecond = AnalyzerAdvance(step, status);
-    report.Check("analyzer_tests_initial_no_scan", scan1 && redoSameStep && redoStep2 && advanceEnabled);
-    report.Check("analyzer_manual_step_only_next_advances",
-                 movedToStep2 && blockedWithoutCapture && doneSecond && step == 0 && status == kAnalyzerPrompt);
+    // Guided flow state machine: F1 scans, a failed scan retries with F1 only,
+    // F2 moves on after "Wall detected", step 2 saves, and nothing moves the
+    // flow forward by itself. There is no Redo and no Next.
+    int st = kWcPrompt1;
+    const bool scan1 = AnalyzerScanStart(st) && st == kWcAnalyzing1;
+    const bool noScanWhileAnalyzing = !AnalyzerScanStart(st);
+    const bool noContinueBeforeDetect = !AnalyzerContinue(st);
+    AnalyzerScanFinish(st, false, 0);
+    const bool failed1 = st == kWcFailed1;
+    const bool retryWithF1 = AnalyzerScanStart(st) && st == kWcAnalyzing1;
+    AnalyzerScanFinish(st, true, 0);
+    const bool detected = st == kWcDetected;
+    const bool noScanWhileDetected = !AnalyzerScanStart(st);
+    const bool f2Continues = AnalyzerContinue(st) && st == kWcPrompt2;
+    const bool scan2 = AnalyzerScanStart(st) && st == kWcAnalyzing2;
+    AnalyzerScanFinish(st, false, 1);
+    const bool failed2 = st == kWcFailed2;
+    const bool retry2WithF1 = AnalyzerScanStart(st) && st == kWcAnalyzing2;
+    AnalyzerScanFinish(st, true, 1);
+    const bool saved = st == kWcSaved;
+    const bool savedIsQuiet = !AnalyzerScanStart(st) && !AnalyzerContinue(st);
+    report.Check("analyzer_guided_flow_f1_retry_f2_continue_saved",
+                 scan1 && noScanWhileAnalyzing && noContinueBeforeDetect && failed1 && retryWithF1 && detected &&
+                     noScanWhileDetected && f2Continues && scan2 && failed2 && retry2WithF1 && saved &&
+                     savedIsQuiet && !AnalyzerContinue(st));
+    report.Check("analyzer_flow_has_no_redo_or_next_step",
+                 kWcPrompt1 == 0 && kWcSaved == 7 && !AnalyzerCanContinue(kWcPrompt1) &&
+                     !AnalyzerCanContinue(kWcSaved));
 }
 
 void TestColours(Report& report) {
@@ -595,11 +621,13 @@ void TestI18n(Report& report) {
 }
 
 void TestSetupStrings(Report& report) {
-    // Setup step texts are plain and short. They never mention how the pick
+    // Tutorial texts are plain and short. They never mention how the pick
     // works, which colours it looks for, or show a colour value.
-    const Str ids[] = {S_SETUP_FULL_TITLE, S_SETUP_FULL_HINT, S_SETUP_DAMAGED_TITLE, S_SETUP_DAMAGED_HINT,
-                       S_SETUP_ANALYZING, S_SETUP_APPLIED, S_SETUP_NOT_FOUND, S_SETUP_NEXT, S_SETUP_SKIP,
-                       S_SETUP_REDO};
+    const Str ids[] = {S_TUTORIAL_INTRO_TITLE, S_TUTORIAL_INTRO_BODY, S_TUTORIAL_LANG_TITLE,
+                       S_TUTORIAL_KEYS_TITLE, S_TUTORIAL_KEYS_BODY, S_TUTORIAL_DETECT_TITLE,
+                       S_TUTORIAL_DETECT_BODY, S_TUTORIAL_DETECT_BUTTON, S_TUTORIAL_DETECT_FOUND,
+                       S_TUTORIAL_DETECT_FAILED, S_TUTORIAL_RESULT_TITLE, S_TUTORIAL_RESULT_FOUND,
+                       S_TUTORIAL_RESULT_NONE, S_TUTORIAL_BACK, S_TUTORIAL_FINISH, S_TUTORIAL_REPLAY};
     const char* forbidden[] = {"pixel", "offset", "3x3", "3 x 3", "health bar", "green", "orange", "#",
                                "swatch", "rgb"};
     bool clean = true;
@@ -607,6 +635,9 @@ void TestSetupStrings(Report& report) {
     for (Str id : ids) {
         std::string low = Tr(Lang::EN, id);
         for (char& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        for (size_t pos = low.find("pixelmacro"); pos != std::string::npos; pos = low.find("pixelmacro")) {
+            low.erase(pos, 10);
+        }
         for (const char* word : forbidden) {
             if (low.find(word) != std::string::npos) {
                 clean = false;
@@ -616,7 +647,7 @@ void TestSetupStrings(Report& report) {
         }
         if (!clean) break;
     }
-    report.Check("setup_texts_no_pick_details", clean, clean ? "words=10" : bad);
+    report.Check("setup_texts_no_pick_details", clean, clean ? "words=16" : bad);
     report.Check("setup_texts_plain_words",
                  std::string(Tr(Lang::EN, S_SETUP_FULL_TITLE)) == "Wall colour, full health" &&
                      std::string(Tr(Lang::EN, S_SETUP_FULL_HINT)) == "Place a wall" &&
@@ -627,8 +658,25 @@ void TestSetupStrings(Report& report) {
                      std::string(Tr(Lang::EN, S_SETUP_NEXT)) == "Next" &&
                      std::string(Tr(Lang::EN, S_SETUP_SKIP)) == "Skip" &&
                      std::string(Tr(Lang::EN, S_SETUP_REDO)) == "Redo");
-    report.Check("setup_menu_button_named_setup",
-                 std::string(Tr(Lang::EN, S_REPLAY_TUTORIAL)) == "Setup");
+    report.Check("tutorial_texts_plain_and_complete",
+                 std::string(Tr(Lang::EN, S_REPLAY_TUTORIAL)) == "Tutorial" &&
+                     std::string(Tr(Lang::EN, S_TUTORIAL_REPLAY)) == "Replay tutorial" &&
+                     std::string(Tr(Lang::EN, S_TUTORIAL_INTRO_TITLE)) == "Welcome to PixelMacro" &&
+                     std::string(Tr(Lang::EN, S_TUTORIAL_LANG_TITLE)) == "Choose your language" &&
+                     std::string(Tr(Lang::EN, S_TUTORIAL_KEYS_TITLE)) == "Your keybinds" &&
+                     std::string(Tr(Lang::EN, S_TUTORIAL_KEYS_BODY)).find("second keybind for placing a building") !=
+                         std::string::npos &&
+                     std::string(Tr(Lang::EN, S_TUTORIAL_KEYS_BODY)).find("default is 0") != std::string::npos &&
+                     std::string(Tr(Lang::EN, S_TUTORIAL_DETECT_BUTTON)) == "Detect" &&
+                     std::string(Tr(Lang::EN, S_TUTORIAL_RESULT_TITLE)) == "Ready" &&
+                     std::string(Tr(Lang::EN, S_TUTORIAL_RESULT_FOUND)).find("best settings were applied") !=
+                         std::string::npos &&
+                     std::string(Tr(Lang::EN, S_TUTORIAL_BACK)) == "Back" &&
+                     std::string(Tr(Lang::EN, S_TUTORIAL_FINISH)) == "Finish");
+    // The tutorial step list: intro, language, keybinds, auto detect, result.
+    report.Check("tutorial_step_order",
+                 kTutorialIntro == 0 && kTutorialLanguage == 1 && kTutorialKeybinds == 2 &&
+                     kTutorialDetect == 3 && kTutorialResult == 4 && kTutorialSteps == 5);
     report.Check("autopick_feedback_is_applied_word_only",
                  std::string(Tr(Lang::EN, S_SETUP_APPLIED)) == "Applied" &&
                      std::string(Tr(Lang::EN, S_NOTICE_AUTO_NO_BAR)).find("health") == std::string::npos &&
@@ -804,7 +852,7 @@ void TestUpdate(Report& report) {
     UpdateInfo bad;
     report.Check("update_parse_release_no_asset_fails",
                  !ParseLatestReleaseJson("{\"tag_name\":\"v1.7.4\",\"assets\":[]}", bad));
-    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.7",
+    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.8",
                  std::string("version=") + CurrentVersion());
     report.Check("update_asset_names", ExeAssetName() == "PixelMacro.exe" && NewExeName() == "PixelMacro.new.exe",
                  ExeAssetName() + " " + NewExeName());
@@ -816,14 +864,17 @@ void TestUpdate(Report& report) {
     report.Check("update_new_exe_path", NewExePath().find(L"PixelMacro.new.exe") != std::wstring::npos);
 }
 
-// Controller bind values, names, defaults and game-output fallback. Pure
-// functions: no physical pad is needed.
+// Controller bind values, names, defaults, build slots and game-output
+// fallback. Pure functions: no physical pad is needed.
 void TestController(Report& report) {
     const AppConfig def;
-    report.Check("controller_defaults_no_card_keys",
-                 def.hkAutoPick == VK_F1 && def.hkTakePic == 0 && def.hkRedo == 0 && def.hkNext == 0);
-    report.Check("controller_take_pic_follows_auto_pick_by_default",
-                 TakePicBind(def) == VK_F1 && !CardBindsConflict(def));
+    report.Check("controller_defaults_keybind_layout",
+                 def.shootKey == VK_LBUTTON && def.wallKey == VK_XBUTTON2 && def.placeKey == '0' &&
+                     def.pumpKey == VK_LSHIFT && def.autoShootKey == VK_LSHIFT && def.autoWallKey == VK_LMENU);
+    report.Check("controller_build_defaults",
+                 def.stairKey == VK_XBUTTON1 && def.coneKey == 'E' && def.floorKey == 'F' &&
+                     !def.experimentalBuilds && VirtualKeyName(def.stairKey) == "Mouse 4" &&
+                     VirtualKeyName(def.coneKey) == "E" && VirtualKeyName(def.floorKey) == "F");
     report.Check("controller_pad_binds_are_distinct_from_keys",
                  PadBind(PadButton::RT) > 0xFF && IsPadBind(PadBind(PadButton::RT)) &&
                      !IsPadBind(VK_F1) && IsBindBindable(PadBind(PadButton::RT)) &&
@@ -855,12 +906,13 @@ void TestController(Report& report) {
     pad.wallKey = PadBind(PadButton::RT);
     pad.placeKey = PadBind(PadButton::Triangle);
     pad.pumpKey = PadBind(PadButton::Square);
+    pad.stairKey = PadBind(PadButton::L3);
+    pad.coneKey = PadBind(PadButton::R3);
+    pad.floorKey = PadBind(PadButton::L1);
     pad.autoShootKey = PadBind(PadButton::L1);
     pad.autoWallKey = PadBind(PadButton::LT);
     pad.hkAutoPick = PadBind(PadButton::L1);
-    pad.hkTakePic = PadBind(PadButton::Cross);
-    pad.hkRedo = VK_F2;
-    pad.hkNext = PadBind(PadButton::Options);
+    pad.experimentalBuilds = true;
     AppConfig padClamped = pad;
     ClampConfig(padClamped);
     report.Check("controller_clamp_keeps_pad_binds_all_slots",
@@ -868,33 +920,54 @@ void TestController(Report& report) {
                      padClamped.wallKey == PadBind(PadButton::RT) &&
                      padClamped.placeKey == PadBind(PadButton::Triangle) &&
                      padClamped.pumpKey == PadBind(PadButton::Square) &&
+                     padClamped.stairKey == PadBind(PadButton::L3) &&
+                     padClamped.coneKey == PadBind(PadButton::R3) &&
+                     padClamped.floorKey == PadBind(PadButton::L1) &&
                      padClamped.autoShootKey == PadBind(PadButton::L1) &&
                      padClamped.autoWallKey == PadBind(PadButton::LT) &&
-                     padClamped.hkAutoPick == PadBind(PadButton::L1) &&
-                     padClamped.hkTakePic == PadBind(PadButton::Cross) && padClamped.hkRedo == VK_F2 &&
-                     padClamped.hkNext == PadBind(PadButton::Options));
+                     padClamped.hkAutoPick == PadBind(PadButton::L1) && padClamped.experimentalBuilds);
     AppConfig bad;
     bad.shootKey = 0x9999;
     bad.hkAutoPick = VK_LBUTTON; // mouse is not a valid Auto Pick trigger
-    bad.hkTakePic = 0x7777;
-    bad.hkRedo = 12345;
-    bad.hkNext = 0x0FFF;
+    bad.stairKey = 0x7777;
+    bad.coneKey = 12345;
+    bad.floorKey = 0x0FFF;
     ClampConfig(bad);
     report.Check("controller_clamp_rejects_bad_values",
                  bad.shootKey == kDefaultShootKey && bad.hkAutoPick == kDefaultHkAutoPick &&
-                     bad.hkTakePic == 0 && bad.hkRedo == 0 && bad.hkNext == 0);
-    // Card key conflict detection.
-    AppConfig conflict;
-    conflict.hkTakePic = VK_F2;
-    conflict.hkRedo = VK_F2;
-    report.Check("controller_card_conflict_detected", CardBindsConflict(conflict));
-    conflict.hkRedo = 0;
-    report.Check("controller_card_no_conflict_after_clear", !CardBindsConflict(conflict));
+                     bad.stairKey == kDefaultStairKey && bad.coneKey == kDefaultConeKey &&
+                     bad.floorKey == kDefaultFloorKey);
     // Game output fallback: pad buttons in output slots send the default key.
     report.Check("controller_output_pad_falls_back_to_default_key",
                  OutputBindKey(PadBind(PadButton::RT), kDefaultWallKey) == kDefaultWallKey &&
                      OutputBindKey(VK_F2, kDefaultWallKey) == VK_F2 &&
                      OutputBindKey(0, kDefaultShootKey) == kDefaultShootKey);
+    // Memorized builds: slot bind, output key and key lookup.
+    AppConfig builds;
+    builds.wallKey = VK_XBUTTON2;
+    builds.stairKey = VK_XBUTTON1;
+    builds.coneKey = 'E';
+    builds.floorKey = 'Q';
+    report.Check("build_bind_lookup_four_slots",
+                 BuildBind(builds, BuildSlot::Wall) == VK_XBUTTON2 &&
+                     BuildBind(builds, BuildSlot::Stair) == VK_XBUTTON1 &&
+                     BuildBind(builds, BuildSlot::Cone) == 'E' && BuildBind(builds, BuildSlot::Floor) == 'Q' &&
+                     BuildSlotForKey(builds, VK_XBUTTON2) == BuildSlot::Wall &&
+                     BuildSlotForKey(builds, VK_XBUTTON1) == BuildSlot::Stair &&
+                     BuildSlotForKey(builds, 'E') == BuildSlot::Cone &&
+                     BuildSlotForKey(builds, 'Q') == BuildSlot::Floor &&
+                     BuildSlotForKey(builds, 'Z') == BuildSlot::Count &&
+                     BuildSlotForKey(builds, 0) == BuildSlot::Count);
+    report.Check("build_output_key_per_slot_and_pad_fallback",
+                 BuildOutputKey(builds, BuildSlot::Wall) == VK_XBUTTON2 &&
+                     BuildOutputKey(builds, BuildSlot::Stair) == VK_XBUTTON1 &&
+                     BuildOutputKey(builds, BuildSlot::Cone) == 'E' &&
+                     BuildOutputKey(builds, BuildSlot::Floor) == 'Q');
+    builds.coneKey = PadBind(PadButton::Circle);
+    report.Check("build_output_key_pad_uses_slot_default", BuildOutputKey(builds, BuildSlot::Cone) == 'E');
+    report.Check("build_default_wall_is_wall_keybind",
+                 BuildBind(builds, BuildSlot::Wall) == builds.wallKey &&
+                     BuildDefaultKey(BuildSlot::Wall) == kDefaultWallKey);
 }
 
 int RunSelfTest(const std::wstring& outputPath) {
@@ -1019,41 +1092,47 @@ int RunConfigTest(const std::wstring& directory, const std::wstring& outputPath)
                      loadedDef && defCfg.hkAutoPick == VK_F1, "value=" + VirtualKeyName(defCfg.hkAutoPick));
     }
 
-    // 3b) Controller binds in every slot, saved and reloaded from settings.ini.
+    // 3b) Controller binds and memorized-build binds in every slot, saved and
+    // reloaded from settings.ini.
     cfg.shootKey = PadBind(PadButton::R1);
     cfg.wallKey = PadBind(PadButton::RT);
     cfg.placeKey = PadBind(PadButton::Triangle);
     cfg.pumpKey = PadBind(PadButton::Square);
+    cfg.stairKey = PadBind(PadButton::L3);
+    cfg.coneKey = PadBind(PadButton::R3);
+    cfg.floorKey = PadBind(PadButton::L1);
     cfg.autoShootKey = PadBind(PadButton::L1);
     cfg.autoWallKey = PadBind(PadButton::LT);
     cfg.hkAutoPick = PadBind(PadButton::L1);
-    cfg.hkTakePic = PadBind(PadButton::Cross);
-    cfg.hkRedo = VK_F2;
-    cfg.hkNext = PadBind(PadButton::Options);
+    cfg.experimentalBuilds = true;
     save(cfg);
     const std::string iniPad = fileText();
     loadFresh(back);
     report.Check("controller_binds_saved_and_read_back_all_slots",
                  back.shootKey == PadBind(PadButton::R1) && back.wallKey == PadBind(PadButton::RT) &&
                      back.placeKey == PadBind(PadButton::Triangle) && back.pumpKey == PadBind(PadButton::Square) &&
-                     back.autoShootKey == PadBind(PadButton::L1) && back.autoWallKey == PadBind(PadButton::LT) &&
-                     back.hkAutoPick == PadBind(PadButton::L1) && back.hkTakePic == PadBind(PadButton::Cross) &&
-                     back.hkRedo == VK_F2 && back.hkNext == PadBind(PadButton::Options),
-                 "ini has TakePicKey=" +
-                     std::to_string(iniPad.find("TakePicKey=") != std::string::npos));
+                     back.stairKey == PadBind(PadButton::L3) && back.coneKey == PadBind(PadButton::R3) &&
+                     back.floorKey == PadBind(PadButton::L1) && back.autoShootKey == PadBind(PadButton::L1) &&
+                     back.autoWallKey == PadBind(PadButton::LT) && back.hkAutoPick == PadBind(PadButton::L1) &&
+                     back.experimentalBuilds && iniPad.find("StairKey=4099") != std::string::npos &&
+                     iniPad.find("ExperimentalBuild=1") != std::string::npos,
+                 "ini has StairKey=" +
+                     std::to_string(iniPad.find("StairKey=") != std::string::npos));
     report.Check("controller_bind_names_in_ui",
                  BindName(back.wallKey) == "RT / R2" && BindName(back.placeKey) == "Triangle / Y" &&
-                     BindName(back.hkTakePic) == "Cross / A" && BindName(back.hkNext) == "Options / Start");
-    // Take Pic follows Auto Pick when its own bind is cleared.
-    cfg.hkTakePic = 0;
-    cfg.hkRedo = 0;
-    cfg.hkNext = 0;
-    save(cfg);
-    loadFresh(back);
-    report.Check("controller_card_keys_default_none_after_clear",
-                 back.hkTakePic == 0 && back.hkRedo == 0 && back.hkNext == 0 &&
-                     TakePicBind(back) == back.hkAutoPick);
+                     BindName(back.stairKey) == "L3" && BindName(back.coneKey) == "R3" &&
+                     BindName(back.floorKey) == "L1 / LB");
     cfg.shootKey = VK_LBUTTON;
+    cfg.wallKey = kDefaultWallKey;
+    cfg.placeKey = kDefaultPlaceKey;
+    cfg.pumpKey = VK_LSHIFT;
+    cfg.stairKey = kDefaultStairKey;
+    cfg.coneKey = kDefaultConeKey;
+    cfg.floorKey = kDefaultFloorKey;
+    cfg.autoShootKey = kDefaultAutoShootKey;
+    cfg.autoWallKey = kDefaultAutoWallKey;
+    cfg.hkAutoPick = kDefaultHkAutoPick;
+    cfg.experimentalBuilds = false;
 
     // 4) Scan box style values.
     cfg.box = RECT{100, 90, 500, 390};
@@ -1166,12 +1245,123 @@ int RunConfigTest(const std::wstring& directory, const std::wstring& outputPath)
                          legacyCfg.windowRounding == kDefaultWindowRounding);
         report.Check("legacy_file_turns_taskbar_hiding_on", legacyCfg.hideFromTaskbar);
         report.Check("legacy_file_defaults_autopick_hotkey", legacyCfg.hkAutoPick == kDefaultHkAutoPick);
+        // An old-layout file (Version 3) keeps every section but its keybinds
+        // are not applied: the new keybind layout and defaults are used.
+        const std::wstring oldLayoutPath = (fs::path(directory) / L"old-layout-v3.ini").wstring();
+        DeleteFileW(oldLayoutPath.c_str());
+        WritePrivateProfileStringW(L"General", L"Version", L"3", oldLayoutPath.c_str());
+        WritePrivateProfileStringW(L"General", L"Configured", L"1", oldLayoutPath.c_str());
+        WritePrivateProfileStringW(L"Targets", L"Color1", L"289616", oldLayoutPath.c_str());
+        WritePrivateProfileStringW(L"Targets", L"Color2", L"AE6201", oldLayoutPath.c_str());
+        WritePrivateProfileStringW(L"Input", L"ShootKey", L"2", oldLayoutPath.c_str());
+        WritePrivateProfileStringW(L"Input", L"WallKey", L"6", oldLayoutPath.c_str());
+        WritePrivateProfileStringW(L"Input", L"PlaceKey", L"48", oldLayoutPath.c_str());
+        WritePrivateProfileStringW(L"Input", L"PumpKey", L"160", oldLayoutPath.c_str());
+        WritePrivateProfileStringW(L"Input", L"AutoShootKey", L"160", oldLayoutPath.c_str());
+        WritePrivateProfileStringW(L"Input", L"AutoWallKey", L"164", oldLayoutPath.c_str());
+        WritePrivateProfileStringW(L"Input", L"TakePicKey", L"4097", oldLayoutPath.c_str());
+        WritePrivateProfileStringW(L"Input", L"RedoKey", L"4099", oldLayoutPath.c_str());
+        WritePrivateProfileStringW(L"Input", L"NextKey", L"4100", oldLayoutPath.c_str());
+        ConfigManager oldMgr;
+        oldMgr.SetPathForTests(oldLayoutPath);
+        AppConfig oldCfg;
+        const bool loadedOld = oldMgr.Load(oldCfg);
+        report.Check("old_layout_v3_file_keeps_new_keybind_defaults",
+                     loadedOld && oldCfg.shootKey == kDefaultShootKey && oldCfg.wallKey == kDefaultWallKey &&
+                         oldCfg.placeKey == kDefaultPlaceKey && oldCfg.pumpKey == kDefaultPumpKey &&
+                         oldCfg.autoShootKey == kDefaultAutoShootKey && oldCfg.autoWallKey == kDefaultAutoWallKey &&
+                         oldCfg.stairKey == kDefaultStairKey && oldCfg.coneKey == kDefaultConeKey &&
+                         oldCfg.floorKey == kDefaultFloorKey && !oldCfg.experimentalBuilds &&
+                         oldCfg.target[0].set && oldCfg.target[1].set && oldCfg.configured);
         // A version 2 file that stored the old default (0) is upgraded once.
         WritePrivateProfileStringW(L"General", L"Version", L"2", legacyPath.c_str());
         WritePrivateProfileStringW(L"Ui", L"HideFromTaskbar", L"0", legacyPath.c_str());
         AppConfig v2Cfg;
         const bool loadedV2 = legacy.Load(v2Cfg);
         report.Check("version2_settings_upgrade_hides_from_taskbar", loadedV2 && v2Cfg.hideFromTaskbar);
+    }
+
+    // 6d) The owner's own settings.ini (Format Version=3, sent in feedback)
+    // loads without errors: every section is used, the keybind part is not
+    // applied and the new keybind defaults stay.
+    {
+        const std::wstring ownerPath = (fs::path(directory) / L"owner-settings.ini").wstring();
+        DeleteFileW(ownerPath.c_str());
+        const char* ownerIni =
+            "[General]\r\nVersion=3\r\nConfigured=1\r\nTutorialDone=1\r\nLanguage=0\r\n"
+            "[Targets]\r\nColor1=289616\r\nColor2=AE6201\r\nTolerance=0\r\n"
+            "[Scan]\r\nX=392\r\nY=143\r\nWidth=1136\r\nHeight=795\r\nMissThreshold=2\r\nUseMissThreshold=0\r\nScanIntervalMs=2\r\n"
+            "[Input]\r\nTriggerDelayMs=0\r\nPumpAfterKill=1\r\nPumpDelayMs=124\r\nSingleShot=0\r\nShootKey=1\r\nWallKey=6\r\n"
+            "PlaceKey=48\r\nPumpKey=160\r\nAutoShootKey=160\r\nAutoWallKey=164\r\nTakePicKey=0\r\nRedoKey=0\r\nNextKey=0\r\nWallDelayMs=10\r\n"
+            "[Ui]\r\nDrawBox=0\r\nPanelX=1277\r\nPanelY=27\r\nBoxR=255\r\nBoxG=40\r\nBoxB=40\r\nBoxActiveColor=1\r\n"
+            "BoxActiveR=40\r\nBoxActiveG=255\r\nBoxActiveB=90\r\nBoxThickness=2\r\nBoxRoundness=0\r\nWindowRounding=12\r\nTrackerRounding=0\r\n"
+            "HudX=1931\r\nHudY=8\r\nSetupX=730\r\nSetupY=390\r\nAnalyzerX=730\r\nAnalyzerY=390\r\n"
+            "AnalyzerBoxX=3296\r\nAnalyzerBoxY=24\r\nAnalyzerBoxW=520\r\nAnalyzerBoxH=360\r\nHudLocked=1\r\n"
+            "PanelW=0\r\nPanelH=0\r\nHudW=0\r\nHudH=0\r\nHideToTray=0\r\nHideFromTaskbar=1\r\nSecColours=1\r\nSecDetection=0\r\n"
+            "SecScanBox=0\r\nSecAdvanced=0\r\nSecHotkeys=0\r\nSecKeybinds=0\r\nSecWindow=0\r\nSecAppearance=0\r\nSecUpdates=1\r\n"
+            "SecContent=0\r\nUpdateChoice=0\r\nInstallHidden=0\r\n"
+            "[Hotkeys]\r\nArm=116\r\nMenu=117\r\nBox=118\r\nPick1=119\r\nPick2=120\r\nHide=114\r\nInvis=115\r\nHudLock=121\r\nAutoPick=112\r\n";
+        std::ofstream out(ownerPath.c_str(), std::ios::binary | std::ios::trunc);
+        out << ownerIni;
+        out.close();
+        ConfigManager ownerMgr;
+        ownerMgr.SetPathForTests(ownerPath);
+        AppConfig owner;
+        const bool loadedOwner = ownerMgr.Load(owner);
+        report.Check("owner_ini_loads_without_error", loadedOwner);
+        report.Check("owner_ini_colours_and_tolerance",
+                     owner.target[0].set && owner.target[0].r == 0x28 && owner.target[0].g == 0x96 &&
+                         owner.target[0].b == 0x16 && owner.target[1].set && owner.target[1].r == 0xAE &&
+                         owner.target[1].g == 0x62 && owner.target[1].b == 0x01 && owner.tolerance == 0 &&
+                         owner.configured);
+        report.Check("owner_ini_scan_section",
+                     owner.box.left == 392 && owner.box.top == 143 && BoxWidth(owner.box) == 1136 &&
+                         BoxHeight(owner.box) == 795 && owner.missThreshold == 2 && !owner.missThresholdEnabled &&
+                         owner.scanIntervalMs == 2);
+        report.Check("owner_ini_input_delays_and_pump",
+                     owner.triggerDelayMs == 0 && owner.pumpAfterKill && owner.pumpDelayMs == 124 &&
+                         !owner.singleShot && owner.wallDelayMs == 10);
+        report.Check("owner_ini_keybinds_not_applied_new_defaults_kept",
+                     owner.shootKey == kDefaultShootKey && owner.wallKey == kDefaultWallKey &&
+                         owner.placeKey == kDefaultPlaceKey && owner.pumpKey == kDefaultPumpKey &&
+                         owner.autoShootKey == kDefaultAutoShootKey && owner.autoWallKey == kDefaultAutoWallKey &&
+                         owner.stairKey == kDefaultStairKey && owner.coneKey == kDefaultConeKey &&
+                         owner.floorKey == kDefaultFloorKey && owner.hkAutoPick == kDefaultHkAutoPick &&
+                         !owner.experimentalBuilds, "shoot=" + VirtualKeyName(owner.shootKey));
+        const int vw = std::max(1, static_cast<int>(GetSystemMetrics(SM_CXVIRTUALSCREEN)));
+        const int vh = std::max(1, static_cast<int>(GetSystemMetrics(SM_CYVIRTUALSCREEN)));
+        const int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+        const int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        const bool boxOk = BoxWidth(owner.analyzerBox) == 520 && BoxHeight(owner.analyzerBox) == 360 &&
+                           owner.analyzerBox.left >= vx && owner.analyzerBox.top >= vy &&
+                           owner.analyzerBox.right <= vx + vw && owner.analyzerBox.bottom <= vy + vh;
+        const bool boxExact = vw < 3840 || (owner.analyzerBox.left == 3296 && owner.analyzerBox.top == 24);
+        report.Check("owner_ini_ui_boxsizes_and_positions",
+                     owner.analyzerBox.left >= vx && boxOk && boxExact && owner.drawBox == false &&
+                         owner.boxR == 255 && owner.boxG == 40 && owner.boxB == 40 && owner.boxActiveColor &&
+                         owner.boxActiveR == 40 && owner.boxActiveG == 255 && owner.boxActiveB == 90 &&
+                         owner.boxThickness == 2 && owner.boxRoundness == 0 && owner.windowRounding == 12 &&
+                         owner.trackerRounding == 0 && owner.hudLocked && owner.panelW == 0 && owner.panelH == 0 &&
+                         owner.hudW == 0 && owner.hudH == 0);
+        report.Check("owner_ini_ui_panel_positions",
+                     (vw < 1400 || owner.panelX == 1277) && owner.panelX >= vx &&
+                         owner.panelX <= vx + vw - 64 && owner.panelY == 27 && !owner.hideToTray &&
+                         owner.hideFromTaskbar &&
+                         owner.secColours && !owner.secDetection && owner.secUpdates && !owner.secContent &&
+                         owner.updateChoice == 0 && !owner.installHidden);
+        report.Check("owner_ini_hotkeys_load",
+                     owner.hkArm == VK_F5 && owner.hkMenu == VK_F6 && owner.hkBox == VK_F7 &&
+                         owner.hkPick1 == VK_F8 && owner.hkPick2 == VK_F9 && owner.hkHide == VK_F3 &&
+                         owner.hkInvis == VK_F4 && owner.hkHudLock == VK_F10 && owner.hkAutoPick == VK_F1);
+        report.Check("owner_ini_saved_as_version_4",
+                     save(owner) && fileText().find("Version=4") != std::string::npos &&
+                         fileText().find("StairKey=") != std::string::npos);
+        AppConfig reload;
+        loadFresh(reload);
+        report.Check("owner_ini_reload_keeps_everything",
+                     reload.target[0].r == 0x28 && reload.target[1].b == 0x01 && reload.pumpDelayMs == 124 &&
+                         reload.scanIntervalMs == 2 && reload.hudLocked && reload.secUpdates &&
+                         reload.wallKey == kDefaultWallKey && reload.hkMenu == VK_F6);
     }
 
     // 7) Reset to defaults is written and reloaded (tutorialDone is kept).

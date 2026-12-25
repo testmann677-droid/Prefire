@@ -36,11 +36,10 @@ struct GuiInputs {
     bool tutorialActive = false;
     bool invis = false;
     bool hudMode = false;
-    int setupStep = 0;   // 0 = full health, 1 = damaged
-    int setupStatus = 0; // 0 = Analyzing, 1 = Applied, 2 = Not found
+    int setupStep = 0;   // tutorial step 0..4 (see kTutorial* constants)
+    int setupStatus = 0; // 0 = working / analyzing, 1 = done / found, 2 = failed / not found
     bool analyzerActive = false;
-    int analyzerStep = 0;   // 0 = full health, 1 = damaged
-    int analyzerStatus = 0; // kAnalyzer* constants below
+    int analyzerStatus = 0; // kWc* wall capture phases below
     // Updater and Content tab state.
     const char* appVersion = "";
     int updateState = 0; // 0 idle, 1 checking, 2 latest, 3 available, 4 downloading, 5 check failed, 6 download failed, 7 ready, 8 saved to Downloads
@@ -52,37 +51,61 @@ struct GuiInputs {
     int hiddenProgress = -1;
 };
 
-// Wall Color Analyzer step status. Manual-step flow: a scan only records the
-// current step; the key never advances. "Captured" means the step has a
-// colour; pressing the key again rescans the same step, and Next moves on.
-constexpr int kAnalyzerPrompt = 0;
-constexpr int kAnalyzerAnalyzing = 1;
-constexpr int kAnalyzerNotFound = 2;
-constexpr int kAnalyzerCaptured = 3;
+// Guided wall capture flow (Configure in the Colours section).
+//  Step 1: Place a wall, frame the box, press F1 -> Analyzing (about 1 s).
+//          Found: "Wall detected. Press F2 to continue."
+//          Not found: failure message, F1 retries.
+//  Step 2: Damage your wall now, press F1 -> Analyzing -> saved.
+//          Not found: failure message, F1 retries.
+// F1 is the only retry key; there is no Redo button and no Take Pic key.
+constexpr int kWcPrompt1 = 0;
+constexpr int kWcAnalyzing1 = 1;
+constexpr int kWcFailed1 = 2;
+constexpr int kWcDetected = 3;
+constexpr int kWcPrompt2 = 4;
+constexpr int kWcAnalyzing2 = 5;
+constexpr int kWcFailed2 = 6;
+constexpr int kWcSaved = 7;
 
-// Auto Pick key (or Scan button): scan the current step again. Never moves to
-// the next step, whether the step was empty, not found or already captured.
-inline void AnalyzerRequestScan(int& status) {
-    if (status == kAnalyzerPrompt || status == kAnalyzerNotFound || status == kAnalyzerCaptured) {
-        status = kAnalyzerAnalyzing;
-    }
+inline bool AnalyzerIsAnalyzing(int status) {
+    return status == kWcAnalyzing1 || status == kWcAnalyzing2;
 }
 
-// Explicit Next action. Returns true when the whole Auto Pick flow is done
-// (step 2 was captured and Next finishes it).
-inline bool AnalyzerAdvance(int& step, int& status) {
-    if (status != kAnalyzerCaptured) return false;
-    if (step == 0) {
-        step = 1;
-        status = kAnalyzerPrompt;
-        return false;
+// F1 (or the Scan button) starts a scan only from a waiting state.
+inline bool AnalyzerScanStart(int& status) {
+    if (status == kWcPrompt1 || status == kWcFailed1) {
+        status = kWcAnalyzing1;
+        return true;
     }
-    step = 0;
-    status = kAnalyzerPrompt;
+    if (status == kWcPrompt2 || status == kWcFailed2) {
+        status = kWcAnalyzing2;
+        return true;
+    }
+    return false;
+}
+
+// End of the 1 second Analyzing wait: record the scan result.
+inline void AnalyzerScanFinish(int& status, bool found, int step) {
+    if (step == 0) status = found ? kWcDetected : kWcFailed1;
+    else status = found ? kWcSaved : kWcFailed2;
+}
+
+// F2 (or the Continue button) moves from "Wall detected" to step 2.
+inline bool AnalyzerContinue(int& status) {
+    if (status != kWcDetected) return false;
+    status = kWcPrompt2;
     return true;
 }
 
-inline bool AnalyzerCanAdvance(int status) { return status == kAnalyzerCaptured; }
+inline bool AnalyzerCanContinue(int status) { return status == kWcDetected; }
+
+// Tutorial steps.
+constexpr int kTutorialIntro = 0;
+constexpr int kTutorialLanguage = 1;
+constexpr int kTutorialKeybinds = 2;
+constexpr int kTutorialDetect = 3;
+constexpr int kTutorialResult = 4;
+constexpr int kTutorialSteps = 5;
 
 struct GuiOutputs {
     bool toggleEnabled = false;
@@ -95,9 +118,10 @@ struct GuiOutputs {
     bool setupNext = false;
     bool setupSkip = false;
     bool setupRedo = false;
+    bool setupBack = false;
+    bool setupDetect = false;
     bool analyzerScan = false;
-    bool analyzerRedo = false;
-    bool analyzerNext = false;
+    bool analyzerContinue = false;
     bool analyzerClose = false;
     std::string activationKey;
     int pickColorSlot = -1;
@@ -188,7 +212,7 @@ private:
     float listScrollFrom_ = 0.0f;
     float listScrollTo_ = 0.0f;
     double listScrollStart_ = 0.0;
-    SectionUi sections_[10];
+    SectionUi sections_[11];
 };
 
 } // namespace pm

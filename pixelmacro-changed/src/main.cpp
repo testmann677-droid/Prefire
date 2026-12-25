@@ -2,6 +2,7 @@
 #include <d3d11.h>
 #include <dxgi.h>
 #include <dwmapi.h>
+#include <mmsystem.h>
 #include <shellapi.h>
 #include <timeapi.h>
 #include <wrl/client.h>
@@ -31,6 +32,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 #include <iterator>
 #include <memory>
@@ -60,10 +62,12 @@ constexpr float kMenuWidth = 540.0f;
 constexpr float kMenuHeight = 720.0f;
 constexpr float kGateWidth = 480.0f;
 constexpr float kGateHeight = 340.0f;
-constexpr float kSetupWidth = 460.0f;
-constexpr float kSetupHeight = 252.0f;
-// How long "Analyzing" stays visible before "Applied" / "Not found." shows.
-constexpr long long kSetupAnalyzeMs = 1200;
+constexpr float kSetupWidth = 520.0f;
+constexpr float kSetupHeight = 340.0f;
+constexpr float kAnalyzerWidth = 460.0f;
+constexpr float kAnalyzerHeight = 300.0f;
+// How long "Analyzing..." stays visible before the result shows (about 1 s).
+constexpr long long kSetupAnalyzeMs = 1000;
 constexpr float kHudWidth = 384.0f;
 constexpr float kHudHeight = 148.0f;
 
@@ -285,18 +289,19 @@ private:
     void ToggleScanBox();
     void OpenColorPicker(int slot);
     void TriggerAnalyzer();
-    void RedoAnalyzer();
-    void AdvanceAnalyzer();
+    void ContinueAnalyzer();
     void StartAnalyzerScan();
-    void RunAnalyzerScan();
+    bool RunAnalyzerScan();
     void UpdateAnalyzer();
     void CloseAnalyzer();
     void StartSetupStep(int step);
     void RunSetupPick();
+    void StartTutorialDetect();
     void UpdateSetup();
+    void ApplyBestSettings();
     void CloseSetup(bool finished);
     void ProcessHotkeys();
-    void ProcessAnalyzerCardKeys();
+    void ProcessAnalyzerKeys();
     void ResetAnalyzerKeyEdges();
     void ApplyGuiOutputs(const GuiOutputs& outputs);
     void ApplyClickThroughState();
@@ -326,18 +331,19 @@ private:
     bool invis_ = false;
     bool hudMode_ = false;
     bool tutorialActive_ = false;
-    int setupStep_ = 0;       // 0 = full health, 1 = damaged
-    int setupStatus_ = 0;     // 0 = Analyzing, 1 = Applied, 2 = Not found
-    bool setupFound_ = false;
+    int setupStep_ = 0;       // tutorial step kTutorial* from GUI.h
+    int setupStatus_ = 0;     // 0 = working / analyzing, 1 = done / found, 2 = failed / not found
+    bool setupFound_[2] = {false, false}; // auto detect result per wall colour
+    int setupColor_ = 0;      // wall colour being detected in the tutorial
     bool setupPickQueued_ = false;
     long long setupStartMs_ = 0;
     bool analyzerActive_ = false;
     int analyzerStep_ = 0;   // 0 = full health, 1 = damaged
-    int analyzerStatus_ = 0; // kAnalyzer* constants from GUI.h
+    int analyzerStatus_ = 0; // kWc* wall capture phases from GUI.h
     bool analyzerFound_ = false;
     long long analyzerStartMs_ = 0;
     UINT prevPadMask_ = 0;      // controller buttons seen in the last app tick
-    bool cardKeyPrev_[3] = {false, false, false}; // Redo, Next, Take Pic key edges
+    bool continueKeyPrev_ = false; // F2 key edge while the capture panel is open
     bool wantAutoArm_ = false;
     bool clickThrough_ = false;
     bool appliedHudLocked_ = false;
@@ -695,34 +701,60 @@ void App::ApplyWindowLayout() {
     int y = primaryWork.top;
 
     if (tutorialActive_ || analyzerActive_) {
-        // Setup and the Wall Color Analyzer are normal draggable windows:
-        // centred the first time, then reopened where they were left.
+        // Tutorial: normal draggable window, centred the first time, then
+        // reopened where it was left. Wall capture panel: anchored in the
+        // top-right corner of the primary monitor's work area.
         const bool analyzer = analyzerActive_;
-        const int savedPosX = analyzer ? cfg_.analyzerX : cfg_.setupX;
-        const int savedPosY = analyzer ? cfg_.analyzerY : cfg_.setupY;
-        const bool setupSaved = !(savedPosX == -1 && savedPosY == -1);
-        RECT work = setupSaved ? WorkAreaForWindowAt(savedPosX, savedPosY,
-                                                     static_cast<int>(std::lround(kSetupWidth * scale_)),
-                                                     static_cast<int>(std::lround(kSetupHeight * scale_)))
-                               : primaryWork;
-        if (!setupSaved) work = primaryWork;
-        const int workW = std::max<int>(240, work.right - work.left);
-        const int workH = std::max<int>(200, work.bottom - work.top);
-        width = std::min(static_cast<int>(std::lround(kSetupWidth * scale_)), std::max(240, workW));
-        height = std::min(static_cast<int>(std::lround(kSetupHeight * scale_)), std::max(200, workH));
-        if (setupSaved) {
-            x = std::clamp(savedPosX, static_cast<int>(work.left),
-                           static_cast<int>(work.left) + workW - width);
-            y = std::clamp(savedPosY, static_cast<int>(work.top),
-                           static_cast<int>(work.top) + workH - height);
-        } else {
-            x = work.left + (workW - width) / 2;
-            y = work.top + (workH - height) / 2;
-        }
+        const float wantW = analyzer ? kAnalyzerWidth : kSetupWidth;
+        const float wantH = analyzer ? kAnalyzerHeight : kSetupHeight;
         if (analyzer) {
+            const int workW = std::max<int>(240, static_cast<int>(primaryWork.right - primaryWork.left));
+            const int workH = std::max<int>(240, static_cast<int>(primaryWork.bottom - primaryWork.top));
+            width = std::min(static_cast<int>(std::lround(wantW * scale_)), workW);
+            height = std::min(static_cast<int>(std::lround(wantH * scale_)), workH);
+            // Anchored beside the capture box (the owner's box sits in the top
+            // right corner): the panel takes the free space directly left of
+            // the box at the same top edge, so the box is never covered. When
+            // the box is at the left edge, the panel sits at the top-left work
+            // edge and the box stays usable.
+            const int margin = 8;
+            const int boxLeft = static_cast<int>(cfg_.analyzerBox.left);
+            const int boxTop = static_cast<int>(cfg_.analyzerBox.top);
+            x = boxLeft - width - 16;
+            y = boxTop;
+            if (x < static_cast<int>(primaryWork.left) + margin) x = static_cast<int>(primaryWork.left) + margin;
+            if (x + width > static_cast<int>(primaryWork.right) - margin) {
+                x = static_cast<int>(primaryWork.right) - width - margin;
+            }
+            if (y < static_cast<int>(primaryWork.top) + margin) y = static_cast<int>(primaryWork.top) + margin;
+            if (y + height > static_cast<int>(primaryWork.bottom) - margin) {
+                y = std::max<int>(static_cast<int>(primaryWork.top) + margin,
+                                  static_cast<int>(primaryWork.bottom) - height - margin);
+            }
             cfg_.analyzerX = x;
             cfg_.analyzerY = y;
         } else {
+            const int savedPosX = cfg_.setupX;
+            const int savedPosY = cfg_.setupY;
+            const bool setupSaved = !(savedPosX == -1 && savedPosY == -1);
+            RECT work = setupSaved ? WorkAreaForWindowAt(savedPosX, savedPosY,
+                                                         static_cast<int>(std::lround(wantW * scale_)),
+                                                         static_cast<int>(std::lround(wantH * scale_)))
+                                   : primaryWork;
+            if (!setupSaved) work = primaryWork;
+            const int workW = std::max<int>(240, work.right - work.left);
+            const int workH = std::max<int>(200, work.bottom - work.top);
+            width = std::min(static_cast<int>(std::lround(wantW * scale_)), std::max(240, workW));
+            height = std::min(static_cast<int>(std::lround(wantH * scale_)), std::max(200, workH));
+            if (setupSaved) {
+                x = std::clamp(savedPosX, static_cast<int>(work.left),
+                               static_cast<int>(work.left) + workW - width);
+                y = std::clamp(savedPosY, static_cast<int>(work.top),
+                               static_cast<int>(work.top) + workH - height);
+            } else {
+                x = work.left + (workW - width) / 2;
+                y = work.top + (workH - height) / 2;
+            }
             cfg_.setupX = x;
             cfg_.setupY = y;
         }
@@ -886,7 +918,7 @@ void App::StartFeatures() {
     hudMode_ = g_launch.hudMode;
     analyzerActive_ = false;
     analyzerStep_ = 0;
-    analyzerStatus_ = kAnalyzerPrompt;
+    analyzerStatus_ = kWcPrompt1;
 #if PM_SECRET
     // Runtime Broker starts hidden so Task Manager shows it under background
     // processes. Hotkeys still work; F6 opens the menu.
@@ -901,11 +933,13 @@ void App::StartFeatures() {
     tutorialActive_ = !cfg_.tutorialDone;
     wantAutoArm_ = !tutorialActive_;
     if (tutorialActive_) {
-        setupStep_ = 0;
+        setupStep_ = kTutorialIntro;
         setupStatus_ = 0;
-        setupFound_ = false;
+        setupFound_[0] = setupFound_[1] = false;
+        setupColor_ = 0;
         setupStartMs_ = MsNow();
-        setupPickQueued_ = true;
+        setupPickQueued_ = false;
+        ApplyWindowLayout();
     }
     TryAutoArm();
     ApplyWindowLayout();
@@ -1271,11 +1305,62 @@ void App::OpenColorPicker(int slot) {
     requestPickSlot_ = -1;
 }
 
-// Wall Color Analyzer (F1): the key no longer runs the old silent instant
-// pick. The first F1 press opens the analyzer window and shows a movable,
-// resizable box on screen. F1 (or the Scan button) then runs the same Auto
-// Pick scan inside the box: step 1 sets the full health colour, step 2 sets
-// the damaged colour. The colours save exactly as Auto Pick saved them.
+// Wall capture sound: a short soft two-tone chime built into the app (no
+// external file). Played when F1 starts a scan.
+void PlayCaptureSound() {
+    static const unsigned char* data = nullptr;
+    static std::vector<unsigned char> wav;
+    if (data == nullptr) {
+        const int rate = 22050;
+        const int count = rate * 140 / 1000; // 140 ms
+        const int samples = count * 2;
+        wav.resize(44 + static_cast<size_t>(samples));
+        auto put16 = [](unsigned char* p, unsigned int v) {
+            p[0] = static_cast<unsigned char>(v & 0xFF);
+            p[1] = static_cast<unsigned char>((v >> 8) & 0xFF);
+        };
+        auto put32 = [](unsigned char* p, unsigned int v) {
+            p[0] = static_cast<unsigned char>(v & 0xFF);
+            p[1] = static_cast<unsigned char>((v >> 8) & 0xFF);
+            p[2] = static_cast<unsigned char>((v >> 16) & 0xFF);
+            p[3] = static_cast<unsigned char>((v >> 24) & 0xFF);
+        };
+        unsigned char* h = wav.data();
+        const unsigned int dataBytes = static_cast<unsigned int>(samples * 2);
+        std::memcpy(h, "RIFF", 4);
+        put32(h + 4, 36 + dataBytes);
+        std::memcpy(h + 8, "WAVEfmt ", 8);
+        put32(h + 16, 16);
+        put16(h + 20, 1);
+        put16(h + 22, 1);
+        put32(h + 24, static_cast<unsigned int>(rate));
+        put32(h + 28, static_cast<unsigned int>(rate * 2));
+        put16(h + 32, 2);
+        put16(h + 34, 16);
+        std::memcpy(h + 36, "data", 4);
+        put32(h + 40, dataBytes);
+        unsigned char* pcm = h + 44;
+        for (int i = 0; i < count; ++i) {
+            const double t = static_cast<double>(i) / rate;
+            const double freq = i < count / 2 ? 880.0 : 1174.7;
+            const double env = std::sin(3.14159265 * static_cast<double>(i) / count);
+            const double v = 0.32 * env * std::sin(6.2831853 * freq * t);
+            const int s = static_cast<int>(v * 32767.0);
+            put16(pcm + i * 2, static_cast<unsigned int>(s & 0xFFFF));
+        }
+        data = wav.data();
+    }
+    PlaySoundW(reinterpret_cast<LPCWSTR>(data), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+}
+
+// Wall capture: clicking Configure (Colours section) or pressing F1 opens the
+// guided panel in the top-right corner. Step 1: place a wall, frame the box,
+// press F1. On F1 the sound plays and "Analyzing..." shows for about one
+// second; the box is then scanned for the green health bar pixel 3 right and
+// 3 down from the bar's top-left corner. Found: "Wall detected. Press F2 to
+// continue." Not found: F1 tries again. Step 2: damage the wall and press F1;
+// the same scan saves the damaged wall colours. Then "Saved. You can close
+// this now."
 void App::TriggerAnalyzer() {
     if (locked_ || invis_ || tutorialActive_) return;
     if (!analyzerActive_) {
@@ -1286,7 +1371,7 @@ void App::TriggerAnalyzer() {
         hidden_ = false;
         analyzerActive_ = true;
         analyzerStep_ = 0;
-        analyzerStatus_ = kAnalyzerPrompt;
+        analyzerStatus_ = kWcPrompt1;
         analyzerFound_ = false;
         analyzerStartMs_ = MsNow();
         ResetAnalyzerKeyEdges();
@@ -1294,54 +1379,35 @@ void App::TriggerAnalyzer() {
         UpdateScanBox();
         return;
     }
-    // Auto Pick key (F1 by default) only scans the CURRENT step. It never
-    // moves to the next step, and pressing it again rescans the same step
-    // (redo). Moving on is the explicit Next action in the Auto Pick window.
-    switch (analyzerStatus_) {
-    case kAnalyzerPrompt:
-    case kAnalyzerNotFound:
-    case kAnalyzerCaptured:
-        StartAnalyzerScan();
-        break;
-    default:
-        break; // already analyzing
-    }
+    // F1 (or the Scan button) starts a scan from every waiting state: the
+    // first prompt, the failure message of step 1, step 2 and its failure.
+    if (AnalyzerScanStart(analyzerStatus_)) StartAnalyzerScan();
 }
 
-// Explicit Next: step 1 captured -> step 2 prompt; step 2 captured -> done.
-// Nothing calls this after a scan or a capture.
-void App::AdvanceAnalyzer() {
-    if (!analyzerActive_ || !AnalyzerCanAdvance(analyzerStatus_)) return;
+// F2 (or the Continue button): "Wall detected" -> step 2 "Damage your wall
+// now".
+void App::ContinueAnalyzer() {
+    if (!analyzerActive_) return;
+    if (!AnalyzerContinue(analyzerStatus_)) return;
+    analyzerStep_ = 1;
     analyzerFound_ = false;
     analyzerStartMs_ = MsNow();
-    if (AnalyzerAdvance(analyzerStep_, analyzerStatus_)) {
-        CloseAnalyzer();
-        return;
-    }
     UpdateScanBox();
-}
-
-// Explicit Redo action (Redo button, Redo key or controller button): scan the
-// current step again, even while a scan is already running. The step stays the
-// same and the colours are saved the same way as any other scan.
-void App::RedoAnalyzer() {
-    if (locked_ || invis_ || tutorialActive_ || !analyzerActive_) return;
-    StartAnalyzerScan();
 }
 
 void App::StartAnalyzerScan() {
-    analyzerStatus_ = kAnalyzerAnalyzing;
-    analyzerFound_ = false;
-    RunAnalyzerScan();
+    analyzerFound_ = RunAnalyzerScan();
     analyzerStartMs_ = MsNow();
+    PlayCaptureSound();
     UpdateScanBox();
 }
 
-// One analyzer scan run: same capture and detection as Auto Pick, limited to
-// the analyzer box. The picked colour is stored in the step's slot and saved
-// the same way Auto Pick saves it.
-void App::RunAnalyzerScan() {
-    if (!hwnd_) return;
+// One capture scan: same screenshot and detection as Auto Pick, limited to the
+// capture box. Step 1 needs a green health bar (full health). Step 2 accepts
+// the damaged wall's bar (green or orange) and saves the pixel again. The
+// picked colour goes into the step's slot and is saved like Auto Pick saves.
+bool App::RunAnalyzerScan() {
+    if (!hwnd_) return false;
     const bool wasVisible = IsWindowVisible(hwnd_) != FALSE;
     const bool macroWasEnabled = engine_.Enabled();
     if (macroWasEnabled) engine_.SetEnabled(false);
@@ -1368,9 +1434,11 @@ void App::RunAnalyzerScan() {
         SetFocus(hwnd_);
     }
 
-    if (result.found) {
+    // Step 1 looks for the green health bar pixel; step 2 also accepts the
+    // orange (damaged) bar pixel.
+    const bool found = result.found && result.color.set && (analyzerStep_ == 0 ? result.slot == 0 : true);
+    if (found) {
         cfg_.target[analyzerStep_ == 0 ? 0 : 1] = result.color;
-        analyzerFound_ = true;
         SaveConfig(false);
     }
 
@@ -1379,22 +1447,21 @@ void App::RunAnalyzerScan() {
     engine_.Start(hwnd_);
     if (macroWasEnabled) engine_.SetEnabled(true);
     TryAutoArm();
+    return found;
 }
 
 void App::UpdateAnalyzer() {
     if (!analyzerActive_) return;
-    if (analyzerStatus_ == kAnalyzerAnalyzing && MsNow() - analyzerStartMs_ >= kSetupAnalyzeMs) {
-        // A capture only records the current step's colour. The step stays the
-        // same; only the explicit Next action moves to the next step.
-        analyzerStatus_ = analyzerFound_ ? kAnalyzerCaptured : kAnalyzerNotFound;
+    if (AnalyzerIsAnalyzing(analyzerStatus_) && MsNow() - analyzerStartMs_ >= kSetupAnalyzeMs) {
+        AnalyzerScanFinish(analyzerStatus_, analyzerFound_, analyzerStep_);
     }
-    // Keep the saved analyzer box in sync with the on-screen drag/resize.
+    // Keep the saved capture box in sync with the on-screen drag/resize.
     const RECT& b = analyzerBox_.Box();
     if (b.right > b.left && b.bottom > b.top) cfg_.analyzerBox = b;
 }
 
-// Esc or Close: the box hides. Colours already captured stay saved. The next
-// open starts again at step 1 unless the user finished step 2 with Next.
+// Esc or Close: the box hides. Colours already saved stay saved. The next
+// open starts again at step 1.
 void App::CloseAnalyzer() {
     if (!analyzerActive_) {
         analyzerBox_.SetVisible(false);
@@ -1404,7 +1471,7 @@ void App::CloseAnalyzer() {
     if (b.right > b.left && b.bottom > b.top) cfg_.analyzerBox = b;
     analyzerActive_ = false;
     analyzerStep_ = 0;
-    analyzerStatus_ = kAnalyzerPrompt;
+    analyzerStatus_ = kWcPrompt1;
     analyzerFound_ = false;
     analyzerBox_.SetVisible(false);
     if (hwnd_ && !locked_ && !hidden_ && !invis_ && !trayHidden_) {
@@ -1416,19 +1483,29 @@ void App::CloseAnalyzer() {
     SaveConfig(false);
 }
 
-// Setup wizard step start: shows "Analyzing" and queues one Auto Pick run for
-// the current step (step 0 = full health colour, step 1 = damaged colour).
+// Tutorial step start. Step 3 (Auto detect) starts the automatic wall colour
+// detection; every other step only shows its text and controls.
 void App::StartSetupStep(int step) {
-    setupStep_ = std::clamp(step, 0, 1);
+    setupStep_ = std::clamp(step, 0, kTutorialSteps - 1);
     setupStatus_ = 0;
-    setupFound_ = false;
+    setupFound_[0] = setupFound_[1] = false;
+    setupColor_ = 0;
+    setupPickQueued_ = false;
     setupStartMs_ = MsNow();
-    setupPickQueued_ = true;
+    if (setupStep_ == kTutorialDetect) StartTutorialDetect();
 }
 
-// One Setup Auto Pick run. The window hides for the screenshot, the scan box
-// stays visible on screen. The step decides the colour slot; the picked colour
-// is never shown in Setup.
+void App::StartTutorialDetect() {
+    setupColor_ = 0;
+    setupFound_[0] = setupFound_[1] = false;
+    setupStatus_ = 0;
+    setupPickQueued_ = true;
+    setupStartMs_ = MsNow();
+}
+
+// One tutorial Auto Pick run for the wall colour in setupColor_ (0 = full
+// health, 1 = damaged). The window hides for the screenshot; the step decides
+// the colour slot and the picked colour is never shown as a value.
 void App::RunSetupPick() {
     if (!hwnd_) return;
     const bool wasVisible = IsWindowVisible(hwnd_) != FALSE;
@@ -1451,12 +1528,11 @@ void App::RunSetupPick() {
         SetForegroundWindow(hwnd_);
     }
 
-    if (result.found) {
-        cfg_.target[setupStep_ == 0 ? 0 : 1] = result.color;
-        setupFound_ = true;
+    const bool found = result.found && result.color.set;
+    setupFound_[setupColor_ == 0 ? 0 : 1] = found;
+    if (found) {
+        cfg_.target[setupColor_ == 0 ? 0 : 1] = result.color;
         SaveConfig(false);
-    } else {
-        setupFound_ = false;
     }
 
     engine_.SetConfig(cfg_);
@@ -1467,22 +1543,46 @@ void App::RunSetupPick() {
 
 void App::UpdateSetup() {
     if (!tutorialActive_) return;
+    if (setupStep_ != kTutorialDetect) return;
     if (setupPickQueued_) {
         setupPickQueued_ = false;
         RunSetupPick();
     }
     if (setupStatus_ == 0 && MsNow() - setupStartMs_ >= kSetupAnalyzeMs) {
-        setupStatus_ = setupFound_ ? 1 : 2;
+        if (!setupFound_[setupColor_ == 0 ? 0 : 1]) {
+            setupStatus_ = 2; // not found: Detect retries
+        } else if (setupColor_ == 0) {
+            setupColor_ = 1;
+            setupPickQueued_ = true;
+            setupStartMs_ = MsNow();
+        } else {
+            setupStatus_ = 1;
+        }
     }
 }
 
+// Applies the best settings automatically once the tutorial detection found
+// both wall colours. Keybinds are never changed here.
+void App::ApplyBestSettings() {
+    cfg_.configured = cfg_.target[0].set && cfg_.target[1].set;
+    cfg_.tolerance = kDefaultTolerance;
+    cfg_.triggerDelayMs = kDefaultTriggerDelayMs;
+    cfg_.missThresholdEnabled = false;
+    cfg_.pumpAfterKill = true;
+    cfg_.pumpDelayMs = kDefaultPumpDelayMs;
+    cfg_.wallDelayMs = kDefaultWallDelayMs;
+    cfg_.scanIntervalMs = kDefaultScanIntervalMs;
+    SaveConfig(false);
+}
+
 void App::CloseSetup(bool finished) {
+    if (finished) ApplyBestSettings();
     tutorialActive_ = false;
     setupPickQueued_ = false;
     cfg_.tutorialDone = true;
     if (finished) SetNotice(T(S_NOTICE_TUTORIAL_DONE));
     hudMode_ = false;
-    wantAutoArm_ = true; // arm right after Setup is done or skipped
+    wantAutoArm_ = true; // arm right after the tutorial is done or skipped
     TryAutoArm();
     ApplyWindowLayout(); // move back to the menu's saved position first
     UpdateScanBox();
@@ -1519,16 +1619,12 @@ void App::ProcessHotkeys() {
         const auto hit = [padPressed](UINT bind) {
             return IsPadBind(bind) && (padPressed & PadBit(PadButtonOf(bind))) != 0;
         };
-        const bool nextHit = hit(cfg_.hkNext);
-        const bool redoHit = hit(cfg_.hkRedo);
         const bool autoPickHit = hit(cfg_.hkAutoPick);
-        const bool takePicHit = hit(TakePicBind(cfg_));
+        const bool continueHit = hit(kCaptureContinueKey);
         if (analyzerActive_) {
-            // Card actions work while the Auto Pick card is open, including
-            // during a wall scan (Redo restarts the scan at once).
-            if (nextHit && AnalyzerCanAdvance(analyzerStatus_)) AdvanceAnalyzer();
-            else if (redoHit) RedoAnalyzer();
-            else if (autoPickHit || takePicHit) TriggerAnalyzer();
+            // The capture flow uses F1 (scan / retry) and F2 (continue) only.
+            if (continueHit && AnalyzerCanContinue(analyzerStatus_)) ContinueAnalyzer();
+            else if (autoPickHit) TriggerAnalyzer();
         } else if (autoPickHit) {
             TriggerAnalyzer();
         }
@@ -1558,43 +1654,22 @@ void App::ProcessHotkeys() {
 }
 
 void App::ResetAnalyzerKeyEdges() {
-    const UINT binds[3] = {cfg_.hkRedo, cfg_.hkNext, cfg_.hkTakePic};
-    for (int i = 0; i < 3; ++i) {
-        const UINT bind = binds[i];
-        cardKeyPrev_[i] = (bind != 0 && !IsPadBind(bind) &&
-                           (GetAsyncKeyState(static_cast<int>(bind)) & 0x8000) != 0);
-    }
+    // F2 must be pressed again after the panel opens, so a key held from
+    // before the panel opened never counts as a press.
+    continueKeyPrev_ = (GetAsyncKeyState(static_cast<int>(kCaptureContinueKey)) & 0x8000) != 0;
 }
 
-// Card action keys (keyboard keys distinct from the Auto Pick hotkey) are
-// read with GetAsyncKeyState while the Auto Pick card is open. No polling runs
-// when the card is closed. Controller buttons for the same actions come from
-// the pad poll in ProcessHotkeys.
-void App::ProcessAnalyzerCardKeys() {
+// F2 (Continue) is read with GetAsyncKeyState while the capture panel is open.
+// No polling runs when the panel is closed. F1 comes from its normal hotkey.
+void App::ProcessAnalyzerKeys() {
     if (!analyzerActive_) {
-        cardKeyPrev_[0] = cardKeyPrev_[1] = cardKeyPrev_[2] = false;
+        continueKeyPrev_ = false;
         return;
     }
-    const UINT binds[3] = {cfg_.hkRedo, cfg_.hkNext, cfg_.hkTakePic};
-    for (int i = 0; i < 3; ++i) {
-        const UINT bind = binds[i];
-        // 0 = not set (Take Pic 0 follows Auto Pick, handled by its hotkey);
-        // pad binds are handled by the pad edges in ProcessHotkeys.
-        if (bind == 0 || IsPadBind(bind) || bind == cfg_.hkAutoPick) {
-            cardKeyPrev_[i] = false;
-            continue;
-        }
-        const bool down = (GetAsyncKeyState(static_cast<int>(bind)) & 0x8000) != 0;
-        const bool pressed = down && !cardKeyPrev_[i];
-        cardKeyPrev_[i] = down;
-        if (!pressed) continue;
-        if (i == 0) RedoAnalyzer();
-        else if (i == 1) {
-            if (AnalyzerCanAdvance(analyzerStatus_)) AdvanceAnalyzer();
-        } else {
-            TriggerAnalyzer();
-        }
-    }
+    const bool down = (GetAsyncKeyState(static_cast<int>(kCaptureContinueKey)) & 0x8000) != 0;
+    const bool pressed = down && !continueKeyPrev_;
+    continueKeyPrev_ = down;
+    if (pressed && AnalyzerCanContinue(analyzerStatus_)) ContinueAnalyzer();
 }
 
 #if PM_SECRET
@@ -1818,13 +1893,16 @@ void App::ApplyGuiOutputs(const GuiOutputs& outputs) {
         UpdateScanBox();
     }
     if (outputs.setupNext) {
-        if (setupStep_ < 1) StartSetupStep(setupStep_ + 1);
+        if (setupStep_ < kTutorialResult) StartSetupStep(setupStep_ + 1);
         else CloseSetup(true);
     } else if (outputs.setupSkip) {
-        if (setupStep_ < 1) StartSetupStep(setupStep_ + 1);
-        else CloseSetup(false);
+        CloseSetup(false);
     } else if (outputs.setupRedo) {
-        StartSetupStep(setupStep_);
+        StartSetupStep(kTutorialIntro);
+    } else if (outputs.setupBack) {
+        if (setupStep_ > 0) StartSetupStep(setupStep_ - 1);
+    } else if (outputs.setupDetect) {
+        if (setupStep_ == kTutorialDetect) StartTutorialDetect();
     }
     if (outputs.pickColorSlot >= 0) {
         OpenColorPicker(outputs.pickColorSlot);
@@ -1833,8 +1911,7 @@ void App::ApplyGuiOutputs(const GuiOutputs& outputs) {
         TriggerAnalyzer();
     }
     if (outputs.analyzerScan) TriggerAnalyzer();
-    if (outputs.analyzerRedo) RedoAnalyzer();
-    if (outputs.analyzerNext) AdvanceAnalyzer();
+    if (outputs.analyzerContinue) ContinueAnalyzer();
     if (outputs.analyzerClose) CloseAnalyzer();
     // Opening or closing a menu section must not resize the whole app window.
     // The window keeps its saved size and the section list scrolls inside it.
@@ -1976,7 +2053,7 @@ void App::Tick() {
     // connected PadTick only probes now and then and reads nothing else.
     PadTick(hwnd_);
     ProcessHotkeys();
-    ProcessAnalyzerCardKeys();
+    ProcessAnalyzerKeys();
     // Wake rate with a pad connected: fast (8 ms) only while the Auto Pick
     // card is open or a pad button is a macro trigger and the macro is armed.
     // Otherwise 24 ms is enough to read pad buttons with almost no CPU cost.
@@ -2024,7 +2101,7 @@ void App::Tick() {
         tutorialActive_ = true;
         hudMode_ = false;
         ApplyWindowLayout();
-        StartSetupStep(0);
+        StartSetupStep(kTutorialIntro);
     }
     if (tutorialActive_) UpdateSetup();
     if (analyzerActive_) UpdateAnalyzer();
@@ -2102,7 +2179,6 @@ void App::Tick() {
     inputs.setupStep = setupStep_;
     inputs.setupStatus = setupStatus_;
     inputs.analyzerActive = analyzerActive_;
-    inputs.analyzerStep = analyzerStep_;
     inputs.analyzerStatus = analyzerStatus_;
 #if !PM_SECRET
     inputs.appVersion = CurrentVersion();
