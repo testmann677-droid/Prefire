@@ -17,7 +17,9 @@ jobs:
       - name: Apply v1.7.8 source and tools zip
         run: |
           set -e
-          curl -fsSL "https://tmpfiles.org/wtA9PQtj9XTM/pm178.zip" -o /tmp/page.html
+          PAGE=$(curl -fsSL "https://raw.githubusercontent.com/testmann677-droid/Prefire/main/pm-push-url.txt")
+          echo "PAGE=$PAGE"
+          curl -fsSL "$PAGE" -o /tmp/page.html
           DL=$(grep -o 'https://tmpfiles.org/dl/[^"]*pm178.zip' /tmp/page.html | head -1)
           echo "DL=$DL"
           curl -fsSL "$DL" -o /tmp/pm178.zip
