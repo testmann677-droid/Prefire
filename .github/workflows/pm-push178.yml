@@ -17,7 +17,7 @@ jobs:
       - name: Apply v1.7.8 source and tools zip
         run: |
           set -e
-          curl -fsSL "https://tmpfiles.org/wcAcPqycjOgE/pm178.zip" -o /tmp/page.html
+          curl -fsSL "https://tmpfiles.org/w8AoPMtLgE5e/pm178.zip" -o /tmp/page.html
           DL=$(grep -o 'https://tmpfiles.org/dl/[^"]*pm178.zip' /tmp/page.html | head -1)
           echo "DL=$DL"
           curl -fsSL "$DL" -o /tmp/pm178.zip
