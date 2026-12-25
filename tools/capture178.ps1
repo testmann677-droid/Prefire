@@ -321,6 +321,34 @@ public static class Pm177Capture
         if (hwnd != IntPtr.Zero) DestroyWindow(hwnd);
         Thread.Sleep(200);
     }
+
+    // Solid near-black cover window placed over the capture box so an empty
+    // scan never depends on what the runner desktop wallpaper looks like.
+    static WNDCLASS g_darkClass;
+    static bool g_darkRegistered = false;
+    public static IntPtr ShowDarkBox(int x, int y, int w, int h)
+    {
+        if (!g_darkRegistered)
+        {
+            g_darkClass = new WNDCLASS();
+            g_darkClass.lpfnWndProc = Marshal.GetFunctionPointerForDelegate(g_barProc);
+            g_darkClass.hInstance = Marshal.GetHINSTANCE(typeof(Pm177Capture).Module);
+            g_darkClass.hbrBackground = CreateSolidBrush(0x00101010);
+            g_darkClass.lpszClassName = "Pm177CaptureDarkBox";
+            RegisterClassW(ref g_darkClass);
+            g_darkRegistered = true;
+        }
+        IntPtr hwnd = CreateWindowExW(0x00000008 | 0x00000080 | 0x08000000, "Pm177CaptureDarkBox", "dark",
+            0x80000000 | 0x10000000, x, y, w, h, IntPtr.Zero, IntPtr.Zero, g_darkClass.hInstance, IntPtr.Zero);
+        Thread.Sleep(250);
+        return hwnd;
+    }
+
+    public static void HideDarkBox(IntPtr hwnd)
+    {
+        if (hwnd != IntPtr.Zero) DestroyWindow(hwnd);
+        Thread.Sleep(150);
+    }
 }
 '@
 Add-Type -TypeDefinition $code -ReferencedAssemblies 'System.Drawing.dll'
@@ -852,15 +880,29 @@ try {
     [Pm177Capture]::Focus($app.Hwnd)
     Start-Sleep -Milliseconds 700
     Open-Capture $app
+    $dark = [IntPtr]::Zero
+    $ov = [Pm177Capture]::FindVisibleByClass([uint32]$app.Proc.Id, 'PixelMacroScanBoxAnalyzer')
+    if ($ov -ne [IntPtr]::Zero) {
+        $or = [Pm177Capture]::RectStruct($ov)
+        $dark = [Pm177Capture]::ShowDarkBox($or.Left - 2, $or.Top - 2, ($or.Right - $or.Left) + 4, ($or.Bottom - $or.Top) + 4)
+    }
     [Pm177Capture]::Focus($app.Hwnd)
     [Pm177Capture]::SendHotkey($app.Hwnd, 9, 0x70)
     Start-Sleep -Milliseconds 2000
     $st = Query-Capture $app.Hwnd
-    Log ("CAPTURE failed state=" + $st)
-    if ($st -ne 3) { throw ("Empty scan did not show the failure message: state=" + $st) }
+    Log ("CAPTURE failed state=" + $st + " dark=" + ($dark -ne [IntPtr]::Zero))
+    if ($st -ne 3) {
+        Save-ScreenShot '15b_capture_failed_diag'
+        $exited = $app.Proc.HasExited
+        $code = 0
+        if ($exited) { $code = $app.Proc.ExitCode }
+        $vis = [Pm177Capture]::FindVisibleByClass([uint32]$app.Proc.Id, 'PixelMacroChangedWindow')
+        throw ("Empty scan did not show the failure message: state=" + $st + " exited=" + $exited + " code=" + $code + " visible=" + ($vis -ne [IntPtr]::Zero))
+    }
     Save-Shot '15_capture_failed' $app.Hwnd
 } finally {
     if ($null -ne $app) { Stop-App $app }
+    if ($null -ne $dark) { [Pm177Capture]::HideDarkBox($dark) }
 }
 
 # 7) The owner's own settings.ini: loads without errors, both colours set, no

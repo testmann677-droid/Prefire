@@ -385,6 +385,34 @@ public static class Pm178Audit
         if (hwnd != IntPtr.Zero) DestroyWindow(hwnd);
         Thread.Sleep(200);
     }
+
+    // Solid near-black cover window placed over the capture box so an empty
+    // scan never depends on what the runner desktop wallpaper looks like.
+    static WNDCLASS g_darkClass;
+    static bool g_darkRegistered = false;
+    public static IntPtr ShowDarkBox(int x, int y, int w, int h)
+    {
+        if (!g_darkRegistered)
+        {
+            g_darkClass = new WNDCLASS();
+            g_darkClass.lpfnWndProc = Marshal.GetFunctionPointerForDelegate(g_barProc);
+            g_darkClass.hInstance = Marshal.GetHINSTANCE(typeof(Pm178Audit).Module);
+            g_darkClass.hbrBackground = CreateSolidBrush(0x00101010);
+            g_darkClass.lpszClassName = "Pm178DarkBox";
+            RegisterClassW(ref g_darkClass);
+            g_darkRegistered = true;
+        }
+        IntPtr hwnd = CreateWindowExW(0x00000008 | 0x00000080 | 0x08000000, "Pm178DarkBox", "dark",
+            0x80000000 | 0x10000000, x, y, w, h, IntPtr.Zero, IntPtr.Zero, g_darkClass.hInstance, IntPtr.Zero);
+        Thread.Sleep(250);
+        return hwnd;
+    }
+
+    public static void HideDarkBox(IntPtr hwnd)
+    {
+        if (hwnd != IntPtr.Zero) DestroyWindow(hwnd);
+        Thread.Sleep(150);
+    }
 }
 '@
 Add-Type -TypeDefinition $code -ReferencedAssemblies 'System.Drawing.dll'
@@ -814,6 +842,7 @@ foreach ($sp in $captureSizes) {
 # Failed scan (no health bar): F1 -> Analyzing -> failure message, F1 retries.
 # There is no Redo button and no Take Pic key any more.
 $app = $null
+$dark = [IntPtr]::Zero
 try {
     $app = Start-App 'capture-fail' $baseIni $ExeFull 'PixelMacroChangedWindow' 'none'
     Start-Sleep -Milliseconds 2600
@@ -823,11 +852,16 @@ try {
     [Pm178Audit]::SendHotkey($app.Hwnd, 9, 0x70)
     Start-Sleep -Milliseconds 1400
     if ([Pm178Audit]::Query($app.Hwnd, 0x800A) -ne 1) { throw 'Capture panel did not open for the failure check.' }
+    $ov = [Pm178Audit]::FindVisibleByClass([uint32]$app.Proc.Id, 'PixelMacroScanBoxAnalyzer')
+    if ($ov -ne [IntPtr]::Zero) {
+        $or = [Pm178Audit]::RectStruct($ov)
+        $dark = [Pm178Audit]::ShowDarkBox($or.Left - 2, $or.Top - 2, ($or.Right - $or.Left) + 4, ($or.Bottom - $or.Top) + 4)
+    }
     [Pm178Audit]::Focus($app.Hwnd)
     [Pm178Audit]::SendHotkey($app.Hwnd, 9, 0x70)
     Start-Sleep -Milliseconds 2000
     $st = [Pm178Audit]::Query($app.Hwnd, 0x800A)
-    Log ("CAPTURE failed state=" + $st)
+    Log ("CAPTURE failed state=" + $st + " dark=" + ($dark -ne [IntPtr]::Zero) + " exited=" + $app.Proc.HasExited)
     if ($st -ne 3) { throw ("Empty scan did not show the failure message: state=" + $st) }
     Save-Shot 'capture_failed_1024x720' $app.Hwnd '1024x720' | Out-Null
     # F1 again retries the same step.
@@ -842,6 +876,7 @@ try {
     Log 'CAPTURE_FAIL_OK'
 } finally {
     if ($null -ne $app) { Stop-App $app }
+    if ($null -ne $dark) { [Pm178Audit]::HideDarkBox($dark) }
 }
 
 # ---------------------------------------------- v1.7.8 Keybinds + Experimental
