@@ -1729,35 +1729,26 @@ int RunBenchmark(const std::wstring& outputPath) {
         for (int trial = 0; trial < trials; ++trial) {
             source.SetShow(true);
             const int countBefore = VigemSendCount();
-            std::atomic<bool> ready{false};
-            std::atomic<bool> stopWatch{false};
-            std::atomic<long long> outNs{-1};
-            std::thread watcher([&]() {
-                ready.store(true, std::memory_order_release);
-                while (!stopWatch.load(std::memory_order_relaxed)) {
-                    const bool hit = pad ? (VigemSendCount() != countBefore)
-                                         : ((GetAsyncKeyState(watchKey) & 0x8000) != 0);
-                    if (hit) {
-                        outNs.store(std::chrono::duration_cast<std::chrono::nanoseconds>(
-                                        Clock::now().time_since_epoch())
-                                        .count(),
-                                    std::memory_order_release);
-                        break;
-                    }
-                    YieldProcessor();
-                }
-            });
-            while (!ready.load(std::memory_order_acquire)) YieldProcessor();
             const auto pressAt = Clock::now();
             if (pad) PadTestSetButton(static_cast<int>(PadButton::L1), true);
             else pressKey(VK_F12, true);
-            const auto deadline = Clock::now() + std::chrono::milliseconds(1500);
-            while (outNs.load(std::memory_order_acquire) < 0 && Clock::now() < deadline) Sleep(0);
-            stopWatch.store(true, std::memory_order_relaxed);
-            watcher.join();
+            // One poller thread only (this one) so the engine thread is never
+            // starved by a second busy thread on a small runner.
+            long long ns = -1;
+            const auto deadline = pressAt + std::chrono::milliseconds(1500);
+            while (Clock::now() < deadline) {
+                const bool hit = pad ? (VigemSendCount() != countBefore)
+                                     : ((GetAsyncKeyState(watchKey) & 0x8000) != 0);
+                if (hit) {
+                    ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                             Clock::now().time_since_epoch())
+                             .count();
+                    break;
+                }
+                Sleep(0);
+            }
             if (pad) PadTestSetButton(static_cast<int>(PadButton::L1), false);
             else pressKey(VK_F12, false);
-            const long long ns = outNs.load(std::memory_order_acquire);
             if (ns >= 0) {
                 const auto outAt = Clock::time_point(std::chrono::nanoseconds(ns));
                 samples.push_back(std::chrono::duration<double, std::milli>(outAt - pressAt).count());
