@@ -23,7 +23,7 @@ bool TapBind(UINT bind, UINT defaultKey, std::string& error);
 //  Click (Autoshoot): taps the Shoot bind (and then the optional Pumpgun bind).
 //  Combo (Autoshoot + Wall): taps Shoot like a click, waits wallDelayMs
 //  (0..100), taps the Wall/build bind, then taps the optional Pumpgun bind.
-bool FireMacro(MacroPattern pattern, UINT shootBind, UINT wallBind, int wallDelayMs, bool pumpAfterKill,
+bool FireMacro(MacroPattern pattern, UINT shootBind, UINT wallBind, UINT placeBind, int wallDelayMs, bool pumpAfterKill,
                int pumpDelayMs, UINT pumpBind, std::string& error);
 
 // Generic output helper used by the macro. Handles keyboard keys and mouse

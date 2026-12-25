@@ -93,8 +93,8 @@ bool TapBind(UINT bind, UINT defaultKey, std::string& error) {
     return true;
 }
 
-bool FireMacro(MacroPattern pattern, UINT shootBind, UINT wallBind, int wallDelayMs, bool pumpAfterKill,
-               int pumpDelayMs, UINT pumpBind, std::string& error) {
+bool FireMacro(MacroPattern pattern, UINT shootBind, UINT wallBind, UINT placeBind, int wallDelayMs,
+               bool pumpAfterKill, int pumpDelayMs, UINT pumpBind, std::string& error) {
     error.clear();
     if (pattern == MacroPattern::None) {
         error = "No trigger key is held.";
@@ -122,8 +122,22 @@ bool FireMacro(MacroPattern pattern, UINT shootBind, UINT wallBind, int wallDela
     if (pattern == MacroPattern::Combo) {
         const int delay = wallDelayMs < 0 ? 0 : (wallDelayMs > 100 ? 100 : wallDelayMs);
         if (delay > 0) Sleep(static_cast<DWORD>(delay));
-        if (!TapBind(wallBind, kDefaultWallKey, error)) return false;
+        if (!SendBind(placeBind, kDefaultPlaceKey, true, error)) return false;
         if (!error.empty() && warn.empty()) warn = error;
+        std::string wallError;
+        const bool wallSent = TapBind(wallBind, kDefaultWallKey, wallError);
+        std::string releaseError;
+        const bool placeReleased = SendBind(placeBind, kDefaultPlaceKey, false, releaseError);
+        if (!wallSent) {
+            error = wallError.empty() ? "The building bind could not be sent." : wallError;
+            return false;
+        }
+        if (!placeReleased) {
+            error = releaseError.empty() ? "The Place bind could not be released." : releaseError;
+            return false;
+        }
+        if (!wallError.empty() && warn.empty()) warn = wallError;
+        if (!releaseError.empty() && warn.empty()) warn = releaseError;
     }
 
     if (pumpAfterKill && pumpBind != 0) {

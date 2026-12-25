@@ -109,14 +109,6 @@ void MacroEngine::ThreadMain() {
     bool timerActive = false;
     std::string lastError;
 
-    // The Shoot + Wall combo holds the user's Place building bind for the
-    // whole time the trigger key is physically down. The hold is not released
-    // after a shot: it ends only when the trigger key is let go (or when the
-    // engine stops, so the key cannot stick down).
-    UINT wallHeldKey = 0;
-    UINT wallHeldDefault = 0;
-    UINT wallHoldTriggerKey = 0;
-    bool comboHeldLast = false;
     // Memorized builds (Experimental): while the Autoshoot + Wall trigger is
     // held, pressing Wall, Stair, Cone or Floor taps the pumpgun key and makes
     // that build key the one used for the next placements. The scan loop keeps
@@ -131,36 +123,7 @@ void MacroEngine::ThreadMain() {
             inputError_ = error;
         }
     };
-    const auto releaseWall = [&]() {
-        if (wallHeldKey == 0) return;
-        const UINT key = wallHeldKey;
-        const UINT def = wallHeldDefault;
-        wallHeldKey = 0;
-        wallHeldDefault = 0;
-        wallHoldTriggerKey = 0;
-        std::string error;
-        if (!SendBind(key, def, false, error) || !error.empty()) {
-            std::lock_guard<std::mutex> lock(errorMutex_);
-            inputError_ = error;
-        }
-    };
-    const auto holdWall = [&](UINT key, UINT triggerKey) {
-        if (wallHeldKey != 0 || key == 0) return;
-        const UINT def = static_cast<UINT>('0');
-        std::string error;
-        if (!SendBind(key, def, true, error)) {
-            std::lock_guard<std::mutex> lock(errorMutex_);
-            inputError_ = error;
-            return;
-        }
-        wallHeldKey = key;
-        wallHeldDefault = def;
-        wallHoldTriggerKey = triggerKey;
-        if (!error.empty()) {
-            std::lock_guard<std::mutex> lock(errorMutex_);
-            inputError_ = error;
-        }
-    };
+
 
     while (!stop_.load(std::memory_order_relaxed)) {
         // Controller buttons: refresh the pad snapshot in the scan loop itself
@@ -197,32 +160,6 @@ void MacroEngine::ThreadMain() {
                     timerActive = false;
                 }
             }
-
-            // A disarm (single-shot or F5) must not release the Place bind
-            // while the trigger key is still held. Keep it down and check the
-            // physical key until it is let go. Stop always releases it.
-            if (wallHeldKey != 0) {
-                const bool triggerStillDown =
-                    wallHoldTriggerKey != 0 && IsTriggerKeyDown(wallHoldTriggerKey);
-                if (!triggerStillDown || stop_.load(std::memory_order_relaxed)) {
-                    releaseWall();
-                    comboHeldLast = false;
-                } else {
-                    std::unique_lock<std::mutex> lock(idleMutex_);
-                    idleCv_.wait_for(lock, std::chrono::milliseconds(2), [this] {
-                        return stop_.load(std::memory_order_relaxed) ||
-                               enabled_.load(std::memory_order_relaxed);
-                    });
-                    if (stop_.load(std::memory_order_relaxed)) {
-                        releaseWall();
-                        comboHeldLast = false;
-                    }
-                    continue;
-                }
-            } else {
-                comboHeldLast = false;
-            }
-
             std::unique_lock<std::mutex> lock(idleMutex_);
             idleCv_.wait(lock, [this] {
                 return stop_.load(std::memory_order_relaxed) || enabled_.load(std::memory_order_relaxed);
@@ -245,18 +182,9 @@ void MacroEngine::ThreadMain() {
             cfg = config_;
         }
 
-        // A fresh combo press holds the Place building key straight away,
-        // before any pixel is detected. The hold lasts for the whole time the
-        // combo trigger is down, including after shots, and ends only when
-        // the trigger is let go. An unset Place bind falls back to the old '0'.
+        // Place is sent only after detection, around the selected build bind.
         const MacroPattern triggerPattern = DetectTriggerPattern(cfg.autoShootKey, cfg.autoWallKey);
         const bool comboDown = triggerPattern == MacroPattern::Combo;
-        if (comboDown && !comboHeldLast) {
-            holdWall(cfg.placeKey, cfg.autoWallKey);
-        } else if (!comboDown) {
-            releaseWall();
-        }
-        comboHeldLast = comboDown;
 
         // Memorized builds: press edges of the four build keys while the
         // combo trigger is held. A new build key taps the pumpgun key once and
@@ -454,11 +382,9 @@ void MacroEngine::ThreadMain() {
                                                            ? static_cast<BuildSlot>(activeBuildSlot)
                                                            : BuildSlot::Wall;
                             const UINT fireBuild = BuildBind(cfg, fireSlot);
-                            const bool fired = FireMacro(pattern, cfg.shootKey, fireBuild,
+                            const bool fired = FireMacro(pattern, cfg.shootKey, fireBuild, cfg.placeKey,
                                                          cfg.wallDelayMs, cfg.pumpAfterKill, cfg.pumpDelayMs,
                                                          cfg.pumpKey, inputError);
-                            // The Place bind stays held after the shot. It is
-                            // released only when the trigger key is let go.
                             const long long afterMs = MsNow();
                             lastEventMs_.store(afterMs);
                             if (fired) {
@@ -505,7 +431,6 @@ void MacroEngine::ThreadMain() {
         }
     }
 
-    releaseWall();
     armed_.store(false);
     scanning_.store(false);
     captureOk_.store(false);
