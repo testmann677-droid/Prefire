@@ -1,0 +1,29 @@
+name: PM Push 1711b
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: tmpfiles page url of the source zip
+        required: true
+permissions:
+  contents: write
+jobs:
+  push1711b:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply v1.7.11 source zip and remove helper
+        env:
+          ZIPURL: ${{ inputs.url }}
+        run: |
+          set -e
+          dl=$(curl -sL "$ZIPURL" | grep -oE 'https://tmpfiles.org/dl/[^"]+\.zip' | head -1)
+          test -n "$dl"
+          curl -fsSL -o /tmp/pm1711fix.zip "$dl"
+          unzip -o /tmp/pm1711fix.zip
+          rm -f .github/workflows/pm-push1711b.yml
+          git config user.name "pm-bot"
+          git config user.email "pm-bot@users.noreply.github.com"
+          git add -A
+          git commit -m "v1.7.11 UI profiles notes and HUD fixes"
+          git push
