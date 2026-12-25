@@ -1,0 +1,38 @@
+name: PM Push 1711
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: tmpfiles page url of the zip
+        required: true
+permissions:
+  contents: write
+jobs:
+  push1711:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Backup tag then apply zip
+        env:
+          ZIPURL: ${{ inputs.url }}
+        run: |
+          set -e
+          git config user.name "pm-bot"
+          git config user.email "pm-bot@users.noreply.github.com"
+          TAG="v1.7.11-backup-$(date -u +%Y%m%d-%H%M)"
+          git tag "$TAG"
+          git push origin "$TAG"
+          echo "BACKUP_TAG=$TAG"
+          curl -sL "$ZIPURL" -o /tmp/page.html
+          dl=$(grep -oE 'href="https://tmpfiles.org/dl/[^"]+"' /tmp/page.html | head -1 | cut -d'"' -f2)
+          echo "DL=$dl"
+          test -n "$dl"
+          curl -fsSL -o /tmp/pm1711.zip "$dl"
+          unzip -o /tmp/pm1711.zip
+          rm -f .github/workflows/pm-push1711.yml
+          git add -A
+          git commit -m "v1.7.11 clean page breaks and top clamp" || echo "no changes"
+          git push
+          echo PUSH_OK
