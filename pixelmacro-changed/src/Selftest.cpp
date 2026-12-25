@@ -1709,7 +1709,7 @@ int RunBenchmark(const std::wstring& outputPath) {
         ecfg.autoShootKey = 0;
         ecfg.autoWallKey = pad ? PadBind(PadButton::L1) : VK_F12;   // trigger press
         ecfg.shootKey = pad ? PadBind(PadButton::RT) : VK_LBUTTON;  // game input
-        ecfg.wallKey = pad ? PadBind(PadButton::L2) : VK_F11;
+        ecfg.wallKey = pad ? PadBind(PadButton::LT) : VK_F11;
         ecfg.wallDelayMs = 0;
         ecfg.placeKey = 0;
         ecfg.pumpKey = 0;

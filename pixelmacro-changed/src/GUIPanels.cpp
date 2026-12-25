@@ -572,7 +572,7 @@ void GUI::DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         const float licFs = baseFs * 0.84f;
         const std::string licFull = in.licenseSeconds < 0.0 ? Fmt1(S_KEY_NEVER, in.licensePlan)
                                                             : Fmt1(S_KEY_TIME_LEFT, Clock(in.licenseSeconds));
-        const std::string licText = ElideText(licFull, availW, font, licFs);
+        const std::string licText = ElideText(licFull, std::max(1.0f, ImGui::GetContentRegionAvail().x), font, licFs);
         const ImVec2 lp = ImGui::GetCursorScreenPos();
         const ImVec4 licCol = (in.licenseSeconds >= 0.0 && in.licenseSeconds < 60.0) ? kWarn : kMuted;
         dl->AddText(font, licFs, lp, ImGui::GetColorU32(licCol), licText.c_str());
