@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Backup tag then apply zip
+      - name: Apply zip
         env:
           ZIPURL: ${{ inputs.url }}
         run: |
@@ -22,15 +22,18 @@ jobs:
           git config user.name "pm-bot"
           git config user.email "pm-bot@users.noreply.github.com"
           TAG="v1.7.10-backup-$(date -u +%Y%m%d-%H%M)"
-          git tag "$TAG"
-          git push origin "$TAG"
-          echo "BACKUP_TAG=$TAG"
-          dl=$(curl -sL "$ZIPURL" | grep -oE 'https://tmpfiles.org/dl/[^"]+\.zip' | head -1)
-          echo "DL $dl"
+          git tag "$TAG" || true
+          git push origin "$TAG" || true
+          curl -sL "$ZIPURL" -o /tmp/page.html
+          echo "PAGE_BYTES=$(wc -c < /tmp/page.html)"
+          dl=$(grep -oE 'https://tmpfiles.org/dl/[A-Za-z0-9]+/[A-Za-z0-9]+\.zip' /tmp/page.html | head -1)
+          echo "DL=$dl"
           test -n "$dl"
-          curl -sL -o /tmp/pm1710.zip "$dl"
+          curl -fsSL -o /tmp/pm1710.zip "$dl"
+          ls -l /tmp/pm1710.zip
           unzip -o /tmp/pm1710.zip
-          rm -f pm-push1710.yml .github/workflows/pm-push1710.yml
+          rm -f .github/workflows/pm-push1710.yml
           git add -A
           git commit -m "v1.7.10 layout and menu cost fixes" || echo "no changes"
           git push
+          echo PUSH_OK
