@@ -6,6 +6,8 @@
 
 #include <windows.h>
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 
@@ -49,7 +51,7 @@ inline constexpr UINT kDefaultFloorKey = 'F';
 
 // Saved settings format written by this build. Version 3 and older files hold
 // the old keybind layout, so their keybinds are not applied on load.
-constexpr int kSettingsVersion = 4;
+constexpr int kSettingsVersion = 5;
 
 // Key that continues the wall capture flow after a wall is detected.
 inline constexpr UINT kCaptureContinueKey = VK_F2;
@@ -66,7 +68,7 @@ constexpr std::uint8_t kDefaultBoxActiveB = 90;
 constexpr int kMinPanelW = 420;
 constexpr int kMinPanelH = 460;
 constexpr int kMinHudW = 280;
-constexpr int kMinHudH = 144;
+constexpr int kMinHudH = 184;
 
 // Tighter scan loop for lower latency (was a fixed 16 ms).
 constexpr int kDefaultScanIntervalMs = 4;
@@ -102,6 +104,18 @@ struct TargetColor {
     std::uint8_t g = 0;
     std::uint8_t b = 0;
     bool set = false;
+};
+
+constexpr int kBindProfileSlots = 18;
+constexpr int kBindProfileCount = 3;
+enum BindProfileSlot : std::size_t {
+    kBindShoot, kBindWall, kBindPlace, kBindPump, kBindStair, kBindCone, kBindFloor,
+    kBindAutoShoot, kBindAutoWall, kBindAutoPick, kBindArm, kBindMenu, kBindBox,
+    kBindPick1, kBindPick2, kBindHide, kBindInvis, kBindHudLock
+};
+
+struct BindProfile {
+    std::array<UINT, kBindProfileSlots> values{};
 };
 
 struct AppConfig {
@@ -146,6 +160,11 @@ struct AppConfig {
     Lang language = Lang::EN;
     // Controller naming preset: 0 = PS5 (DualSense names), 1 = Xbox names.
     int padLayout = 0;
+    // The active bind set is 0 = KBM, 1 = PS5, 2 = Xbox. Profiles keep all
+    // bind slots independent while the active set remains in the legacy fields.
+    int activeBindProfile = 0;
+    std::array<BindProfile, kBindProfileCount> bindProfiles{};
+    bool bindProfilesReady = false;
     // Tutorial first question: 0 = keyboard and mouse, 1 = controller.
     int tutorialDevice = 0;
     bool tutorialDone = false; // setup wizard done
@@ -222,6 +241,65 @@ struct AppConfig {
     // Content tab: also install the hidden version with an update.
     bool installHidden = false;
 };
+
+inline std::array<UINT, kBindProfileSlots> CurrentBindValues(const AppConfig& c) {
+    return {c.shootKey, c.wallKey, c.placeKey, c.pumpKey, c.stairKey, c.coneKey, c.floorKey,
+            c.autoShootKey, c.autoWallKey, c.hkAutoPick, c.hkArm, c.hkMenu, c.hkBox, c.hkPick1,
+            c.hkPick2, c.hkHide, c.hkInvis, c.hkHudLock};
+}
+
+inline void ApplyBindValues(AppConfig& c, const std::array<UINT, kBindProfileSlots>& v) {
+    c.shootKey = v[kBindShoot]; c.wallKey = v[kBindWall]; c.placeKey = v[kBindPlace];
+    c.pumpKey = v[kBindPump]; c.stairKey = v[kBindStair]; c.coneKey = v[kBindCone];
+    c.floorKey = v[kBindFloor]; c.autoShootKey = v[kBindAutoShoot]; c.autoWallKey = v[kBindAutoWall];
+    c.hkAutoPick = v[kBindAutoPick]; c.hkArm = v[kBindArm]; c.hkMenu = v[kBindMenu];
+    c.hkBox = v[kBindBox]; c.hkPick1 = v[kBindPick1]; c.hkPick2 = v[kBindPick2];
+    c.hkHide = v[kBindHide]; c.hkInvis = v[kBindInvis]; c.hkHudLock = v[kBindHudLock];
+}
+
+inline std::array<UINT, kBindProfileSlots> DefaultBindValues(int profile) {
+    std::array<UINT, kBindProfileSlots> v = {
+        kDefaultShootKey, kDefaultWallKey, kDefaultPlaceKey, kDefaultPumpKey, kDefaultStairKey,
+        kDefaultConeKey, kDefaultFloorKey, kDefaultAutoShootKey, kDefaultAutoWallKey, kDefaultHkAutoPick,
+        kDefaultHkArm, kDefaultHkMenu, kDefaultHkBox, kDefaultHkPick1, kDefaultHkPick2,
+        kDefaultHkHide, kDefaultHkInvis, kDefaultHkHudLock};
+    if (profile == 1) {
+        v[kBindShoot] = PadBind(PadButton::R1);
+        v[kBindWall] = PadBind(PadButton::RT);
+        v[kBindPlace] = PadBind(PadButton::Triangle);
+        v[kBindPump] = PadBind(PadButton::Square);
+        v[kBindAutoPick] = PadBind(PadButton::L1);
+    } else if (profile == 2) {
+        v[kBindShoot] = PadBind(PadButton::RT);
+        v[kBindWall] = PadBind(PadButton::R1);
+        v[kBindPlace] = PadBind(PadButton::Triangle);
+        v[kBindPump] = PadBind(PadButton::Square);
+        v[kBindAutoPick] = PadBind(PadButton::L1);
+    }
+    return v;
+}
+
+inline void EnsureBindProfiles(AppConfig& c) {
+    if (c.bindProfilesReady) return;
+    c.activeBindProfile = std::clamp(c.activeBindProfile, 0, kBindProfileCount - 1);
+    for (int i = 0; i < kBindProfileCount; ++i) c.bindProfiles[i].values = DefaultBindValues(i);
+    c.bindProfiles[c.activeBindProfile].values = CurrentBindValues(c);
+    c.bindProfilesReady = true;
+}
+
+inline void CaptureBindProfile(AppConfig& c) {
+    EnsureBindProfiles(c);
+    c.bindProfiles[c.activeBindProfile].values = CurrentBindValues(c);
+}
+
+inline void SwitchBindProfile(AppConfig& c, int profile) {
+    EnsureBindProfiles(c);
+    CaptureBindProfile(c);
+    c.activeBindProfile = std::clamp(profile, 0, kBindProfileCount - 1);
+    ApplyBindValues(c, c.bindProfiles[c.activeBindProfile].values);
+    c.padLayout = c.activeBindProfile == 2 ? 1 : 0;
+    PadSetLayout(c.padLayout);
+}
 
 enum class TriggerOutcome : int {
     None = 0,
@@ -504,6 +582,7 @@ inline bool SameSettings(const AppConfig& a, const AppConfig& b) {
            a.drawBox == b.drawBox && a.configured == b.configured &&
            a.panelX == b.panelX && a.panelY == b.panelY &&
            a.language == b.language && a.padLayout == b.padLayout &&
+           a.activeBindProfile == b.activeBindProfile &&
            a.tutorialDevice == b.tutorialDevice && a.tutorialDone == b.tutorialDone &&
            a.setupX == b.setupX && a.setupY == b.setupY &&
            a.analyzerX == b.analyzerX && a.analyzerY == b.analyzerY &&
