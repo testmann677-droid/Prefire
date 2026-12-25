@@ -565,7 +565,11 @@ function Stop-App($app) {
     if ($null -ne $app.OldPad -and $app.OldPad -ne '') { $env:PM_TEST_PAD = $app.OldPad } else { Remove-Item Env:PM_TEST_PAD -ErrorAction SilentlyContinue }
 }
 
-function Save-Shot([string]$name, [IntPtr]$hwnd, [string]$tag) {
+function Save-Shot([string]$name, [IntPtr]$hwnd, [string]$tag, [string]$prevSig = '') {
+    # Park the pointer in the bottom-right screen corner first so no row is
+    # left in a hover state and no tooltip floats over the menu.
+    [void][Pm178Audit]::SetCursorPos(1900, 1076)
+    Start-Sleep -Milliseconds 150
     [Pm178Audit]::Wake($hwnd)
     Start-Sleep -Milliseconds 220
     [string]$note = ''
@@ -578,6 +582,10 @@ function Save-Shot([string]$name, [IntPtr]$hwnd, [string]$tag) {
     $bmp.Dispose()
     Log ("SHOT name={0} tag={1} png={2}x{3} mode={4} rect={5} {6}" -f $name, $tag, $w, $h, $note, [Pm178Audit]::RectOf($hwnd), $stats)
     if ($stats -match 'colors=(\d+)' -and [int]$Matches[1] -lt 6) { throw ("Screenshot too flat: " + $name) }
+    if ($prevSig -ne '' -and $sig -eq $prevSig) {
+        Remove-Item -LiteralPath $path -Force
+        Log ("SHOT_DUP skipped={0} same_as_previous=true" -f $name)
+    }
     return $sig
 }
 
@@ -610,7 +618,7 @@ function Audit-Menu([string]$prefix, [string]$exe, [string]$mainClass, [string]$
         $page = 0
         $lastSig = ''
         while ($page -lt 45) {
-            $sig = Save-Shot ($prefix + '_' + $sizeKey + ('_menu_all_{0:d2}' -f $page)) $app.Hwnd $sizeKey
+            $sig = Save-Shot ($prefix + '_' + $sizeKey + ('_menu_all_{0:d2}' -f $page)) $app.Hwnd $sizeKey $lastSig
             if ($page -gt 0 -and $sig -eq $lastSig) { break }
             $lastSig = $sig
             [Pm178Audit]::WheelAt($app.Hwnd, -3)
@@ -656,7 +664,7 @@ foreach ($sp in @(@{ Key = '900x680'; W = 900; H = 680; Max = $false }, @{ Key =
         Start-Sleep -Milliseconds 700
         $lastSig = ''
         for ($page = 0; $page -lt 22; $page++) {
-            $sig = Save-Shot ('update_saved_' + $sp.Key + '_' + ('{0:d2}' -f $page)) $app.Hwnd $sp.Key
+            $sig = Save-Shot ('update_saved_' + $sp.Key + '_' + ('{0:d2}' -f $page)) $app.Hwnd $sp.Key $lastSig
             if ($page -gt 0 -and $sig -eq $lastSig) { break }
             $lastSig = $sig
             [Pm178Audit]::WheelAt($app.Hwnd, -3)
@@ -679,7 +687,7 @@ foreach ($lang in @(@{ Id = '1'; Name = 'fr' }, @{ Id = '2'; Name = 'de' }, @{ I
         Start-Sleep -Milliseconds 700
         $lastSig = ''
         for ($page = 0; $page -lt 45; $page++) {
-            $sig = Save-Shot ('lang_' + $lang.Name + '_900x680_all_' + ('{0:d2}' -f $page)) $app.Hwnd 'lang'
+            $sig = Save-Shot ('lang_' + $lang.Name + '_900x680_all_' + ('{0:d2}' -f $page)) $app.Hwnd 'lang' $lastSig
             if ($page -gt 0 -and $sig -eq $lastSig) { break }
             $lastSig = $sig
             [Pm178Audit]::WheelAt($app.Hwnd, -3)
@@ -900,7 +908,7 @@ foreach ($sp in @(
         Start-Sleep -Milliseconds 700
         $lastSig = ''
         for ($page = 0; $page -lt 12; $page++) {
-            $sig = Save-Shot ('keys_' + $sp.Key + '_p' + ('{0:d2}' -f $page)) $app.Hwnd $sp.Key
+            $sig = Save-Shot ('keys_' + $sp.Key + '_p' + ('{0:d2}' -f $page)) $app.Hwnd $sp.Key $lastSig
             if ($page -gt 0 -and $sig -eq $lastSig) { break }
             $lastSig = $sig
             [Pm178Audit]::WheelAt($app.Hwnd, -3)
@@ -932,7 +940,7 @@ foreach ($sp in @(
         Start-Sleep -Milliseconds 600
         $lastSig = ''
         for ($page = 0; $page -lt 8; $page++) {
-            $sig = Save-Shot ('exp_' + $sp.Key + '_p' + ('{0:d2}' -f $page)) $app.Hwnd $sp.Key
+            $sig = Save-Shot ('exp_' + $sp.Key + '_p' + ('{0:d2}' -f $page)) $app.Hwnd $sp.Key $lastSig
             if ($page -gt 0 -and $sig -eq $lastSig) { break }
             $lastSig = $sig
             [Pm178Audit]::WheelAt($app.Hwnd, -3)
@@ -1030,7 +1038,7 @@ if (-not [string]::IsNullOrWhiteSpace($HiddenFull)) {
             Start-Sleep -Milliseconds 600
             $lastSig = ''
             for ($page = 0; $page -lt 45; $page++) {
-                $sig = Save-Shot ('hidden_' + $cfg.Key + '_all_' + ('{0:d2}' -f $page)) $app.Hwnd $cfg.Key
+                $sig = Save-Shot ('hidden_' + $cfg.Key + '_all_' + ('{0:d2}' -f $page)) $app.Hwnd $cfg.Key $lastSig
                 $hiddenShots++
                 if ($page -gt 0 -and $sig -eq $lastSig) { break }
                 $lastSig = $sig

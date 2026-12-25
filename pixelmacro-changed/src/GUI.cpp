@@ -70,8 +70,8 @@ void DrawSection(SectionUi& s, const char* bodyId, const char* title, bool& open
     // Every section header has the same height and rounding. The open tab
     // gets a clearly lighter fill, a brighter border, an accent bar on its left
     // edge and brighter text, so the active tab is obvious at a glance.
-    const ImVec4 fill = open ? kTabActive : (hovered ? kSurfaceHover : kSurface);
-    const ImVec4 line = open ? kAccentDim : (hovered ? kBorderHi : kBorder);
+    const ImVec4 fill = open ? kTabActive : (hovered ? ImVec4(0.078f, 0.084f, 0.099f, 1.0f) : kSurface);
+    const ImVec4 line = open ? kAccentDim : kBorder;
     dl->AddRectFilled(p, ImVec2(p.x + rowW, p.y + rowH), ImGui::GetColorU32(fill), rounding);
     dl->AddRect(p, ImVec2(p.x + rowW, p.y + rowH), ImGui::GetColorU32(line), rounding, 0, open ? 1.4f : 1.0f);
     if (open) {
@@ -685,9 +685,13 @@ void GUI::DrawResetConfirm(AppConfig& cfg, GuiOutputs& out) {
         ImGui::Spacing();
         ImGui::Spacing();
         ImGui::Spacing();
-        ImGui::PushStyleColor(ImGuiCol_Text, kText);
         // Two equal buttons fill the dialog width so the row is symmetric.
+        // The destructive choice is tinted red so it never looks like Cancel.
         const float resetBtnW = (dialogW - spacing) * 0.5f;
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.36f, 0.13f, 0.13f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.46f, 0.16f, 0.16f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.30f, 0.10f, 0.10f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_Text, kTextBright);
         if (ImGui::Button(confirmLabel.c_str(), ImVec2(resetBtnW, 32.0f * scale_))) {
             const bool tutorialDone = cfg.tutorialDone;
             cfg = AppConfig{};
@@ -699,7 +703,7 @@ void GUI::DrawResetConfirm(AppConfig& cfg, GuiOutputs& out) {
             out.requestReset = true;
             ImGui::CloseCurrentPopup();
         }
-        ImGui::PopStyleColor();
+        ImGui::PopStyleColor(4);
         ImGui::SameLine();
         if (ImGui::Button(cancelLabel.c_str(), ImVec2(resetBtnW, 32.0f * scale_))) {
             ImGui::CloseCurrentPopup();
@@ -932,7 +936,7 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             if (in.licenseSeconds < 0.0) {
                 value = Fmt1(S_KEY_NEVER, in.licensePlan);
             } else {
-                value = Fmt2(S_KEY_TIME_LEFT, in.licensePlan, Clock(in.licenseSeconds));
+                value = Fmt1(S_KEY_TIME_LEFT, Clock(in.licenseSeconds));
                 if (in.licenseSeconds < 60.0) valueCol = kBad;
             }
         }
@@ -949,18 +953,38 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         if (row.clicked) ImGui::OpenPopup("##language_popup");
         ImGui::SetNextWindowPos(ImVec2(rowPos.x, rowPos.y + 32.0f * scale_ + 4.0f * scale_));
         ImGui::SetNextWindowSize(ImVec2(rowW, 0.0f));
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f * scale_, 8.0f * scale_));
+        ImGui::SetNextWindowFocus();
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f * scale_, 6.0f * scale_));
+        ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 8.0f * scale_);
+        ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 1.0f);
+        ImGui::PushStyleColor(ImGuiCol_Border, kBorderHi);
+        ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.070f, 0.075f, 0.086f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_Header, kTabActive);
+        ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.120f, 0.140f, 0.172f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_HeaderActive, kAccentBg);
         if (ImGui::BeginPopup("##language_popup")) {
             for (int i = 0; i < 4; ++i) {
                 const Lang option = static_cast<Lang>(i);
-                if (ImGui::Selectable(LanguageName(option), cfg.language == option)) {
+                const bool current = cfg.language == option;
+                if (ImGui::Selectable(LanguageName(option), current, ImGuiSelectableFlags_None, ImVec2(0.0f, 26.0f * scale_))) {
                     cfg.language = option;
                     SetLanguage(cfg.language);
+                }
+                if (current) {
+                    ImDrawList* ldl = ImGui::GetWindowDrawList();
+                    const ImVec2 a = ImGui::GetItemRectMin();
+                    const ImVec2 b = ImGui::GetItemRectMax();
+                    const float cx = b.x - 14.0f * scale_;
+                    const float cy = (a.y + b.y) * 0.5f;
+                    const ImU32 tick = ImGui::GetColorU32(kAccent);
+                    ldl->AddLine(ImVec2(cx - 4.0f * scale_, cy + 0.5f * scale_), ImVec2(cx - 1.0f * scale_, cy + 3.5f * scale_), tick, 1.8f);
+                    ldl->AddLine(ImVec2(cx - 1.0f * scale_, cy + 3.5f * scale_), ImVec2(cx + 4.0f * scale_, cy - 3.0f * scale_), tick, 1.8f);
                 }
             }
             ImGui::EndPopup();
         }
-        ImGui::PopStyleVar();
+        ImGui::PopStyleColor(5);
+        ImGui::PopStyleVar(3);
     }
 
     // The top bar and licence rows stay fixed. The section list fills the
@@ -1202,13 +1226,6 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             ImGui::EndTable();
         }
         ImGui::Dummy(ImVec2(0.0f, 4.0f * scale_));
-        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - 14.0f * scale_);
-        ImGui::TextColored(kMuted, "%s", T(S_ADV_MANUAL_INFO));
-        ImGui::PopTextWrapPos();
-        ImGui::Dummy(ImVec2(0.0f, 2.0f * scale_));
-        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - 14.0f * scale_);
-        ImGui::TextColored(kWarn, "%s", T(S_ADV_WARNING));
-        ImGui::PopTextWrapPos();
         CheckboxFit(T(S_ENABLE_MISS), &cfg.missThresholdEnabled);
         const bool missDisabled = !cfg.missThresholdEnabled;
         ImGui::BeginDisabled(missDisabled);
@@ -1302,10 +1319,6 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         DrawKeybindRow(cfg, T(S_FLOOR_KEY), cfg.floorKey, 21, false, in);
         std::string warn;
         if (cfg.shootKey != 0 && cfg.shootKey == cfg.wallKey) warn = T(S_SAME_KEY);
-        else if (IsPadBind(cfg.shootKey) || IsPadBind(cfg.wallKey) || IsPadBind(cfg.placeKey) ||
-                 IsPadBind(cfg.pumpKey) || IsPadBind(cfg.stairKey) || IsPadBind(cfg.coneKey) ||
-                 IsPadBind(cfg.floorKey))
-            warn = T(S_PAD_OUTPUT_NOTE);
         if (!warn.empty()) {
             const float warnW = std::max(1.0f, ImGui::GetContentRegionAvail().x);
             const std::string shown = ElideText(warn.c_str(), warnW);
@@ -1435,9 +1448,7 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         if (ImGui::Button(T(S_CONTENT_HIDDEN_DOWNLOAD), ImVec2(-FLT_MIN, 30.0f * scale_))) out.downloadHidden = true;
         ImGui::EndDisabled();
         ImGui::Dummy(ImVec2(0.0f, 2.0f * scale_));
-        PushAccentButton();
         if (ImGui::Button(T(S_CONTENT_OPEN_HIDDEN), ImVec2(-FLT_MIN, 30.0f * scale_))) out.openHidden = true;
-        PopAccentButton();
     }, static_cast<unsigned int>(in.hiddenState));
 
     // 8 px bottom padding inside the scroll list so the last row never touches the edge.
@@ -1462,6 +1473,22 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             listScrollStart_ = ImGui::GetTime();
             listScrollAnim_ = true;
         }
+    }
+    // Soft fade at the top and bottom edges of the scrolling list so a row
+    // that is half scrolled never ends in a hard cut line.
+    {
+        ImDrawList* fadeDl = ImGui::GetWindowDrawList();
+        const ImVec2 wp = ImGui::GetWindowPos();
+        const ImVec2 ws = ImGui::GetWindowSize();
+        const float fadeH = 14.0f * scale_;
+        ImVec4 bgc = ImGui::GetStyleColorVec4(ImGuiCol_WindowBg);
+        bgc.w = 1.0f;
+        const ImU32 solid = ImGui::GetColorU32(bgc);
+        bgc.w = 0.0f;
+        const ImU32 clear = ImGui::GetColorU32(bgc);
+        const float fadeW = std::max(1.0f, ws.x - 12.0f * scale_);
+        fadeDl->AddRectFilledMultiColor(ImVec2(wp.x, wp.y), ImVec2(wp.x + fadeW, wp.y + fadeH), solid, solid, clear, clear);
+        fadeDl->AddRectFilledMultiColor(ImVec2(wp.x, wp.y + ws.y - fadeH), ImVec2(wp.x + fadeW, wp.y + ws.y), clear, clear, solid, solid);
     }
     ImGui::EndChild();
     ImGui::PopStyleVar(3);
