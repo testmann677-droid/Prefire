@@ -1,0 +1,36 @@
+name: PM Push 1710
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: tmpfiles page url of the zip
+        required: true
+permissions:
+  contents: write
+jobs:
+  push1710:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Backup tag then apply zip
+        env:
+          ZIPURL: ${{ inputs.url }}
+        run: |
+          set -e
+          git config user.name "pm-bot"
+          git config user.email "pm-bot@users.noreply.github.com"
+          TAG="v1.7.10-backup-$(date -u +%Y%m%d-%H%M)"
+          git tag "$TAG"
+          git push origin "$TAG"
+          echo "BACKUP_TAG=$TAG"
+          dl=$(curl -sL "$ZIPURL" | grep -oE 'https://tmpfiles.org/dl/[^"]+\.zip' | head -1)
+          echo "DL $dl"
+          test -n "$dl"
+          curl -sL -o /tmp/pm1710.zip "$dl"
+          unzip -o /tmp/pm1710.zip
+          rm -f pm-push1710.yml .github/workflows/pm-push1710.yml
+          git add -A
+          git commit -m "v1.7.10 layout and menu cost fixes" || echo "no changes"
+          git push
