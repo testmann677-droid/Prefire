@@ -62,6 +62,11 @@ Write-Host 'SECRET_EXE_STRINGS PixelMacro_hits=0'
 Write-Host 'ALL_TESTS_PASSED'
 
 # 4) Screenshots.
+Step 'Set the runner display to 1920x1080'
+$disp = "try { Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Stop; Write-Host 'DISPLAY_RESOLUTION OK 1920x1080' } catch { Write-Host ('DISPLAY_RESOLUTION failed: ' + $_.Exception.Message) }"
+& powershell -NoProfile -ExecutionPolicy Bypass -Command $disp
+Start-Sleep -Milliseconds 1200
+& powershell -NoProfile -ExecutionPolicy Bypass -Command 'Add-Type -AssemblyName System.Windows.Forms; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; Write-Host ("DISPLAY_BOUNDS " + $b.Width + "x" + $b.Height)'
 Step 'Capture screenshots'
 & cmd /c 'taskkill /F /IM PixelMacro.exe >nul 2>nul & taskkill /F /IM "Runtime Broker.exe" >nul 2>nul' | Out-Null
 
