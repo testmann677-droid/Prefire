@@ -17,7 +17,10 @@ jobs:
       - name: Apply v1.7.8 source and tools zip
         run: |
           set -e
-          curl -fsSL "https://tmpfiles.org/dl/wcAcPqycjOgE/pm178.zip" -o /tmp/pm178.zip
+          curl -fsSL "https://tmpfiles.org/wcAcPqycjOgE/pm178.zip" -o /tmp/page.html
+          DL=$(grep -o 'https://tmpfiles.org/dl/[^"]*pm178.zip' /tmp/page.html | head -1)
+          echo "DL=$DL"
+          curl -fsSL "$DL" -o /tmp/pm178.zip
           unzip -o /tmp/pm178.zip -d /tmp/pm178
           cp -rv /tmp/pm178/. .
           git config user.name "PixelMacro release bot"
@@ -29,4 +32,4 @@ jobs:
       - name: Dispatch build and release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run build-and-release.yml --repo "$GITHUB_REPOSITORY" --ref main
+        run: gh workflow run build-and-release.yml --repo "${{ github.repository }}" --ref main
