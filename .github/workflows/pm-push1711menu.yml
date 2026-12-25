@@ -1,0 +1,36 @@
+name: pm-push1711menu
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: temporary source zip URL
+        required: true
+permissions:
+  contents: write
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Apply menu scrolling hotfix
+        env:
+          ZIPURL: ${{ inputs.url }}
+        run: |
+          set -euo pipefail
+          curl -fsSL "$ZIPURL" -o /tmp/menu-page.html
+          DL=$(grep -o 'https://tmpfiles.org/dl/[^"]*pm-v1711-menu.zip' /tmp/menu-page.html | head -1)
+          test -n "$DL"
+          curl -fsSL "$DL" -o /tmp/menu-fix.zip
+          unzip -o -q /tmp/menu-fix.zip -d /tmp/menu-fix
+          cp /tmp/menu-fix/pixelmacro-changed/src/GUI.cpp pixelmacro-changed/src/GUI.cpp
+          cp /tmp/menu-fix/pixelmacro-changed/src/GUI.h pixelmacro-changed/src/GUI.h
+          git config user.name "PixelMacro hotfix bot"
+          git config user.email "hotfix-bot@users.noreply.github.com"
+          git add pixelmacro-changed/src/GUI.cpp pixelmacro-changed/src/GUI.h
+          git commit -m "stabilize menu scrolling and remove dynamic paging"
+          git push origin HEAD:main
+          echo "MENU_FIX_COMMIT=$(git rev-parse HEAD)"
