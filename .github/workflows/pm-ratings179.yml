@@ -17,7 +17,7 @@ jobs:
         run: |
           set -e
           curl -fsSL "$ZIPURL" -o /tmp/page.html
-          DL=$(grep -oE 'https://tmpfiles.org/dl/[^\"]+\.zip' /tmp/page.html | head -1)
+          DL=$(grep -oE 'https://tmpfiles.org/dl/[^"]+\.zip' /tmp/page.html | head -1)
           echo "DL=$DL"
           mkdir -p /tmp/r
           curl -fsSL "$DL" -o /tmp/r.zip
@@ -39,10 +39,20 @@ jobs:
           zip -qr ../dist/v1.7.9-shots.zip .
           cd ..
           gh release download v1.7.9 --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS.txt --dir dist
-          echo "OLD SUM:"; cat dist/SHA256SUMS.txt
           NEW=$(sha256sum dist/v1.7.9-shots.zip | awk '{print $1}')
-          sed -i -E "s|^[0-9a-fA-F]{64}([ \t*]*)v1\.7\.9-shots\.zip$|${NEW}\1v1.7.9-shots.zip|" dist/SHA256SUMS.txt
+          python3 - "$NEW" dist/SHA256SUMS.txt <<'PY'
+          import sys
+          new, p = sys.argv[1], sys.argv[2]
+          raw = open(p, 'rb').read()
+          out = []
+          for line in raw.split(b'\n'):
+              if b'v1.7.9-shots.zip' in line and len(line) >= 64:
+                  line = new.encode() + line[64:]
+              out.append(line)
+          open(p, 'wb').write(b'\n'.join(out))
+          PY
           echo "NEW SUM:"; cat dist/SHA256SUMS.txt
           grep -q "$NEW" dist/SHA256SUMS.txt || { echo "checksum line not updated"; exit 1; }
           gh release upload v1.7.9 dist/v1.7.9-shots.zip dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
           echo RATINGS_ZIP_OK
+       
