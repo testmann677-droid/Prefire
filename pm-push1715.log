@@ -1,55 +1,5 @@
 PAGE=https://tmpfiles.org/wkAMNasj6w5j/pm1715.zip
-PAGE_BYTES=2952
-DL=https://tmpfiles.org/dl/1798321699.754a814a944979b3/wkAMNasj6w5j/pm1715.zip
+DL=https://tmpfiles.org/dl/1798321776.407adbac5065a5e8/wkAMNasj6w5j/pm1715.zip
 ZIP_BYTES=228862
-Archive:  /tmp/pm1715.zip
+BEFORE_UNZIP
 warning:  /tmp/pm1715.zip appears to use backslashes as path separators
-  inflating: /tmp/pm1715/pixelmacro-changed/src/AppIdentity.h  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/AutoPick.cpp  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/AutoPick.h  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/ColorMatcher.cpp  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/ColorMatcher.h  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/ConfigManager.cpp  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/ConfigManager.h  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/Controller.cpp  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/Controller.h  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/DxgiSnapshot.cpp  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/DxgiSnapshot.h  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/GUI.cpp  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/GUI.h  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/GUIPanels.cpp  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/GuiStyle.h  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/HotkeyManager.cpp  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/HotkeyManager.h  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/I18n.cpp  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/I18n.h  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/Icons.h  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/InputSimulator.cpp  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/InputSimulator.h  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/Invis.cpp  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/Invis.h  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/KeyUtils.cpp  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/KeyUtils.h  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/License.cpp  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/License.h  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/LicenseKeys.inc  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/MacroEngine.cpp  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/MacroEngine.h  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/main.cpp  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/ScanBoxOverlay.cpp  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/ScanBoxOverlay.h  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/ScreenCapture.cpp  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/ScreenCapture.h  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/ScreenColorPicker.cpp  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/ScreenColorPicker.h  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/Selftest.cpp  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/Selftest.h  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/TutorialImages.cpp  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/TutorialImages.h  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/TutorialPanel.cpp  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/Types.h  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/Update.cpp  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/Update.h  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/ViGEmOut.cpp  
-  inflating: /tmp/pm1715/pixelmacro-changed/src/ViGEmOut.h  
-  inflating: /tmp/pm1715/tools/release1715.ps1  
