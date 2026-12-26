@@ -39,9 +39,10 @@ jobs:
           unzip -tq /tmp/pm1712.zip
           python3 - <<'PY'
           import zipfile, os
+          sep = chr(92)
           z = zipfile.ZipFile('/tmp/pm1712.zip')
           for n in z.namelist():
-              name = n.replace('\\', '/')
+              name = n.replace(sep, '/')
               parts = [p for p in name.split('/') if p not in ('', '.')]
               if not parts or '..' in parts: continue
               if name.endswith('/'): continue
