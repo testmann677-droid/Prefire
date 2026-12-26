@@ -15,25 +15,26 @@
 namespace pm {
 namespace gui {
 
-// One quiet accent (steel blue) on neutral dark surfaces with hairline borders.
-const ImVec4 kAccent(0.47f, 0.63f, 0.79f, 1.0f);
-const ImVec4 kAccentDim(0.30f, 0.40f, 0.51f, 1.0f);
-const ImVec4 kText(0.90f, 0.92f, 0.95f, 1.0f);
-const ImVec4 kMuted(0.65f, 0.68f, 0.73f, 1.0f);
-const ImVec4 kDim(0.48f, 0.51f, 0.57f, 1.0f);
-// Content cards sit darker than the graphite window background.
-const ImVec4 kSurface(0.043f, 0.047f, 0.056f, 1.0f);
-const ImVec4 kSurfaceHi(0.086f, 0.092f, 0.106f, 1.0f);
-const ImVec4 kSurfaceHover(0.112f, 0.120f, 0.138f, 1.0f);
+// Monochrome theme: black and dark grey only. The "accent" is a soft light
+// grey, never blue, so the whole app stays neutral.
+const ImVec4 kAccent(0.88f, 0.88f, 0.88f, 1.0f);
+const ImVec4 kAccentDim(0.42f, 0.42f, 0.42f, 1.0f);
+const ImVec4 kText(0.90f, 0.90f, 0.90f, 1.0f);
+const ImVec4 kMuted(0.62f, 0.62f, 0.62f, 1.0f);
+const ImVec4 kDim(0.43f, 0.43f, 0.43f, 1.0f);
+// Content cards sit near-black on a dark grey window background.
+const ImVec4 kSurface(0.030f, 0.030f, 0.030f, 1.0f);
+const ImVec4 kSurfaceHi(0.078f, 0.078f, 0.078f, 1.0f);
+const ImVec4 kSurfaceHover(0.125f, 0.125f, 0.125f, 1.0f);
 // Open tab header: clearly lighter than the closed tabs.
-const ImVec4 kTabActive(0.165f, 0.190f, 0.235f, 1.0f);
-const ImVec4 kTextBright(0.97f, 0.98f, 1.0f, 1.0f);
-const ImVec4 kBorder(0.160f, 0.172f, 0.196f, 1.0f);
-const ImVec4 kBorderHi(0.255f, 0.275f, 0.320f, 1.0f);
-const ImVec4 kWarn(0.78f, 0.67f, 0.47f, 1.0f);
-const ImVec4 kBad(0.82f, 0.50f, 0.48f, 1.0f);
-const ImVec4 kAccentBg(0.140f, 0.200f, 0.270f, 1.0f);
-const ImVec4 kAccentBgHi(0.180f, 0.255f, 0.345f, 1.0f);
+const ImVec4 kTabActive(0.170f, 0.170f, 0.170f, 1.0f);
+const ImVec4 kTextBright(0.97f, 0.97f, 0.97f, 1.0f);
+const ImVec4 kBorder(0.155f, 0.155f, 0.155f, 1.0f);
+const ImVec4 kBorderHi(0.300f, 0.300f, 0.300f, 1.0f);
+const ImVec4 kWarn(0.80f, 0.68f, 0.42f, 1.0f);
+const ImVec4 kBad(0.80f, 0.45f, 0.45f, 1.0f);
+const ImVec4 kAccentBg(0.130f, 0.130f, 0.130f, 1.0f);
+const ImVec4 kAccentBgHi(0.210f, 0.210f, 0.210f, 1.0f);
 
 inline std::string Fmt1(Str id, const std::string& a) {
     char buffer[1024]{};
@@ -202,12 +203,12 @@ inline bool LabeledSlider(const char* label, const char* id, int* value, int min
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float tr = trackH * 0.5f;
     dl->AddRectFilled(ImVec2(x0, cy - tr), ImVec2(x1, cy + tr),
-                      ImGui::GetColorU32(ImVec4(0.205f, 0.225f, 0.265f, 1.0f)), tr);
+                      ImGui::GetColorU32(ImVec4(0.180f, 0.180f, 0.180f, 1.0f)), tr);
     if (fx > x0 + 0.5f) {
         dl->AddRectFilled(ImVec2(x0, cy - tr), ImVec2(fx, cy + tr), ImGui::GetColorU32(kAccentDim), tr);
     }
-    const ImVec4 thumbCol = active ? ImVec4(0.58f, 0.72f, 0.86f, 1.0f)
-                                   : (hovered ? ImVec4(0.55f, 0.70f, 0.84f, 1.0f) : kAccent);
+    const ImVec4 thumbCol = active ? ImVec4(0.98f, 0.98f, 0.98f, 1.0f)
+                                   : (hovered ? ImVec4(0.94f, 0.94f, 0.94f, 1.0f) : kAccent);
     dl->AddCircleFilled(ImVec2(fx, cy), thumbR, ImGui::GetColorU32(thumbCol), 24);
     return changed;
 }
@@ -231,9 +232,9 @@ inline bool CenteredInputInt(const char* id, int* value, float width, int minVal
                         ImVec2(std::max(2.0f, (width - textW) * 0.5f), ImGui::GetStyle().FramePadding.y));
     // One field style everywhere: filled rounded box, no outline.
     ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.125f, 0.135f, 0.160f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.110f, 0.110f, 0.110f, 1.0f));
     ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, kSurfaceHover);
-    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.160f, 0.200f, 0.250f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.180f, 0.180f, 0.180f, 1.0f));
     ImGui::SetNextItemWidth(width);
     const bool changed = ImGui::InputInt(id, value, 0, 0);
     ImGui::PopStyleColor(3);

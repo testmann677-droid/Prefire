@@ -156,8 +156,9 @@ void AddUiFont(ImGuiIO& io, float scale) {
         fallback.SizePixels = 15.0f * scale;
         io.Fonts->AddFontDefault(&fallback);
     }
-    // Lucide icon font (RCDATA 301), merged into the UI font so an icon draws
-    // like one text glyph. Only the icons the UI uses are rasterised.
+    // Lucide icon font (RCDATA 301), merged into the UI font so every icon is
+    // one text glyph. Oversampling 2 keeps the line icons crisp. Only the icons
+    // the UI uses are rasterised.
     HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(301), RT_RCDATA);
     if (res != nullptr) {
         const DWORD size = SizeofResource(nullptr, res);
@@ -172,8 +173,8 @@ void AddUiFont(ImGuiIO& io, float scale) {
             builder.BuildRanges(&iconRanges);
             ImFontConfig iconConfig;
             iconConfig.MergeMode = true;
-            iconConfig.OversampleH = 1;
-            iconConfig.OversampleV = 1;
+            iconConfig.OversampleH = 2;
+            iconConfig.OversampleV = 2;
             iconConfig.PixelSnapH = true;
             io.Fonts->AddFontFromMemoryTTF(iconFont.data(), static_cast<int>(iconFont.size()), 15.0f * scale,
                                            &iconConfig, iconRanges.Data);
@@ -231,44 +232,44 @@ void ApplyDarkStyle(float scale) {
     auto col = [&style](ImGuiCol index, float r, float g, float b, float a = 1.0f) {
         style.Colors[index] = ImVec4(r, g, b, a);
     };
-    col(ImGuiCol_Text, 0.90f, 0.92f, 0.95f);
-    col(ImGuiCol_TextDisabled, 0.37f, 0.40f, 0.45f);
-    // Graphite window background with darker content cards on top.
-    col(ImGuiCol_WindowBg, 0.070f, 0.074f, 0.084f);
-    col(ImGuiCol_ChildBg, 0.043f, 0.047f, 0.056f);
-    col(ImGuiCol_PopupBg, 0.070f, 0.075f, 0.086f, 0.99f);
-    col(ImGuiCol_Border, 0.160f, 0.172f, 0.196f);
+    col(ImGuiCol_Text, 0.90f, 0.90f, 0.90f);
+    col(ImGuiCol_TextDisabled, 0.40f, 0.40f, 0.40f);
+    // Black window with dark grey cards on top. No colour accent.
+    col(ImGuiCol_WindowBg, 0.055f, 0.055f, 0.055f);
+    col(ImGuiCol_ChildBg, 0.030f, 0.030f, 0.030f);
+    col(ImGuiCol_PopupBg, 0.050f, 0.050f, 0.050f, 0.99f);
+    col(ImGuiCol_Border, 0.155f, 0.155f, 0.155f);
     col(ImGuiCol_BorderShadow, 0.0f, 0.0f, 0.0f, 0.0f);
-    col(ImGuiCol_FrameBg, 0.086f, 0.093f, 0.108f);
-    col(ImGuiCol_FrameBgHovered, 0.112f, 0.120f, 0.138f);
-    col(ImGuiCol_FrameBgActive, 0.142f, 0.172f, 0.210f);
-    col(ImGuiCol_TitleBg, 0.070f, 0.074f, 0.084f);
-    col(ImGuiCol_TitleBgActive, 0.070f, 0.074f, 0.084f);
-    col(ImGuiCol_TitleBgCollapsed, 0.070f, 0.074f, 0.084f);
-    col(ImGuiCol_MenuBarBg, 0.043f, 0.047f, 0.056f);
+    col(ImGuiCol_FrameBg, 0.085f, 0.085f, 0.085f);
+    col(ImGuiCol_FrameBgHovered, 0.125f, 0.125f, 0.125f);
+    col(ImGuiCol_FrameBgActive, 0.180f, 0.180f, 0.180f);
+    col(ImGuiCol_TitleBg, 0.055f, 0.055f, 0.055f);
+    col(ImGuiCol_TitleBgActive, 0.055f, 0.055f, 0.055f);
+    col(ImGuiCol_TitleBgCollapsed, 0.055f, 0.055f, 0.055f);
+    col(ImGuiCol_MenuBarBg, 0.035f, 0.035f, 0.035f);
     // A visible scrollbar makes it clear when a long section scrolls.
-    col(ImGuiCol_ScrollbarBg, 0.058f, 0.063f, 0.074f, 1.0f);
-    col(ImGuiCol_ScrollbarGrab, 0.270f, 0.290f, 0.335f);
-    col(ImGuiCol_ScrollbarGrabHovered, 0.340f, 0.370f, 0.420f);
-    col(ImGuiCol_ScrollbarGrabActive, 0.470f, 0.630f, 0.790f);
-    col(ImGuiCol_CheckMark, 0.47f, 0.63f, 0.79f);
-    col(ImGuiCol_SliderGrab, 0.47f, 0.63f, 0.79f);
-    col(ImGuiCol_SliderGrabActive, 0.58f, 0.72f, 0.86f);
-    col(ImGuiCol_Button, 0.092f, 0.099f, 0.114f);
-    col(ImGuiCol_ButtonHovered, 0.118f, 0.128f, 0.148f);
-    col(ImGuiCol_ButtonActive, 0.140f, 0.175f, 0.215f);
-    col(ImGuiCol_Header, 0.070f, 0.080f, 0.100f);
-    col(ImGuiCol_HeaderHovered, 0.100f, 0.116f, 0.144f);
-    col(ImGuiCol_HeaderActive, 0.086f, 0.100f, 0.124f);
-    col(ImGuiCol_Separator, 0.160f, 0.172f, 0.196f);
-    col(ImGuiCol_SeparatorHovered, 0.30f, 0.40f, 0.51f);
-    col(ImGuiCol_SeparatorActive, 0.47f, 0.63f, 0.79f);
-    col(ImGuiCol_ResizeGrip, 0.200f, 0.218f, 0.255f);
-    col(ImGuiCol_ResizeGripHovered, 0.30f, 0.40f, 0.51f);
-    col(ImGuiCol_ResizeGripActive, 0.47f, 0.63f, 0.79f);
-    col(ImGuiCol_TextSelectedBg, 0.47f, 0.63f, 0.79f, 0.35f);
-    col(ImGuiCol_ModalWindowDimBg, 0.0f, 0.0f, 0.0f, 0.55f);
-    col(ImGuiCol_NavHighlight, 0.47f, 0.63f, 0.79f, 0.60f);
+    col(ImGuiCol_ScrollbarBg, 0.040f, 0.040f, 0.040f, 1.0f);
+    col(ImGuiCol_ScrollbarGrab, 0.250f, 0.250f, 0.250f);
+    col(ImGuiCol_ScrollbarGrabHovered, 0.360f, 0.360f, 0.360f);
+    col(ImGuiCol_ScrollbarGrabActive, 0.660f, 0.660f, 0.660f);
+    col(ImGuiCol_CheckMark, 0.90f, 0.90f, 0.90f);
+    col(ImGuiCol_SliderGrab, 0.88f, 0.88f, 0.88f);
+    col(ImGuiCol_SliderGrabActive, 0.98f, 0.98f, 0.98f);
+    col(ImGuiCol_Button, 0.090f, 0.090f, 0.090f);
+    col(ImGuiCol_ButtonHovered, 0.140f, 0.140f, 0.140f);
+    col(ImGuiCol_ButtonActive, 0.190f, 0.190f, 0.190f);
+    col(ImGuiCol_Header, 0.070f, 0.070f, 0.070f);
+    col(ImGuiCol_HeaderHovered, 0.115f, 0.115f, 0.115f);
+    col(ImGuiCol_HeaderActive, 0.095f, 0.095f, 0.095f);
+    col(ImGuiCol_Separator, 0.155f, 0.155f, 0.155f);
+    col(ImGuiCol_SeparatorHovered, 0.350f, 0.350f, 0.350f);
+    col(ImGuiCol_SeparatorActive, 0.700f, 0.700f, 0.700f);
+    col(ImGuiCol_ResizeGrip, 0.200f, 0.200f, 0.200f);
+    col(ImGuiCol_ResizeGripHovered, 0.360f, 0.360f, 0.360f);
+    col(ImGuiCol_ResizeGripActive, 0.660f, 0.660f, 0.660f);
+    col(ImGuiCol_TextSelectedBg, 0.550f, 0.550f, 0.550f, 0.35f);
+    col(ImGuiCol_ModalWindowDimBg, 0.0f, 0.0f, 0.0f, 0.60f);
+    col(ImGuiCol_NavHighlight, 0.850f, 0.850f, 0.850f, 0.60f);
     style.DisabledAlpha = 0.45f;
     style.ScaleAllSizes(scale);
 }
@@ -1082,7 +1083,7 @@ void App::TickGate() {
     gui_.DrawGate(gateMessage_.c_str(), outputs);
     ImGui::Render();
 
-    const float clear[4] = {0.070f, 0.074f, 0.084f, 1.0f};
+    const float clear[4] = {0.055f, 0.055f, 0.055f, 1.0f};
     context_->OMSetRenderTargets(1, renderTarget_.GetAddressOf(), nullptr);
     context_->ClearRenderTargetView(renderTarget_.Get(), clear);
     ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
@@ -1350,62 +1351,19 @@ void App::OpenColorPicker(int slot) {
     requestPickSlot_ = -1;
 }
 
-// Wall capture sound: a short soft two-tone chime built into the app (no
-// external file). Played when F1 starts a scan.
-void PlayCaptureSound() {
-    static const unsigned char* data = nullptr;
-    static std::vector<unsigned char> wav;
-    if (data == nullptr) {
-        const int rate = 22050;
-        const int count = rate * 140 / 1000; // 140 ms
-        const int samples = count * 2;
-        wav.resize(44 + static_cast<size_t>(samples));
-        auto put16 = [](unsigned char* p, unsigned int v) {
-            p[0] = static_cast<unsigned char>(v & 0xFF);
-            p[1] = static_cast<unsigned char>((v >> 8) & 0xFF);
-        };
-        auto put32 = [](unsigned char* p, unsigned int v) {
-            p[0] = static_cast<unsigned char>(v & 0xFF);
-            p[1] = static_cast<unsigned char>((v >> 8) & 0xFF);
-            p[2] = static_cast<unsigned char>((v >> 16) & 0xFF);
-            p[3] = static_cast<unsigned char>((v >> 24) & 0xFF);
-        };
-        unsigned char* h = wav.data();
-        const unsigned int dataBytes = static_cast<unsigned int>(samples * 2);
-        std::memcpy(h, "RIFF", 4);
-        put32(h + 4, 36 + dataBytes);
-        std::memcpy(h + 8, "WAVEfmt ", 8);
-        put32(h + 16, 16);
-        put16(h + 20, 1);
-        put16(h + 22, 1);
-        put32(h + 24, static_cast<unsigned int>(rate));
-        put32(h + 28, static_cast<unsigned int>(rate * 2));
-        put16(h + 32, 2);
-        put16(h + 34, 16);
-        std::memcpy(h + 36, "data", 4);
-        put32(h + 40, dataBytes);
-        unsigned char* pcm = h + 44;
-        for (int i = 0; i < count; ++i) {
-            const double t = static_cast<double>(i) / rate;
-            const double freq = i < count / 2 ? 880.0 : 1174.7;
-            const double env = std::sin(3.14159265 * static_cast<double>(i) / count);
-            const double v = 0.32 * env * std::sin(6.2831853 * freq * t);
-            const int s = static_cast<int>(v * 32767.0);
-            put16(pcm + i * 2, static_cast<unsigned int>(s & 0xFFFF));
-        }
-        data = wav.data();
-    }
-    PlaySoundW(reinterpret_cast<LPCWSTR>(data), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
-}
+// Wall capture sound: same smooth scan blip as the other UI sounds.
+void PlayCaptureSound() { PlayUiSound(2); }
 
 // UI sound volume in percent, copied from the saved settings every tick.
 std::atomic<int> g_uiSoundVolume{kDefaultUiVolume};
 
-// Tutorial and GUI sounds: short chimes built into the app (no external file).
-// 0 tap, 1 next (rising two-note ding), 2 scan blip, 3 success ding,
-// 4 soft not-found tone, 5 finish jingle. The synthesised notes are scaled by
-// the sound volume setting; two sample banks alternate so a running sound is
-// never overwritten in memory.
+// UI sounds: short, soft chimes built into the app (no external file).
+// 0 tap, 1 next (two-note), 2 scan blip, 3 success (C-E-G), 4 soft not-found,
+// 5 finish (C-E-G-C). The notes sit in a low, warm register (392-1047 Hz)
+// with a gentle second harmonic and a smooth raised-cosine attack/release so
+// every note starts and ends at exactly zero. No click, no squeak. Volume is
+// baked in per buffer; a small pool keeps buffers alive while they play so a
+// running sound is never overwritten in memory.
 void PlayUiSound(int kind) {
     struct Note {
         double freq;
@@ -1418,30 +1376,33 @@ void PlayUiSound(int kind) {
         int count;
         int totalMs;
     };
-    static const Note n0[] = {{740.0, 0.0, 30.0, 0.16}};
-    static const Note n1[] = {{987.77, 0.0, 70.0, 0.26}, {1318.51, 55.0, 140.0, 0.24}};
-    static const Note n2[] = {{587.33, 0.0, 45.0, 0.18}, {880.0, 40.0, 65.0, 0.16}};
-    static const Note n3[] = {{1318.51, 0.0, 85.0, 0.22}, {1661.22, 65.0, 95.0, 0.22}, {1975.53, 130.0, 180.0, 0.24}};
-    static const Note n4[] = {{392.0, 0.0, 90.0, 0.20}, {311.13, 95.0, 140.0, 0.20}};
-    static const Note n5[] = {{1318.51, 0.0, 80.0, 0.22}, {1661.22, 75.0, 90.0, 0.22}, {1975.53, 150.0, 105.0, 0.22},
-                              {2637.02, 230.0, 280.0, 0.24}};
-    static const SoundDef defs[6] = {{n0, 1, 40}, {n1, 2, 200}, {n2, 2, 110}, {n3, 3, 320}, {n4, 2, 240}, {n5, 4, 520}};
-    static std::vector<unsigned char> wav[2][6];
-    static int bank = 0;
-    static float builtGain = -1.0f;
+    static const Note n0[] = {{523.25, 0.0, 55.0, 0.20}};
+    static const Note n1[] = {{659.25, 0.0, 110.0, 0.22}, {783.99, 70.0, 180.0, 0.22}};
+    static const Note n2[] = {{440.0, 0.0, 70.0, 0.20}, {587.33, 50.0, 100.0, 0.18}};
+    static const Note n3[] = {{523.25, 0.0, 120.0, 0.22}, {659.25, 80.0, 140.0, 0.22}, {783.99, 160.0, 220.0, 0.22}};
+    static const Note n4[] = {{392.0, 0.0, 130.0, 0.20}, {329.63, 110.0, 190.0, 0.20}};
+    static const Note n5[] = {{523.25, 0.0, 150.0, 0.22}, {659.25, 120.0, 160.0, 0.22}, {783.99, 240.0, 180.0, 0.22},
+                              {1046.5, 360.0, 320.0, 0.22}};
+    static const SoundDef defs[6] = {{n0, 1, 70}, {n1, 2, 260}, {n2, 2, 160}, {n3, 3, 390}, {n4, 2, 310}, {n5, 4, 700}};
+    struct Bank {
+        float gain = -1.0f;
+        unsigned long long lastUsed = 0;
+        std::vector<unsigned char> wav[6];
+    };
+    static std::vector<std::unique_ptr<Bank>> banks;
     const int idx = std::clamp(kind, 0, 5);
     const float volume = static_cast<float>(std::clamp(g_uiSoundVolume.load(), 0, 100)) / 100.0f;
     if (volume <= 0.001f) return;
-    // The synth notes were written for full volume; 0.85 keeps 100 % just
-    // under the old peak, and the default 20 % is about -15 dB quieter.
     const float gain = 0.85f * volume;
-    if (builtGain != gain) {
-        bank ^= 1;
-        builtGain = gain;
+    Bank* bank = nullptr;
+    if (!banks.empty() && banks.back()->gain == gain) bank = banks.back().get();
+    if (bank == nullptr) {
+        auto fresh = std::make_unique<Bank>();
+        fresh->gain = gain;
+        const int rate = 44100;
         for (int k = 0; k < 6; ++k) {
             const SoundDef& def = defs[k];
-            std::vector<unsigned char>& out = wav[bank][k];
-            const int rate = 22050;
+            std::vector<unsigned char>& out = fresh->wav[k];
             const int count = rate * def.totalMs / 1000;
             const int samples = count * 2;
             out.assign(44 + static_cast<size_t>(samples), 0);
@@ -1470,26 +1431,48 @@ void PlayUiSound(int kind) {
             std::memcpy(h + 36, "data", 4);
             put32(h + 40, dataBytes);
             unsigned char* pcm = h + 44;
+            const int fade = rate * 4 / 1000;
             for (int i = 0; i < count; ++i) {
                 const double ms = 1000.0 * static_cast<double>(i) / rate;
                 double v = 0.0;
                 for (int n = 0; n < def.count; ++n) {
                     const Note& note = def.notes[n];
-                    const double t0 = note.startMs;
-                    if (ms < t0 || ms >= t0 + note.durMs) continue;
-                    const double t = (ms - t0) / 1000.0;
-                    const double local = (ms - t0) / note.durMs;
-                    const double env = std::sin(3.14159265 * local);
-                    const double w = 6.2831853 * note.freq * t;
-                    v += note.amp * env * (std::sin(w) + 0.30 * std::sin(2.0 * w));
+                    if (ms < note.startMs || ms >= note.startMs + note.durMs) continue;
+                    const double t = ms - note.startMs;
+                    const double local = t / note.durMs;
+                    // Smooth raised-cosine attack (8 ms) and release (45 % of
+                    // the note). Both ends of every note reach exactly zero.
+                    double atk = std::clamp(t / 8.0, 0.0, 1.0);
+                    atk = 0.5 - 0.5 * std::cos(3.14159265358979 * atk);
+                    double rel = std::clamp((note.durMs - t) / (note.durMs * 0.45), 0.0, 1.0);
+                    rel = 0.5 - 0.5 * std::cos(3.14159265358979 * rel);
+                    const double env = atk * rel * (0.55 + 0.45 * std::exp(-2.2 * local));
+                    const double w = 6.283185307179586 * note.freq * (t / 1000.0);
+                    v += note.amp * env * (std::sin(w) + 0.10 * std::sin(2.0 * w));
                 }
-                const int sv = static_cast<int>(std::clamp(v * gain, -1.0, 1.0) * 32767.0);
+                // Soft limiter rounds the sum instead of clipping it.
+                const double shaped = std::tanh(v * 1.15) / 1.15;
+                // Extra 4 ms fade at both ends of the whole clip.
+                double clip = 1.0;
+                if (i < fade) clip = static_cast<double>(i) / fade;
+                if (i >= count - fade) clip = static_cast<double>(count - 1 - i) / fade;
+                const int sv = static_cast<int>(std::clamp(shaped * gain * clip, -1.0, 1.0) * 32767.0);
                 put16(pcm + i * 2, static_cast<unsigned int>(sv & 0xFFFF));
             }
         }
+        banks.push_back(std::move(fresh));
+        bank = banks.back().get();
+        // Drop old volume buffers after 2.5 s so they are never freed while a
+        // sound from them may still be playing.
+        const unsigned long long now = GetTickCount64();
+        for (auto it = banks.begin(); it != banks.end() && banks.size() > 1;) {
+            if (it->get() != bank && now - (*it)->lastUsed > 2500) it = banks.erase(it);
+            else ++it;
+        }
     }
-    if (wav[bank][idx].empty()) return;
-    PlaySoundW(reinterpret_cast<LPCWSTR>(wav[bank][idx].data()), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+    bank->lastUsed = GetTickCount64();
+    if (bank->wav[idx].empty()) return;
+    PlaySoundW(reinterpret_cast<LPCWSTR>(bank->wav[idx].data()), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
 }
 
 // Wall capture: clicking Configure (Colours section) or pressing F1 opens the
@@ -2409,7 +2392,7 @@ void App::Tick() {
     gui_.Draw(cfg_, inputs, outputs);
     ImGui::Render();
 
-    const float clear[4] = {0.070f, 0.074f, 0.084f, 1.0f};
+    const float clear[4] = {0.055f, 0.055f, 0.055f, 1.0f};
     context_->OMSetRenderTargets(1, renderTarget_.GetAddressOf(), nullptr);
     context_->ClearRenderTargetView(renderTarget_.Get(), clear);
     ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());

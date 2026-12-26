@@ -134,7 +134,7 @@ void GUI::DrawAnalyzer(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         const float bodyFs = baseFs * 1.16f;
         const float lineH = bodyFs * 1.34f;
         const float stateFs = baseFs * 1.24f;
-        const ImVec4 kWellFill(0.066f, 0.072f, 0.084f, 1.0f);
+        const ImVec4 kWellFill(0.050f, 0.050f, 0.050f, 1.0f);
         const ImVec4 kAmber(0.98f, 0.73f, 0.38f, 1.0f);
         const ImVec4 kGreen(0.45f, 0.82f, 0.52f, 1.0f);
         const ImVec4 kGreenText(0.72f, 0.93f, 0.76f, 1.0f);
@@ -264,7 +264,7 @@ void GUI::DrawAnalyzer(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             border.w = alpha;
             btnDl->AddRectFilled(bp, ImVec2(bp.x + bw, bp.y + btnH), ImGui::GetColorU32(bg), 8.0f * scale_);
             btnDl->AddRect(bp, ImVec2(bp.x + bw, bp.y + btnH), ImGui::GetColorU32(border), 8.0f * scale_, 0, 1.0f);
-            const ImVec4 labelCol = b.disabled ? ImVec4(0.74f, 0.77f, 0.82f, 1.0f) : kTextBright;
+            const ImVec4 labelCol = b.disabled ? ImVec4(0.70f, 0.70f, 0.70f, 1.0f) : kTextBright;
             const ImVec4 bindCol = b.disabled ? ImVec4(kMuted.x, kMuted.y, kMuted.z, 0.9f)
                                               : (b.accent ? kAccent : kMuted);
             const std::string labelShown = ElideText(b.label, std::max(1.0f, bw - 10.0f * scale_), font, fs);
@@ -314,8 +314,8 @@ void GUI::DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     const ImVec2 cardPos = ImGui::GetWindowPos();
     const ImVec2 cardSize = ImGui::GetWindowSize();
     // Card: graphite gradient with a hairline border.
-    const ImVec4 cardTop(0.080f, 0.087f, 0.105f, 1.0f);
-    const ImVec4 cardBot(0.050f, 0.055f, 0.066f, 1.0f);
+    const ImVec4 cardTop(0.075f, 0.075f, 0.075f, 1.0f);
+    const ImVec4 cardBot(0.040f, 0.040f, 0.040f, 1.0f);
     dl->AddRectFilledMultiColor(cardPos, ImVec2(cardPos.x + cardSize.x, cardPos.y + cardSize.y),
                                 ImGui::GetColorU32(cardTop), ImGui::GetColorU32(cardTop),
                                 ImGui::GetColorU32(cardBot), ImGui::GetColorU32(cardBot));
@@ -431,7 +431,7 @@ void GUI::DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         if (armed) {
             dl->AddCircle(dc, dotR + 3.0f * scale_, ImGui::GetColorU32(ImVec4(kAccent.x, kAccent.y, kAccent.z, 0.25f)), 24,
                           1.2f * scale_);
-            dl->AddCircleFilled(dc, 3.6f * scale_, ImGui::GetColorU32(ImVec4(0.055f, 0.085f, 0.115f, 1.0f)));
+            dl->AddCircleFilled(dc, 3.6f * scale_, ImGui::GetColorU32(ImVec4(0.040f, 0.040f, 0.040f, 1.0f)));
         } else {
             dl->AddCircle(dc, dotR, ImGui::GetColorU32(kBorderHi), 24, 1.0f * scale_);
             dl->AddCircleFilled(dc, 3.2f * scale_, ImGui::GetColorU32(kDim));
@@ -469,7 +469,7 @@ void GUI::DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
                             ImGui::GetColorU32(tone));
         const std::string shown = ElideText(state, std::max(1.0f, availW - 24.0f * scale_), font, actFs);
         dl->AddText(font, actFs, ImVec2(std::floor(p.x + 22.0f * scale_), std::floor(p.y + (rowH - actFs) * 0.5f)),
-                    ImGui::GetColorU32(scanning ? kAccent : ImVec4(0.72f, 0.75f, 0.80f, 1.0f)), shown.c_str());
+                    ImGui::GetColorU32(scanning ? kAccent : ImVec4(0.74f, 0.74f, 0.74f, 1.0f)), shown.c_str());
         ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + rowH + 5.0f * scale_));
     }
 
@@ -617,7 +617,7 @@ void GUI::DrawGate(const char* message, GuiOutputs& out) {
     }
     ImGui::SetNextItemWidth(-FLT_MIN);
     const bool submitted = ImGui::InputTextWithHint(
-        "##key", "XXXX-XXXX-XXXX-XXXX", keyInput_, sizeof(keyInput_),
+        "##key", "XXXX-XXXX-XXXX-XXXX-XXXX", keyInput_, sizeof(keyInput_),
         ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CharsUppercase |
             ImGuiInputTextFlags_AutoSelectAll);
     ImGui::Dummy(ImVec2(0.0f, 4.0f * scale_));

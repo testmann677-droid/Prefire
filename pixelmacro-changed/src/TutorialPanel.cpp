@@ -132,7 +132,7 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
 
     // Card: soft graphite panel with a hairline border and a faint accent
     // ring decoration in the top-right corner (stays clear of the corners).
-    const ImVec4 cardFill(0.066f, 0.072f, 0.088f, 1.0f);
+    const ImVec4 cardFill(0.045f, 0.045f, 0.045f, 1.0f);
     dl->AddRectFilled(winPos, ImVec2(winPos.x + w, winPos.y + h), ColA(cardFill, 1.0f), rounding);
     dl->AddRect(winPos, ImVec2(winPos.x + w, winPos.y + h), ColA(kBorder, 1.0f), rounding, 0, 1.0f);
     const ImVec2 deco(winPos.x + w - 58.0f * scale_, winPos.y + 196.0f * scale_);
@@ -214,7 +214,7 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     const float barH = 6.0f * scale_;
     {
         dl->AddRectFilled(ImVec2(innerX, barY), ImVec2(innerX + innerW, barY + barH),
-                          ImGui::GetColorU32(ImVec4(0.190f, 0.210f, 0.250f, 1.0f)), barH * 0.5f);
+                          ImGui::GetColorU32(ImVec4(0.160f, 0.160f, 0.160f, 1.0f)), barH * 0.5f);
         const float target =
             static_cast<float>(step == kTutorialDone ? kTutorialSteps : step + 1) / static_cast<float>(kTutorialSteps);
         setupBar_ = AnimApproach(setupBar_, target, dt, 0.28f);
@@ -406,7 +406,7 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             if (selected) {
                 const ImVec2 tc(p2.x - 14.0f * scale_, p.y + 14.0f * scale_);
                 dl->AddCircleFilled(tc, 9.0f * scale_, ColA(kAccent, alpha), 24);
-                icons::DrawCentered(dl, icons::kCheck, tc, 11.0f * scale_, ColA(ImVec4(0.05f, 0.08f, 0.11f, 1.0f), alpha));
+                icons::DrawCentered(dl, icons::kCheck, tc, 11.0f * scale_, ColA(ImVec4(0.040f, 0.040f, 0.040f, 1.0f), alpha));
             }
             if (clicked) {
                 cfg.tutorialDevice = i;
@@ -498,7 +498,7 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             const float fx = innerX + (innerW - fw) * 0.5f;
             const float fy = frameTop + (frameH - fh) * 0.5f;
             dl->AddRectFilled(ImVec2(fx, fy + slide), ImVec2(fx + fw, fy + slide + fh),
-                              ColA(ImVec4(0.040f, 0.044f, 0.053f, 1.0f), alpha), 13.0f * scale_);
+                              ColA(ImVec4(0.030f, 0.030f, 0.030f, 1.0f), alpha), 13.0f * scale_);
             dl->AddRect(ImVec2(fx, fy + slide), ImVec2(fx + fw, fy + slide + fh), ColA(kBorder, alpha), 13.0f * scale_,
                         0, 1.0f);
             const ImVec2 drawn = images_.Draw(dl, picIndex, ImVec2(fx + rim, fy + slide + rim), ImVec2(pw, ph),
@@ -521,7 +521,7 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         const int st = in.setupStatus;
         if (st == 1) {
             // Spinning arc spinner with "Analyzing..." underneath.
-            const ImU32 track = ImGui::GetColorU32(ImVec4(0.190f, 0.210f, 0.250f, 1.0f));
+            const ImU32 track = ImGui::GetColorU32(ImVec4(0.160f, 0.160f, 0.160f, 1.0f));
             dl->AddCircle(ic, ringR, track, 40, 3.0f * scale_);
             const float spin = static_cast<float>(now) * 4.2f;
             dl->PathArcTo(ic, ringR, spin, spin + 4.1f, 24);

@@ -43,12 +43,12 @@ int SectionIconKind(const char* bodyId) {
 // Lucide icon for each section header.
 const char* SectionIcon(int kind) {
     switch (kind) {
-    case 1: return icons::kDroplet;
+    case 1: return icons::kPalette;
     case 2: return icons::kCrosshair;
     case 3: return icons::kScan;
     case 4: return icons::kSliders;
-    case 5: return icons::kCommand;
-    case 6: return icons::kKeyboard;
+    case 5: return icons::kKeyboard;
+    case 6: return icons::kGamepad;
     case 7: return icons::kFlask;
     case 8: return icons::kAppWindow;
     case 9: return icons::kRefresh;
@@ -115,28 +115,22 @@ void DrawSection(SectionUi& s, const char* bodyId, const char* title, bool& open
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float rounding = 10.0f * scale;
-    const ImVec4 closedFill = MixCol(kSurface, ImVec4(0.085f, 0.092f, 0.110f, 1.0f), s.hover);
-    const ImVec4 fill = open ? MixCol(kTabActive, kAccentBg, 0.35f * s.hover) : closedFill;
+    const ImVec4 closedFill = MixCol(kSurface, ImVec4(0.095f, 0.095f, 0.095f, 1.0f), s.hover);
+    const ImVec4 fill = open ? MixCol(kTabActive, kAccentBgHi, 0.55f * s.hover) : closedFill;
     const ImVec4 line = open ? MixCol(kAccentDim, kAccent, 0.7f * s.hover) : MixCol(kBorder, kBorderHi, s.hover);
     dl->AddRectFilled(p, ImVec2(p.x + rowW, p.y + rowH), ColU32(fill), rounding);
     dl->AddRect(p, ImVec2(p.x + rowW, p.y + rowH), ColU32(line), rounding, 0, open ? 1.4f : 1.0f);
-    if (open) {
-        // Accent bar on the left edge fades in with the slide animation.
-        const float barA = std::clamp(s.anim, 0.0f, 1.0f);
-        dl->AddRectFilled(ImVec2(p.x + 3.0f * scale, p.y + 8.0f * scale),
-                          ImVec2(p.x + 5.0f * scale, p.y + rowH - 8.0f * scale), ColU32(kAccent, barA), 1.0f * scale);
-    }
 
     const float fontH = ImGui::GetFontSize();
     const ImVec4 titleCol = open ? kTextBright : MixCol(kText, kTextBright, s.hover);
     const char* const icon = SectionIcon(SectionIconKind(bodyId));
     const ImVec4 iconCol = open ? kAccent : MixCol(kMuted, kText, s.hover);
     if (icon != nullptr) {
-        icons::DrawCentered(dl, icon, ImVec2(p.x + 20.0f * scale, p.y + rowH * 0.5f), 17.0f * scale,
+        icons::DrawCentered(dl, icon, ImVec2(p.x + 21.0f * scale, p.y + rowH * 0.5f), 16.0f * scale,
                             ColU32(iconCol));
     }
-    const std::string titleShown = ElideText(title, std::max(1.0f, rowW - 58.0f * scale));
-    dl->AddText(ImVec2(p.x + 35.0f * scale, std::floor(p.y + (rowH - fontH) * 0.5f)), ColU32(titleCol),
+    const std::string titleShown = ElideText(title, std::max(1.0f, rowW - 62.0f * scale));
+    dl->AddText(ImVec2(p.x + 39.0f * scale, std::floor(p.y + (rowH - fontH) * 0.5f)), ColU32(titleCol),
                 titleShown.c_str());
 
     // Chevron on the right: rotates smoothly from ">" to "v" with the section.
@@ -243,12 +237,8 @@ RowCardResult DrawRowCard(const char* id, const char* label, const char* value, 
     dl->AddText(ImVec2(p.x + pad, textY), ImGui::GetColorU32(kText), labelShown.c_str());
     dl->AddText(ImVec2(valueX, textY), ImGui::GetColorU32(valueColor), valueShown.c_str());
     if (chevron) {
-        const float cx = p.x + rowW - 15.0f * scale;
-        const float cy = p.y + rowH * 0.5f;
-        const float a = 3.5f * scale;
-        const ImU32 chev = ImGui::GetColorU32(kMuted);
-        dl->AddLine(ImVec2(cx - a, cy - a * 0.5f), ImVec2(cx, cy + a * 0.5f), chev, 1.4f);
-        dl->AddLine(ImVec2(cx, cy + a * 0.5f), ImVec2(cx + a, cy - a * 0.5f), chev, 1.4f);
+        icons::DrawCentered(dl, icons::kChevronDown, ImVec2(p.x + rowW - 16.0f * scale, p.y + rowH * 0.5f),
+                            15.0f * scale, ImGui::GetColorU32(kMuted));
     }
     return res;
 }
@@ -466,9 +456,8 @@ void GUI::DrawHeader(const GuiInputs& in, GuiOutputs& out) {
     const float available = ImGui::GetContentRegionAvail().x;
     const std::string hudLabel = T(S_HUD_BUTTON);
     const std::string exitLabel = T(S_EXIT);
-    const float iconW = 16.0f * scale_ + 7.0f * scale_;
-    const float hudWidth = std::max(84.0f * scale_, ImGui::CalcTextSize(hudLabel.c_str()).x + iconW + 24.0f * scale_);
-    const float exitWidth = std::max(64.0f * scale_, ImGui::CalcTextSize(exitLabel.c_str()).x + iconW + 24.0f * scale_);
+    const float hudWidth = std::max(74.0f * scale_, ImGui::CalcTextSize(hudLabel.c_str()).x + 24.0f * scale_);
+    const float exitWidth = std::max(58.0f * scale_, ImGui::CalcTextSize(exitLabel.c_str()).x + 24.0f * scale_);
     const float dragWidth = std::max(80.0f * scale_, available - exitWidth - hudWidth - spacing * 2.0f);
 
     const ImVec2 p = ImGui::GetCursorScreenPos();
@@ -492,11 +481,11 @@ void GUI::DrawHeader(const GuiInputs& in, GuiOutputs& out) {
                 ColU32(kTextBright), titleShown.c_str());
 
     ImGui::SameLine();
-    if (AnimButton("##hudbtn", hudLabel.c_str(), icons::kDashboard, nullptr, ImVec2(hudWidth, height), 0, dt)) {
+    if (AnimButton("##hudbtn", hudLabel.c_str(), nullptr, nullptr, ImVec2(hudWidth, height), 0, dt)) {
         out.toggleHud = true;
     }
     ImGui::SameLine();
-    if (AnimButton("##exitbtn", exitLabel.c_str(), icons::kX, nullptr, ImVec2(exitWidth, height), 0, dt)) {
+    if (AnimButton("##exitbtn", exitLabel.c_str(), nullptr, nullptr, ImVec2(exitWidth, height), 0, dt)) {
         out.requestExit = true;
     }
 }
@@ -907,8 +896,8 @@ void GUI::DrawStatusCard(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImDrawList* cdl = ImGui::GetWindowDrawList();
     // Slightly lighter card with a soft top sheen and a hairline border.
-    const ImVec4 cardTop(0.076f, 0.083f, 0.100f, 1.0f);
-    const ImVec4 cardBot(0.050f, 0.055f, 0.066f, 1.0f);
+    const ImVec4 cardTop(0.075f, 0.075f, 0.075f, 1.0f);
+    const ImVec4 cardBot(0.040f, 0.040f, 0.040f, 1.0f);
     cdl->AddRectFilledMultiColor(cp, ImVec2(cp.x + cardW, cp.y + cardH), ColU32(cardTop), ColU32(cardTop),
                                  ColU32(cardBot), ColU32(cardBot));
     cdl->AddRect(cp, ImVec2(cp.x + cardW, cp.y + cardH), ColU32(kBorder), 12.0f * scale_, 0, 1.0f);
@@ -924,7 +913,7 @@ void GUI::DrawStatusCard(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         cdl->AddCircleFilled(dc, dotR, ColU32(armed ? kAccent : kSurfaceHi));
         if (armed) {
             cdl->AddCircle(dc, dotR + 3.0f * scale_, ColU32(kAccent, 0.25f), 24, 1.2f * scale_);
-            cdl->AddCircleFilled(dc, 3.6f * scale_, ColU32(ImVec4(0.055f, 0.085f, 0.115f, 1.0f)));
+            cdl->AddCircleFilled(dc, 3.6f * scale_, ColU32(ImVec4(0.040f, 0.040f, 0.040f, 1.0f)));
         } else {
             cdl->AddCircle(dc, dotR, ColU32(kBorderHi), 24, 1.0f * scale_);
             cdl->AddCircleFilled(dc, 3.2f * scale_, ColU32(kDim));
@@ -1126,9 +1115,9 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 8.0f * scale_);
         ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 1.0f);
         ImGui::PushStyleColor(ImGuiCol_Border, kBorderHi);
-        ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.070f, 0.075f, 0.086f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.055f, 0.055f, 0.055f, 1.0f));
         ImGui::PushStyleColor(ImGuiCol_Header, kTabActive);
-        ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.120f, 0.140f, 0.172f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.120f, 0.120f, 0.120f, 1.0f));
         ImGui::PushStyleColor(ImGuiCol_HeaderActive, kAccentBg);
         if (ImGui::BeginPopup("##language_popup")) {
             for (int i = 0; i < static_cast<int>(Lang::Count); ++i) {
@@ -1163,9 +1152,9 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     const float scrollH = std::max(60.0f * scale_, ImGui::GetContentRegionAvail().y - resetH - spacingY);
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
     ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
-    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, ImVec4(0.235f, 0.255f, 0.300f, 0.90f));
-    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, ImVec4(0.320f, 0.350f, 0.410f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, ImVec4(0.470f, 0.630f, 0.790f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, ImVec4(0.240f, 0.240f, 0.240f, 0.90f));
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, ImVec4(0.360f, 0.360f, 0.360f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, ImVec4(0.660f, 0.660f, 0.660f, 1.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 0.0f);
@@ -1539,10 +1528,10 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         const bool missDisabled = !cfg.missThresholdEnabled;
         ImGui::BeginDisabled(missDisabled);
         if (missDisabled) {
-            ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.23f, 0.25f, 0.30f, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.23f, 0.25f, 0.30f, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.23f, 0.25f, 0.30f, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.34f, 0.37f, 0.43f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.170f, 0.170f, 0.170f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.170f, 0.170f, 0.170f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.170f, 0.170f, 0.170f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.260f, 0.260f, 0.260f, 1.0f));
         }
         int miss = cfg.missThreshold;
         char missText[32]{};

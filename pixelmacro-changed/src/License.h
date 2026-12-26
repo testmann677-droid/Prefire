@@ -17,11 +17,15 @@ struct LicenseStatus {
     long long effectiveNow = 0;
 };
 
-// Real-time expiry license system (v2).
+// Real-time expiry license system (v3).
 //
-// Keys are NOT stored in the executable. Only a salted 64-bit hash of each key
-// and its duration are compiled in. The active key hash and its timestamps are
-// stored in two tamper-checked places: %LOCALAPPDATA%\PixelMacro\license.dat and
+// Keys are NOT stored in the executable. Keys are 20 random characters (100
+// bits) with no plan prefix, so a key never shows its duration. Only a 128-bit
+// keyed HMAC-SHA256 hash of each key and its duration are compiled in. The
+// whole key table is checked at run time against a sealed digest: adding or
+// changing an entry (for example to insert a free lifetime key) is detected and
+// locks the app. The active key hash and its timestamps are stored in two
+// tamper-checked places: %LOCALAPPDATA%\PixelMacro\license.dat and
 // HKCU\Software\PixelMacro\License. Both carry an integrity tag; a copy with a
 // bad tag is rejected. The clock cannot be rolled back to extend a key because
 // the highest time ever seen is stored and always wins over the system clock.
@@ -69,5 +73,9 @@ std::string NormalizeKey(const std::string& raw);
 size_t KeyTableCount();
 const char* KeyTableHashAt(size_t index);
 int KeyTableSecondsAt(size_t index);
+// Resolves a stored key hash (used by the self test without any plaintext key).
+bool ValidateStoredHash(const std::string& hash, int& seconds, std::string& plan);
+// True when the compiled key table matches its sealed digest.
+bool LicenseTableIntact();
 
 } // namespace pm

@@ -111,7 +111,7 @@ std::string Num(double value, int decimals) {
 }
 
 void TestLicense(Report& report) {
-    report.Check("license_table_has_270_keys", KeyTableCount() == 270,
+    report.Check("license_table_has_900_keys", KeyTableCount() == 900,
                  "count=" + std::to_string(KeyTableCount()));
 
     std::set<std::string> unique;
@@ -123,21 +123,33 @@ void TestLicense(Report& report) {
     report.Check("license_hashes_unique", unique.size() == KeyTableCount(),
                  "unique=" + std::to_string(unique.size()));
     const int expectedCounts[] = {600, 1800, 3600, 36000, 86400, 259200, 604800, 2592000, -1};
-    bool thirtyEach = true;
+    bool hundredEach = true;
     for (const int seconds : expectedCounts) {
-        if (durations[seconds] != 30) thirtyEach = false;
+        if (durations[seconds] != 100) hundredEach = false;
     }
-    report.Check("license_30_keys_per_duration", thirtyEach && durations.size() == 9);
+    report.Check("license_100_keys_per_duration", hundredEach && durations.size() == 9);
+    report.Check("license_table_integrity", LicenseTableIntact());
 
     int seconds = 0;
     std::string plan;
-    report.Check("license_test_key_valid", License::ValidateKey("P10H-FAT8-KHL9-BDK3", seconds, plan) &&
-                                                  seconds == 36000 && plan == "10 hours");
+    report.Check("license_hash_is_32_hex",
+                 ComputeKeyHash(NormalizeKey("ABCDE-FGHJK-LMNPQ-RSTUV")) ==
+                     "FDD431EAD7679A970BC82E725237D627");
     report.Check("license_normalizes_case_and_spaces",
-                 License::ValidateKey("  p10h fat8-khl9 bdk3 ", seconds, plan) && seconds == 36000);
-    report.Check("license_bad_key_rejected",
-                 !License::ValidateKey("P10M-AAAA-BBBB-CCCC", seconds, plan));
+                 NormalizeKey("  abcde fghjk lmnpq rstuv ") == "ABCD-EFGH-JKLM-NPQR-STUV");
+    // A key that is not in the table is rejected, and old 16-character keys are
+    // rejected too.
+    report.Check("license_unknown_key_rejected",
+                 !License::ValidateKey("ABCDE-FGHJK-LMNPQ-RSTUV", seconds, plan));
+    report.Check("license_old_key_rejected",
+                 !License::ValidateKey("P10H-FAT8-KHL9-BDK3", seconds, plan));
     report.Check("license_empty_key_rejected", !License::ValidateKey("   ", seconds, plan));
+    report.Check("license_stored_hash_resolves",
+                 ValidateStoredHash(KeyTableHashAt(0), seconds, plan) &&
+                     seconds == KeyTableSecondsAt(0) && plan == "10 minutes");
+    report.Check("license_lifetime_hash_resolves",
+                 ValidateStoredHash(KeyTableHashAt(KeyTableCount() - 1), seconds, plan) && seconds == -1 &&
+                     plan == "Lifetime");
 
     // 10 minute key: play 4 minutes, come back 3 days later -> expired.
     const long long start = 1700000000LL;
@@ -154,8 +166,6 @@ void TestLicense(Report& report) {
                  rolledBack == start + 5000 && RemainingSeconds(start, 10000, rolledBack) == 5000,
                  "effective=" + std::to_string(rolledBack));
     report.Check("license_lifetime_never_expires", RemainingSeconds(start, -1, start + 999999999LL) < 0);
-    report.Check("license_hash_is_16_hex", ComputeKeyHash(NormalizeKey("P10H-FAT8-KHL9-BDK3")) ==
-                                                   "5ADC870BB2000424");
 }
 
 // Real-time licence check with a real 10 minute key from the table (only its
@@ -858,7 +868,7 @@ void TestUpdate(Report& report) {
     UpdateInfo bad;
     report.Check("update_parse_release_no_asset_fails",
                  !ParseLatestReleaseJson("{\"tag_name\":\"v1.7.4\",\"assets\":[]}", bad));
-    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.14",
+    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.15",
                  std::string("version=") + CurrentVersion());
     report.Check("update_asset_names", ExeAssetName() == "PixelMacro.exe" && NewExeName() == "PixelMacro.new.exe",
                  ExeAssetName() + " " + NewExeName());
