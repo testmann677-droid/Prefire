@@ -1,0 +1,19 @@
+name: pm-diag1715
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Read failed release logs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run view 52013285605 --log-failed > /tmp/diag.txt 2>&1 || true
+          tail -c 7000 /tmp/diag.txt > /tmp/diag_small.txt
+          B64=$(base64 -w0 /tmp/diag_small.txt)
+          gh api --method PUT "repos/${{ github.repository }}/contents/pm-diag1715.txt" -f message="Record release failure log" -f content="$B64" >/dev/null
