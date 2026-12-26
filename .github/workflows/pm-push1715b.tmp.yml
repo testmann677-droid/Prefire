@@ -21,18 +21,21 @@ jobs:
           PAGE=$(curl -fsSL "https://raw.githubusercontent.com/testmann677-droid/Prefire/main/pm-push-url.txt")
           echo "PAGE=$PAGE"
           curl -fsSL -A "Mozilla/5.0" "$PAGE" -o /tmp/page.html
-          echo "PAGE_BYTES=$(wc -c < /tmp/page.html)"
           DL=$(grep -o 'https://tmpfiles.org/dl/[^"]*pm1715.zip' /tmp/page.html | head -1)
           echo "DL=$DL"
           test -n "$DL"
           curl -fsSL -A "Mozilla/5.0" "$DL" -o /tmp/pm1715.zip
           echo "ZIP_BYTES=$(wc -c < /tmp/pm1715.zip)"
-          unzip -o /tmp/pm1715.zip -d /tmp/pm1715
-          cp -rv /tmp/pm1715/. .
+          echo BEFORE_UNZIP
+          unzip -oq /tmp/pm1715.zip -d .
+          echo AFTER_UNZIP
           git config user.name "PixelMacro release bot"
           git config user.email "release-bot@users.noreply.github.com"
-          git add -A
+          echo BEFORE_ADD
+          git add pixelmacro-changed tools/release1715.ps1
+          echo BEFORE_COMMIT
           git commit -m "PixelMacro v1.7.15: smooth low sounds, black grey theme, Lucide icons, protected key system"
+          echo BEFORE_PUSH
           git push origin HEAD:main
           echo "PUSHED $(git rev-parse HEAD)"
           } 2>&1 | tee /tmp/pm-push1715.log
@@ -48,4 +51,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           B64=$(base64 -w0 /tmp/pm-push1715.log || true)
-          gh api --method PUT "repos/${{ github.repository }}/contents/pm-push1715.log" -f message="Record push log" -f content="$B64" >/dev/null || true
+          SHA=$(gh api "repos/${{ github.repository }}/contents/pm-push1715.log" --jq .sha 2>/dev/null || true)
+          if [ -n "$SHA" ]; then
+            gh api --method PUT "repos/${{ github.repository }}/contents/pm-push1715.log" -f message="Record push log" -f content="$B64" -f sha="$SHA" >/dev/null || true
+          else
+            gh api --method PUT "repos/${{ github.repository }}/contents/pm-push1715.log" -f message="Record push log" -f content="$B64" >/dev/null || true
+          fi
