@@ -109,12 +109,20 @@ void MacroEngine::ThreadMain() {
     bool timerActive = false;
     std::string lastError;
 
-    // Memorized builds (Experimental): while the Autoshoot + Wall trigger is
-    // held, pressing Wall, Stair, Cone or Floor taps the pumpgun key and makes
-    // that build key the one used for the next placements. The scan loop keeps
-    // running: nothing is reset. Letting go of the trigger returns to Wall.
-    UINT activeBuildSlot = 0; // BuildSlot: 0 wall, 1 stair, 2 cone, 3 floor
+    // Experimental builds: while the combo trigger is held, a press of any
+    // build key (Wall, Stair, Cone or Floor) pauses scanning for 320 ms so the
+    // build being placed is never scanned and the macro does not fire at a
+    // "holding 0" moment. A non-Wall build key cancels the pending shot, taps
+    // the pumpgun key at once and resets the scan, so the combo always fires
+    // Wall only. Letting go of the trigger returns to the normal flow.
+    constexpr long long kBuildPauseMs = 320;
+    long long pauseUntilMs = 0;
     bool buildDownLast[4] = {false, false, false, false};
+    // Detection fire mode: 0 = Hold (scan while the trigger key is held),
+    // 1 = Toggle (press once to scan and shoot, press again to stop).
+    int toggleLatch = 0; // 0 off, 1 click (shoot key), 2 combo (wall trigger key)
+    bool prevShootDown = true;
+    bool prevWallDown = true;
     const auto tapPump = [&](const AppConfig& c) {
         if (!c.pumpAfterKill || c.pumpKey == 0) return;
         std::string error;
@@ -143,6 +151,11 @@ void MacroEngine::ThreadMain() {
                 armed = false;
                 missCount = 0;
                 pendingFireMs = -1;
+                pauseUntilMs = 0;
+                toggleLatch = 0;
+                prevShootDown = true;
+                prevWallDown = true;
+                buildDownLast[0] = buildDownLast[1] = buildDownLast[2] = buildDownLast[3] = false;
                 lastError.clear();
                 waitingForTrigger = false;
                 armed_.store(false, std::memory_order_relaxed);
@@ -182,13 +195,32 @@ void MacroEngine::ThreadMain() {
             cfg = config_;
         }
 
-        // Place is sent only after detection, around the selected build bind.
-        const MacroPattern triggerPattern = DetectTriggerPattern(cfg.autoShootKey, cfg.autoWallKey);
+        // Effective trigger: Hold reads the keys directly, Toggle uses the
+        // latched mode (press once to start, press the same key again to stop).
+        MacroPattern triggerPattern = MacroPattern::None;
+        if (cfg.fireMode == 1) {
+            const bool shootDownNow = cfg.autoShootKey != 0 && IsBindDown(cfg.autoShootKey);
+            const bool wallDownNow = cfg.autoWallKey != 0 && IsBindDown(cfg.autoWallKey);
+            if (shootDownNow && !prevShootDown) toggleLatch = toggleLatch == 1 ? 0 : 1;
+            if (wallDownNow && !prevWallDown) toggleLatch = toggleLatch == 2 ? 0 : 2;
+            prevShootDown = shootDownNow;
+            prevWallDown = wallDownNow;
+            triggerPattern = toggleLatch == 2 ? MacroPattern::Combo
+                                               : (toggleLatch == 1 ? MacroPattern::Click : MacroPattern::None);
+        } else {
+            toggleLatch = 0;
+            const bool shootDownNow = cfg.autoShootKey != 0 && IsBindDown(cfg.autoShootKey);
+            const bool wallDownNow = cfg.autoWallKey != 0 && IsBindDown(cfg.autoWallKey);
+            prevShootDown = shootDownNow;
+            prevWallDown = wallDownNow;
+            triggerPattern = DetectTriggerPattern(cfg.autoShootKey, cfg.autoWallKey);
+        }
         const bool comboDown = triggerPattern == MacroPattern::Combo;
 
-        // Memorized builds: press edges of the four build keys while the
-        // combo trigger is held. A new build key taps the pumpgun key once and
-        // becomes the build key for the next placements.
+        // Experimental builds: press edges of the four build keys while the
+        // combo trigger is active. Any build key pauses the scan for a short
+        // moment. A non-Wall build key also cancels the pending shot, taps the
+        // pumpgun key at once and resets the scan, then scanning resumes.
         {
             const bool expOn = comboDown && cfg.experimentalBuilds;
             bool pressedNow[4] = {false, false, false, false};
@@ -201,13 +233,33 @@ void MacroEngine::ThreadMain() {
             if (expOn) {
                 for (int slot = 0; slot < static_cast<int>(BuildSlot::Count); ++slot) {
                     if (!pressedNow[slot]) continue;
-                    tapPump(cfg);
-                    activeBuildSlot = static_cast<UINT>(slot);
-                    break; // one switch per tick when two keys land together
+                    pauseUntilMs = MsNow() + kBuildPauseMs;
+                    armed = false;
+                    missCount = 0;
+                    pendingFireMs = -1;
+                    haveFrame = false;
+                    if (slot != static_cast<int>(BuildSlot::Wall)) tapPump(cfg);
+                    break; // one action per tick when two keys land together
                 }
-            } else {
-                activeBuildSlot = 0;
             }
+        }
+
+        // Build pause: skip capture and firing completely while the player is
+        // placing a build, then continue scanning from a clean state.
+        if (pauseUntilMs != 0) {
+            if (MsNow() < pauseUntilMs) {
+                armed = false;
+                missCount = 0;
+                pendingFireMs = -1;
+                scanning_.store(false, std::memory_order_relaxed);
+                captureOk_.store(false, std::memory_order_relaxed);
+                std::unique_lock<std::mutex> lock(idleMutex_);
+                idleCv_.wait_for(lock, std::chrono::milliseconds(1), [this] {
+                    return stop_.load(std::memory_order_relaxed) || !enabled_.load(std::memory_order_relaxed);
+                });
+                continue;
+            }
+            pauseUntilMs = 0;
         }
 
         // The macro cannot fire unless one of its trigger keys is down, so do
@@ -366,7 +418,7 @@ void MacroEngine::ThreadMain() {
                         lastOutcome_.store(static_cast<int>(TriggerOutcome::ForegroundBlocked));
                         lastEventMs_.store(nowMs);
                     } else {
-                        const MacroPattern pattern = DetectTriggerPattern(cfg.autoShootKey, cfg.autoWallKey);
+                        const MacroPattern pattern = triggerPattern;
                         if (pattern == MacroPattern::None) {
                             lastOutcome_.store(static_cast<int>(TriggerOutcome::NoModifier));
                             lastEventMs_.store(nowMs);
@@ -375,13 +427,9 @@ void MacroEngine::ThreadMain() {
                             // Game output slots send a keyboard/mouse key. A
                             // controller button there keeps the slot's default
                             // key (Windows cannot inject pad buttons). The
-                            // Combo build key is the remembered build slot
-                            // (Wall unless Wall / Stair / Cone / Floor was
-                            // pressed while the trigger is held).
-                            const BuildSlot fireSlot = (pattern == MacroPattern::Combo && activeBuildSlot < 4)
-                                                           ? static_cast<BuildSlot>(activeBuildSlot)
-                                                           : BuildSlot::Wall;
-                            const UINT fireBuild = BuildBind(cfg, fireSlot);
+                            // Combo build key is always Wall now: other build
+                            // keys abort the shot and swap back to the pumpgun.
+                            const UINT fireBuild = BuildBind(cfg, BuildSlot::Wall);
                             const bool fired = FireMacro(pattern, cfg.shootKey, fireBuild, cfg.placeKey,
                                                          cfg.wallDelayMs, cfg.pumpAfterKill, cfg.pumpDelayMs,
                                                          cfg.pumpKey, inputError);
@@ -423,7 +471,7 @@ void MacroEngine::ThreadMain() {
         ++tickCount;
         const auto after = std::chrono::steady_clock::now();
         const auto elapsed = std::chrono::duration<double, std::milli>(after - hzWindow).count();
-        if (elapsed >= 500.0) {
+        if (elapsed >= 200.0) {
             scanHz_.store(captureOk ? static_cast<float>(tickCount * 1000.0 / elapsed) : 0.0f,
                           std::memory_order_relaxed);
             tickCount = 0;

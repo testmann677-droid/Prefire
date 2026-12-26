@@ -72,8 +72,13 @@ constexpr int kMinHudH = 184;
 
 // Tighter scan loop for lower latency (was a fixed 16 ms).
 constexpr int kDefaultScanIntervalMs = 2; // 500 Hz
-// UI sound volume in percent. The built-in chimes are quiet by default.
-constexpr int kDefaultUiVolume = 20;
+// UI sound volume in percent. All app sounds are quiet by default.
+constexpr int kDefaultUiVolume = 14;
+// Scan interval used by the setup monitor page: below 144 Hz -> 200 Hz scan
+// (5 ms), 144 Hz and above (including 240 and 360 Hz) -> 500 Hz scan (2 ms).
+constexpr int kScanMsLowRefresh = 5;
+constexpr int kScanMsHighRefresh = 2;
+inline int ScanMsForRefreshChoice(int refresh) { return refresh <= 0 ? kScanMsLowRefresh : kScanMsHighRefresh; }
 constexpr int kMinScanIntervalMs = 1;
 constexpr int kMaxScanIntervalMs = 16;
 constexpr UINT kAcquireTimeoutMs = 1; // was 4 ms
@@ -132,6 +137,9 @@ struct AppConfig {
     bool pumpAfterKill = kDefaultPumpAfterKill;
     int pumpDelayMs = kDefaultPumpDelayMs;
     bool singleShot = kDefaultSingleShot;
+    // Detection trigger mode: 0 = Hold (scan while the trigger key is held),
+    // 1 = Toggle (press once to scan and shoot, press again to stop).
+    int fireMode = 0;
 
     // In-game output keybinds the macro sends (all rebindable).
     UINT shootKey = kDefaultShootKey;   // Shoot (Left Click)
@@ -169,6 +177,10 @@ struct AppConfig {
     bool bindProfilesReady = false;
     // Tutorial first question: 0 = keyboard and mouse, 1 = controller.
     int tutorialDevice = 0;
+    // Setup monitor / refresh answers: monitor 0 = 1080p, 1 = 1440p, 2 = 4K;
+    // refresh 0 = below 144 Hz, 1 = 144-150 Hz, 2 = 240 Hz, 3 = 360 Hz.
+    int setupMonitor = 0;
+    int setupRefresh = 0;
     bool tutorialDone = false; // setup wizard done
     // Setup wizard window position. -1 means the default centred position.
     int setupX = -1;
@@ -206,6 +218,7 @@ struct AppConfig {
     int windowRounding = kDefaultWindowRounding;   // main window corner radius in px
     int trackerRounding = kDefaultTrackerRounding; // closed-menu tracker (0..100 %)
     int uiVolume = kDefaultUiVolume;               // UI sound volume in percent (0..100)
+    bool hoverSound = true;                        // play the soft hover sound
 
     int scanIntervalMs = kDefaultScanIntervalMs;
 
@@ -441,8 +454,8 @@ inline int ScanHzForMs(int ms) {
 // top right corner of the virtual screen, 24 px in from the top and right
 // edges. The box stays draggable and resizable after it appears.
 inline RECT DefaultAnalyzerBox(int vx, int vy, int vw, int vh) {
-    int aw = std::clamp(vw * 40 / 100, 240, 520);
-    int ah = std::clamp(vh * 35 / 100, 180, 360);
+    int aw = std::clamp(vw * 56 / 100, 360, 960);
+    int ah = std::clamp(vh * 46 / 100, 260, 700);
     aw = std::min(aw, std::max(1, vw));
     ah = std::min(ah, std::max(1, vh));
     const int margin = 24;
@@ -451,6 +464,21 @@ inline RECT DefaultAnalyzerBox(int vx, int vy, int vw, int vh) {
     int y = vy + margin;
     if (y + ah > vy + vh) y = std::max(vy, vy + vh - ah);
     return RECT{x, y, x + aw, y + ah};
+}
+
+// Default scan box for the monitor picked in Setup: 1080p = 980 x 821,
+// 1440p = 4/3 of that, 4K = 2x, always centred on the virtual desktop.
+inline RECT DefaultScanBoxForMonitor(int monitorRes) {
+    const double f = monitorRes == 2 ? 2.0 : (monitorRes == 1 ? 4.0 / 3.0 : 1.0);
+    const int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+    const int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    const int vw = std::max(1, GetSystemMetrics(SM_CXVIRTUALSCREEN));
+    const int vh = std::max(1, GetSystemMetrics(SM_CYVIRTUALSCREEN));
+    const int w = std::min(vw, std::max(64, static_cast<int>((980.0 * f + 0.5))));
+    const int h = std::min(vh, std::max(64, static_cast<int>((821.0 * f + 0.5))));
+    const int x = vx + (vw - w) / 2;
+    const int y = vy + (vh - h) / 2;
+    return RECT{x, y, x + w, y + h};
 }
 
 // Old default box (v1.7.5 and older): same size, centred on the screen.
@@ -474,6 +502,9 @@ inline void ClampConfig(AppConfig& c) {
     c.windowRounding = std::clamp(c.windowRounding, kMinWindowRounding, kMaxWindowRounding);
     c.uiVolume = std::clamp(c.uiVolume, 0, 100);
     c.trackerRounding = std::clamp(c.trackerRounding, 0, 100);
+    c.fireMode = std::clamp(c.fireMode, 0, 1);
+    c.setupMonitor = std::clamp(c.setupMonitor, 0, 2);
+    c.setupRefresh = std::clamp(c.setupRefresh, 0, 3);
     c.language = static_cast<Lang>(std::clamp(static_cast<int>(c.language), 0, 6));
 
     // Trigger keybinds: any recordable keyboard/mouse key or controller
@@ -576,7 +607,7 @@ inline bool SameSettings(const AppConfig& a, const AppConfig& b) {
            a.missThresholdEnabled == b.missThresholdEnabled &&
            a.triggerDelayMs == b.triggerDelayMs &&
            a.pumpAfterKill == b.pumpAfterKill && a.pumpDelayMs == b.pumpDelayMs &&
-           a.singleShot == b.singleShot && a.wallDelayMs == b.wallDelayMs &&
+           a.singleShot == b.singleShot && a.fireMode == b.fireMode && a.wallDelayMs == b.wallDelayMs &&
            a.shootKey == b.shootKey && a.wallKey == b.wallKey && a.placeKey == b.placeKey &&
            a.pumpKey == b.pumpKey && a.autoShootKey == b.autoShootKey && a.autoWallKey == b.autoWallKey &&
            a.stairKey == b.stairKey && a.coneKey == b.coneKey && a.floorKey == b.floorKey &&
@@ -588,6 +619,7 @@ inline bool SameSettings(const AppConfig& a, const AppConfig& b) {
            a.language == b.language && a.padLayout == b.padLayout &&
            a.activeBindProfile == b.activeBindProfile &&
            a.tutorialDevice == b.tutorialDevice && a.tutorialDone == b.tutorialDone &&
+           a.setupMonitor == b.setupMonitor && a.setupRefresh == b.setupRefresh &&
            a.setupX == b.setupX && a.setupY == b.setupY &&
            a.analyzerX == b.analyzerX && a.analyzerY == b.analyzerY &&
            a.analyzerBox.left == b.analyzerBox.left && a.analyzerBox.top == b.analyzerBox.top &&
@@ -600,7 +632,7 @@ inline bool SameSettings(const AppConfig& a, const AppConfig& b) {
            a.boxActiveR == b.boxActiveR && a.boxActiveG == b.boxActiveG && a.boxActiveB == b.boxActiveB &&
            a.boxThickness == b.boxThickness && a.boxRoundness == b.boxRoundness &&
            a.windowRounding == b.windowRounding && a.trackerRounding == b.trackerRounding &&
-           a.uiVolume == b.uiVolume &&
+           a.uiVolume == b.uiVolume && a.hoverSound == b.hoverSound &&
            a.scanIntervalMs == b.scanIntervalMs &&
            a.hudX == b.hudX && a.hudY == b.hudY && a.hudLocked == b.hudLocked &&
            a.panelW == b.panelW && a.panelH == b.panelH && a.hudW == b.hudW && a.hudH == b.hudH &&

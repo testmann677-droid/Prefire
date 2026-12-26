@@ -111,54 +111,38 @@ std::string Num(double value, int decimals) {
 }
 
 void TestLicense(Report& report) {
-    report.Check("license_table_has_900_keys", KeyTableCount() == 900,
-                 "count=" + std::to_string(KeyTableCount()));
-
-    std::set<std::string> unique;
-    std::map<int, int> durations;
-    for (size_t i = 0; i < KeyTableCount(); ++i) {
-        unique.insert(KeyTableHashAt(i));
-        durations[KeyTableSecondsAt(i)] += 1;
-    }
-    report.Check("license_hashes_unique", unique.size() == KeyTableCount(),
-                 "unique=" + std::to_string(unique.size()));
-    const int expectedCounts[] = {600, 1800, 3600, 36000, 86400, 259200, 604800, 2592000, -1};
-    bool hundredEach = true;
-    for (const int seconds : expectedCounts) {
-        if (durations[seconds] != 100) hundredEach = false;
-    }
-    report.Check("license_100_keys_per_duration", hundredEach && durations.size() == 9);
-    report.Check("license_table_integrity", LicenseTableIntact());
-
     int seconds = 0;
     std::string plan;
-    report.Check("license_hash_is_32_hex",
-                 ComputeKeyHash(NormalizeKey("ABCDE-FGHJK-LMNPQ-RSTUV")) ==
-                     "FDD431EAD7679A970BC82E725237D627");
+    report.Check("license_test_key_is_valid_30min",
+                 License::ValidateKey(kTestKey30Min, seconds, plan) && seconds == 1800 && plan == "30 minutes",
+                 "seconds=" + std::to_string(seconds) + " plan=" + plan);
+    report.Check("license_normalizes_to_130_with_dashes",
+                 NormalizeKey(kTestKey30Min) == kTestKey30Min && NormalizeKey(kTestKey30Min).size() == 130);
     report.Check("license_normalizes_case_and_spaces",
-                 NormalizeKey("  abcde fghjk lmnpq rstuv ") == "ABCD-EFGH-JKLM-NPQR-STUV");
-    // A key that is not in the table is rejected, and old 16-character keys are
-    // rejected too.
-    report.Check("license_unknown_key_rejected",
-                 !License::ValidateKey("ABCDE-FGHJK-LMNPQ-RSTUV", seconds, plan));
-    report.Check("license_old_key_rejected",
-                 !License::ValidateKey("P10H-FAT8-KHL9-BDK3", seconds, plan));
+                 NormalizeKey("  abcde fghjk lmnpq rstuv ") == "ABCDE-FGHJK-1MNPQ-RSTUV");
+    std::string lower = kTestKey30Min;
+    for (auto& c : lower) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    report.Check("license_lowercase_key_accepted", License::ValidateKey(lower, seconds, plan) && seconds == 1800);
+    // One changed character breaks the Ed25519 signature.
+    std::string typo = kTestKey30Min;
+    typo[4] = typo[4] == 'S' ? 'T' : 'S';
+    report.Check("license_typo_key_rejected", !License::ValidateKey(typo, seconds, plan));
+    report.Check("license_old_key_rejected", !License::ValidateKey("P10H-FAT8-KHL9-BDK3", seconds, plan));
     report.Check("license_empty_key_rejected", !License::ValidateKey("   ", seconds, plan));
-    report.Check("license_stored_hash_resolves",
-                 ValidateStoredHash(KeyTableHashAt(0), seconds, plan) &&
-                     seconds == KeyTableSecondsAt(0) && plan == "10 minutes");
-    report.Check("license_lifetime_hash_resolves",
-                 ValidateStoredHash(KeyTableHashAt(KeyTableCount() - 1), seconds, plan) && seconds == -1 &&
-                     plan == "Lifetime");
+    report.Check("license_all_zero_key_rejected", !License::ValidateKey(std::string(130, '0'), seconds, plan));
+    const std::string hash = ComputeKeyHash(NormalizeKey(kTestKey30Min));
+    bool hex = hash.size() == 32;
+    for (const char c : hash) if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F'))) hex = false;
+    report.Check("license_hash_is_32_hex", hex, hash);
 
-    // 10 minute key: play 4 minutes, come back 3 days later -> expired.
+    // 30 minute key: play 4 minutes, come back 3 days later -> expired.
     const long long start = 1700000000LL;
     const long long afterPlay = start + 240;
     const long long threeDaysLater = start + 240 + 3 * 86400;
     const long long effective = EffectiveNow(threeDaysLater, afterPlay, afterPlay);
     report.Check("license_real_time_expiry_while_closed",
-                 RemainingSeconds(start, 600, effective) == 0, "left=" + std::to_string(RemainingSeconds(start, 600, effective)));
-    report.Check("license_10min_counts_down", RemainingSeconds(start, 600, start + 100) == 500);
+                 RemainingSeconds(start, 1800, effective) == 0, "left=" + std::to_string(RemainingSeconds(start, 1800, effective)));
+    report.Check("license_30min_counts_down", RemainingSeconds(start, 1800, start + 100) == 1700);
 
     // Clock rollback: system clock goes back to start+1000, but last seen was start+5000.
     const long long rolledBack = EffectiveNow(start + 1000, start + 5000, start + 5000);
@@ -168,48 +152,41 @@ void TestLicense(Report& report) {
     report.Check("license_lifetime_never_expires", RemainingSeconds(start, -1, start + 999999999LL) < 0);
 }
 
-// Real-time licence check with a real 10 minute key from the table (only its
-// hash is used; no plaintext key is involved) and a simulated clock.
+// Real-time licence check with the published 30 minute test key and a
+// simulated clock.
 void TestLicenseRealtime(Report& report) {
-    int tenMinSeconds = 0;
-    for (size_t i = 0; i < KeyTableCount(); ++i) {
-        if (KeyTableSecondsAt(i) == 600) {
-            tenMinSeconds = KeyTableSecondsAt(i);
-            break;
-        }
-    }
-    report.Check("license_table_has_10min_key", tenMinSeconds == 600);
+    int seconds = 0;
+    std::string plan;
+    report.Check("license_realtime_test_key_valid", License::ValidateKey(kTestKey30Min, seconds, plan) && seconds == 1800);
 
     const long long start = 1800000000LL; // first activation
     const long long seen0 = start;
     const long long seen100 = start + 100; // 100 s of real use
-    const long long left0 = RemainingSeconds(start, tenMinSeconds, EffectiveNow(seen0, seen0, seen0));
-    const long long left100 = RemainingSeconds(start, tenMinSeconds, EffectiveNow(seen100, seen100, seen100));
-    report.Check("license_10min_key_shows_full_then_less",
-                 left0 == 600 && left100 == 500 && left100 < left0,
+    const long long left0 = RemainingSeconds(start, 1800, EffectiveNow(seen0, seen0, seen0));
+    const long long left100 = RemainingSeconds(start, 1800, EffectiveNow(seen100, seen100, seen100));
+    report.Check("license_30min_key_shows_full_then_less",
+                 left0 == 1800 && left100 == 1700 && left100 < left0,
                  "start=" + std::to_string(left0) + "s after100s=" + std::to_string(left100) + "s");
 
-    // Simulated clock jump forward: system clock jumps 300 s ahead. No real
-    // time played, but the licence counts real time, so 200 s are left.
+    // Simulated clock jump forward: system clock jumps 400 s ahead -> 1400 s left.
     const long long jumpedForward = start + 400;
     const long long effForward = EffectiveNow(jumpedForward, seen100, seen100);
-    const long long leftJump = RemainingSeconds(start, tenMinSeconds, effForward);
-    report.Check("license_10min_key_clock_jump_forward_shows_less",
-                 effForward == jumpedForward && leftJump == 200 && leftJump < left100,
+    const long long leftJump = RemainingSeconds(start, 1800, effForward);
+    report.Check("license_30min_key_clock_jump_forward_shows_less",
+                 effForward == jumpedForward && leftJump == 1400 && leftJump < left100,
                  "afterJump=" + std::to_string(leftJump) + "s");
 
-    // Big jump forward (one hour): the 10 minute key is used up.
+    // Big jump forward (one hour): the 30 minute key is used up.
     const long long bigJump = start + 100 + 3600;
-    const long long leftBig = RemainingSeconds(start, tenMinSeconds, EffectiveNow(bigJump, seen100, seen100));
-    report.Check("license_10min_key_big_clock_jump_expires", leftBig == 0,
+    const long long leftBig = RemainingSeconds(start, 1800, EffectiveNow(bigJump, seen100, seen100));
+    report.Check("license_30min_key_big_clock_jump_expires", leftBig == 0,
                  "left=" + std::to_string(leftBig) + "s");
 
     // Clock set back to the activation time: the licence must NOT gain time.
-    // The stored last seen (start+400) wins over the earlier system clock.
     const long long back = start;
     const long long effBack = EffectiveNow(back, jumpedForward, jumpedForward);
-    const long long leftBack = RemainingSeconds(start, tenMinSeconds, effBack);
-    report.Check("license_10min_key_clock_set_back_adds_no_time",
+    const long long leftBack = RemainingSeconds(start, 1800, effBack);
+    report.Check("license_30min_key_clock_set_back_adds_no_time",
                  effBack == jumpedForward && leftBack == leftJump,
                  "afterBack=" + std::to_string(leftBack) + "s expected=" + std::to_string(leftJump) + "s");
 }
@@ -672,8 +649,8 @@ void TestSetupStrings(Report& report) {
                      std::string(Tr(Lang::EN, S_SETUP_SKIP)) == "Skip" &&
                      std::string(Tr(Lang::EN, S_SETUP_REDO)) == "Redo");
     report.Check("tutorial_texts_plain_and_complete",
-                 std::string(Tr(Lang::EN, S_REPLAY_TUTORIAL)) == "Tutorial" &&
-                     std::string(Tr(Lang::EN, S_TUTORIAL_REPLAY)) == "Replay tutorial" &&
+                 std::string(Tr(Lang::EN, S_REPLAY_TUTORIAL)) == "Setup" &&
+                     std::string(Tr(Lang::EN, S_TUTORIAL_REPLAY)) == "Open setup" &&
                      std::string(Tr(Lang::EN, S_TUTORIAL_INTRO_TITLE)) == "Welcome to PixelMacro" &&
                      std::string(Tr(Lang::EN, S_TUTORIAL_LANG_TITLE)) == "Choose your language" &&
                      std::string(Tr(Lang::EN, S_TUTORIAL_KEYS_TITLE)) == "Your keybinds" &&
@@ -689,10 +666,10 @@ void TestSetupStrings(Report& report) {
     // The tutorial step list: congratulations, language, keybinds, build two
     // walls, full health wall (picture 2), damaged wall (picture 3).
     report.Check("tutorial_step_order",
-                 kTutorialIntro == 0 && kTutorialLanguage == 1 && kTutorialKeybinds == 2 &&
-                     kTutorialBuild == 3 && kTutorialFullPos == 4 && kTutorialFullScan == 5 &&
-                     kTutorialHalfPos == 6 && kTutorialHalfScan == 7 && kTutorialDone == 8 &&
-                     kTutorialSteps == 9);
+                 kTutorialIntro == 0 && kTutorialLanguage == 1 && kTutorialDisplay == 2 &&
+                     kTutorialKeybinds == 3 && kTutorialBuild == 4 && kTutorialFullPos == 5 &&
+                     kTutorialFullScan == 6 && kTutorialHalfPos == 7 && kTutorialHalfScan == 8 &&
+                     kTutorialDone == 9 && kTutorialSteps == 10);
     report.Check("autopick_feedback_is_applied_word_only",
                  std::string(Tr(Lang::EN, S_SETUP_APPLIED)) == "Applied" &&
                      std::string(Tr(Lang::EN, S_NOTICE_AUTO_NO_BAR)).find("health") == std::string::npos &&
@@ -868,7 +845,7 @@ void TestUpdate(Report& report) {
     UpdateInfo bad;
     report.Check("update_parse_release_no_asset_fails",
                  !ParseLatestReleaseJson("{\"tag_name\":\"v1.7.4\",\"assets\":[]}", bad));
-    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.15",
+    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.16",
                  std::string("version=") + CurrentVersion());
     report.Check("update_asset_names", ExeAssetName() == "PixelMacro.exe" && NewExeName() == "PixelMacro.new.exe",
                  ExeAssetName() + " " + NewExeName());

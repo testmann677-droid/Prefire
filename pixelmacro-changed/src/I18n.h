@@ -274,6 +274,26 @@ enum Str : int {
     S_TUT_DONE_BODY,
     // v1.7.14: UI sound volume slider (Window section)
     S_UI_VOLUME,
+    // v1.7.16: fire mode toggle, setup display page, hover sound, driver prompt
+    S_MODE_HOLD,
+    S_MODE_TOGGLE,
+    S_TOGGLE_HINT,
+    S_HOVER_SOUND,
+    S_TUT_DISPLAY_TITLE,
+    S_TUT_DISPLAY_BODY,
+    S_RES_1080,
+    S_RES_1440,
+    S_RES_4K,
+    S_HZ_UNDER144,
+    S_HZ_144,
+    S_HZ_240,
+    S_HZ_360,
+    S_SCAN_HINT,
+    S_DRIVER_TITLE,
+    S_DRIVER_BODY,
+    S_DRIVER_HOWTO,
+    S_DRIVER_INSTALL,
+    S_CONFIGURE_COLOURS,
 S_COUNT
 };
 

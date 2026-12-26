@@ -17,18 +17,21 @@ struct LicenseStatus {
     long long effectiveNow = 0;
 };
 
-// Real-time expiry license system (v3).
+// Real-time expiry license system (v4, v1.7.16).
 //
-// Keys are NOT stored in the executable. Keys are 20 random characters (100
-// bits) with no plan prefix, so a key never shows its duration. Only a 128-bit
-// keyed HMAC-SHA256 hash of each key and its duration are compiled in. The
-// whole key table is checked at run time against a sealed digest: adding or
-// changing an entry (for example to insert a free lifetime key) is detected and
-// locks the app. The active key hash and its timestamps are stored in two
+// Every key is signed with Ed25519 by a private key that is NOT in this app or
+// in its source. The app embeds only the 32-byte public key and checks the
+// signature offline for every activation and every launch. A key carries a
+// 16-bit duration in minutes (0xFFFF = lifetime) and a 16-bit random nonce;
+// the 64-byte signature covers both. Even with the complete source code a
+// person cannot create a valid key: that needs the private key.
+//
+// The active key itself is stored (never a plaintext-free hash alone) in two
 // tamper-checked places: %LOCALAPPDATA%\PixelMacro\license.dat and
-// HKCU\Software\PixelMacro\License. Both carry an integrity tag; a copy with a
-// bad tag is rejected. The clock cannot be rolled back to extend a key because
-// the highest time ever seen is stored and always wins over the system clock.
+// HKCU\Software\PixelMacro\License. Both carry an integrity tag and the key
+// signature is verified again on every load. The clock cannot be rolled back
+// to extend a key because the highest time ever seen is stored and always wins
+// over the system clock.
 class License {
 public:
     void Load();
@@ -49,7 +52,7 @@ private:
     struct Record {
         bool present = false;
         bool valid = false;
-        std::string keyHash;
+        std::string key; // canonical key with dashes
         long long start = 0;
         long long lastSeen = 0;
         long long maxSeen = 0;
@@ -65,17 +68,15 @@ private:
     long long lastPersist_ = 0;
 };
 
+// Published 30-minute test key (also in the GitHub release notes).
+extern const char* const kTestKey30Min;
+
 // Pure functions exposed for the self test.
 long long EffectiveNow(long long systemNow, long long lastSeen, long long maxSeen);
 long long RemainingSeconds(long long start, int durationSeconds, long long effectiveNow);
+// 32 uppercase hex characters identifying a canonical key (used for the mask).
 std::string ComputeKeyHash(const std::string& normalized);
+// Canonical form: uppercase Crockford base32, 109 characters in groups of 5.
 std::string NormalizeKey(const std::string& raw);
-size_t KeyTableCount();
-const char* KeyTableHashAt(size_t index);
-int KeyTableSecondsAt(size_t index);
-// Resolves a stored key hash (used by the self test without any plaintext key).
-bool ValidateStoredHash(const std::string& hash, int& seconds, std::string& plan);
-// True when the compiled key table matches its sealed digest.
-bool LicenseTableIntact();
 
 } // namespace pm

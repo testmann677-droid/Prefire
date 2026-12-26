@@ -1,6 +1,7 @@
 #include "License.h"
 
 #include "AppIdentity.h"
+#include "Ed25519.h"
 
 #include <windows.h>
 
@@ -20,96 +21,30 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr const char* kHashSalt = "PM3$vault#k3y!2026!x9Q7";
-constexpr const char* kTagSalt = "PM3#integrity!7f3a";
-constexpr const char* kTableSalt = "PM3#table!integrity!9c2e";
-// HMAC-SHA256 of every table entry (hash + ":" + seconds + "\n"), sealed at
-// build time. Any change to the compiled table makes this check fail.
-constexpr const char* kTableDigest = "F91E3EBF6057A3B3155F4537C09810C6612033FAD1838F7ABC01A40DA937D05E";
+// Ed25519 public key (raw 32 bytes). The matching private key is kept off the
+// repository; it never ships with the app or its source.
+constexpr std::uint8_t kPublicKey[32] = {
+    0x10, 0x54, 0xbb, 0xc9, 0x81, 0xf2, 0x96, 0x8c, 0x59, 0xbb, 0x02, 0x1e, 0x64, 0x46, 0xda, 0x15,
+    0xb4, 0x3c, 0xf8, 0x57, 0x77, 0x5d, 0x01, 0x63, 0xdd, 0x90, 0xd0, 0x86, 0x5b, 0x80, 0xea, 0x9d};
+
+// Crockford base32 (no I, L, O, U so keys never read as words or numbers).
+constexpr const char* kAlphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+constexpr int kKeyChars = 109;  // 68 bytes -> 109 base32 characters (last 4 bits unused)
+constexpr int kKeyTextLen = 130; // canonical text: 109 characters with a dash every 5
+constexpr int kKeyGroups = 22;  // 21 groups of 5 + 1 group of 4
+constexpr std::uint16_t kLifetimeMinutes = 0xFFFF;
+
+constexpr const char* kTagSalt = "PM4#integrity!7f3a";
 constexpr const wchar_t* kRegSubKey = L"Software\\" PM_DATA_DIR L"\\License";
 constexpr long long kRollbackToleranceSec = 60;
 
-struct KeyEntry {
-    const char* hash;
-    int seconds; // negative means lifetime
-};
-
-#include "LicenseKeys.inc"
-
-static_assert(sizeof(kKeys) / sizeof(kKeys[0]) == 900, "Expected 900 license keys");
-
-// Compact SHA-256 (FIPS 180-4) and HMAC-SHA256 used for the keyed key hashes
-// and the sealed table digest. No external crypto library is linked.
-inline uint32_t Rotr(uint32_t x, uint32_t n) { return (x >> n) | (x << (32u - n)); }
-
-std::array<uint8_t, 32> Sha256(const std::string& data) {
-    static const uint32_t k[64] = {
-        0x428a2f98u, 0x71374491u, 0xb5c0fbcfu, 0xe9b5dba5u, 0x3956c25bu, 0x59f111f1u, 0x923f82a4u, 0xab1c5ed5u,
-        0xd807aa98u, 0x12835b01u, 0x243185beu, 0x550c7dc3u, 0x72be5d74u, 0x80deb1feu, 0x9bdc06a7u, 0xc19bf174u,
-        0xe49b69c1u, 0xefbe4786u, 0x0fc19dc6u, 0x240ca1ccu, 0x2de92c6fu, 0x4a7484aau, 0x5cb0a9dcu, 0x76f988dau,
-        0x983e5152u, 0xa831c66du, 0xb00327c8u, 0xbf597fc7u, 0xc6e00bf3u, 0xd5a79147u, 0x06ca6351u, 0x14292967u,
-        0x27b70a85u, 0x2e1b2138u, 0x4d2c6dfcu, 0x53380d13u, 0x650a7354u, 0x766a0abbu, 0x81c2c92eu, 0x92722c85u,
-        0xa2bfe8a1u, 0xa81a664bu, 0xc24b8b70u, 0xc76c51a3u, 0xd192e819u, 0xd6990624u, 0xf40e3585u, 0x106aa070u,
-        0x19a4c116u, 0x1e376c08u, 0x2748774cu, 0x34b0bcb5u, 0x391c0cb3u, 0x4ed8aa4au, 0x5b9cca4fu, 0x682e6ff3u,
-        0x748f82eeu, 0x78a5636fu, 0x84c87814u, 0x8cc70208u, 0x90befffau, 0xa4506cebu, 0xbef9a3f7u, 0xc67178f2u,
-    };
-    uint32_t h[8] = {0x6a09e667u, 0xbb67ae85u, 0x3c6ef372u, 0xa54ff53au,
-                     0x510e527fu, 0x9b05688cu, 0x1f83d9abu, 0x5be0cd19u};
-    std::vector<uint8_t> msg(data.begin(), data.end());
-    const uint64_t bitLen = static_cast<uint64_t>(data.size()) * 8u;
-    msg.push_back(0x80u);
-    while (msg.size() % 64u != 56u) msg.push_back(0u);
-    for (int i = 7; i >= 0; --i) msg.push_back(static_cast<uint8_t>((bitLen >> (i * 8)) & 0xFFu));
-    for (size_t off = 0; off < msg.size(); off += 64u) {
-        uint32_t w[64]{};
-        for (int i = 0; i < 16; ++i) {
-            w[i] = (static_cast<uint32_t>(msg[off + i * 4]) << 24) |
-                   (static_cast<uint32_t>(msg[off + i * 4 + 1]) << 16) |
-                   (static_cast<uint32_t>(msg[off + i * 4 + 2]) << 8) |
-                   static_cast<uint32_t>(msg[off + i * 4 + 3]);
-        }
-        for (int i = 16; i < 64; ++i) {
-            const uint32_t s0 = Rotr(w[i - 15], 7) ^ Rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
-            const uint32_t s1 = Rotr(w[i - 2], 17) ^ Rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16] + s0 + w[i - 7] + s1;
-        }
-        uint32_t a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
-        for (int i = 0; i < 64; ++i) {
-            const uint32_t S1 = Rotr(e, 6) ^ Rotr(e, 11) ^ Rotr(e, 25);
-            const uint32_t ch = (e & f) ^ (~e & g);
-            const uint32_t t1 = hh + S1 + ch + k[i] + w[i];
-            const uint32_t S0 = Rotr(a, 2) ^ Rotr(a, 13) ^ Rotr(a, 22);
-            const uint32_t maj = (a & b) ^ (a & c) ^ (b & c);
-            const uint32_t t2 = S0 + maj;
-            hh = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2;
-        }
-        h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
-    }
-    std::array<uint8_t, 32> out{};
-    for (int i = 0; i < 8; ++i) {
-        out[i * 4] = static_cast<uint8_t>((h[i] >> 24) & 0xFFu);
-        out[i * 4 + 1] = static_cast<uint8_t>((h[i] >> 16) & 0xFFu);
-        out[i * 4 + 2] = static_cast<uint8_t>((h[i] >> 8) & 0xFFu);
-        out[i * 4 + 3] = static_cast<uint8_t>(h[i] & 0xFFu);
-    }
-    return out;
-}
-
-std::array<uint8_t, 32> HmacSha256(const std::string& key, const std::string& message) {
-    std::string block = key.size() > 64u ? std::string() : key;
-    if (key.size() > 64u) {
-        const std::array<uint8_t, 32> kh = Sha256(key);
-        block.assign(kh.begin(), kh.end());
-    }
-    block.resize(64u, '\0');
-    std::string inner(64u, '\0'), outer(64u, '\0');
-    for (size_t i = 0; i < 64u; ++i) {
-        const uint8_t kb = static_cast<uint8_t>(block[i]);
-        inner[i] = static_cast<char>(kb ^ 0x36u);
-        outer[i] = static_cast<char>(kb ^ 0x5Cu);
-    }
-    const std::array<uint8_t, 32> ih = Sha256(inner + message);
-    return Sha256(outer + std::string(ih.begin(), ih.end()));
+int Base32Value(char c) {
+    if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+    if (c == 'I' || c == 'L') c = '1';
+    if (c == 'O') c = '0';
+    const char* at = std::strchr(kAlphabet, c);
+    if (at == nullptr || c == '\0') return -1;
+    return static_cast<int>(at - kAlphabet);
 }
 
 std::string HexUpper(const uint8_t* bytes, size_t count) {
@@ -148,7 +83,14 @@ std::string PlanFromSeconds(int seconds) {
     case 259200: return "3 days";
     case 604800: return "7 days";
     case 2592000: return "30 days";
-    default: return seconds < 0 ? "Lifetime" : "Time";
+    default:
+        if (seconds < 0) return "Lifetime";
+        if (seconds % 60 == 0) {
+            char buffer[32]{};
+            std::snprintf(buffer, sizeof(buffer), "%d minutes", seconds / 60);
+            return buffer;
+        }
+        return "Time";
     }
 }
 
@@ -187,25 +129,50 @@ std::string MaskKey(const std::string& normalized) {
     return "****" + normalized.substr(normalized.size() - 4);
 }
 
-const KeyEntry* FindHash(const std::string& hash, int& seconds, std::string& plan) {
-    if (hash.empty()) return nullptr;
-    // A changed key table is treated as no match at all.
-    if (!LicenseTableIntact()) return nullptr;
-    for (const KeyEntry& entry : kKeys) {
-        if (hash == entry.hash) {
-            seconds = entry.seconds;
-            plan = PlanFromSeconds(entry.seconds);
-            return &entry;
+// Decodes the canonical key and verifies the Ed25519 signature.
+bool DecodeSignedKey(const std::string& normalized, int& minutes, std::string& error) {
+    if (normalized.size() != static_cast<size_t>(kKeyTextLen)) {
+        error = "length";
+        return false;
+    }
+    std::vector<std::uint8_t> raw;
+    raw.reserve(68);
+    unsigned int bits = 0;
+    unsigned int value = 0;
+    for (const char c : normalized) {
+        if (c == '-') continue;
+        const int v = Base32Value(c);
+        if (v < 0) {
+            error = "alphabet";
+            return false;
+        }
+        value = (value << 5) | static_cast<unsigned int>(v);
+        bits += 5;
+        if (bits >= 8) {
+            raw.push_back(static_cast<std::uint8_t>((value >> (bits - 8)) & 0xFFu));
+            bits -= 8;
         }
     }
-    return nullptr;
-}
-
-bool ResolveHash(const std::string& hash, int& seconds, std::string& plan) {
-    return FindHash(hash, seconds, plan) != nullptr;
+    if (raw.size() < 68) {
+        error = "size";
+        return false;
+    }
+    raw.resize(68);
+    const std::uint8_t* payload = raw.data();
+    const std::uint8_t* signature = raw.data() + 4;
+    if (!ed::Verify(payload, 4, signature, kPublicKey)) {
+        error = "signature";
+        return false;
+    }
+    minutes = static_cast<int>(payload[0]) | (static_cast<int>(payload[1]) << 8);
+    return true;
 }
 
 } // namespace
+
+const char* const kTestKey30Min =
+    "3R0DS-D5K0H-3C6MA-3KKWB-ACHKS-Q3Z12-1D1TA-3WAN2-TKCNZ-MJSFW-HMYAS-PBB8H-P2PXR-7EV4N-20B6E-C4HH8-"
+    "AQSFH-EKMX7-ESMWF-R5A7M-VPTDB-BKGR";
 
 long long EffectiveNow(long long systemNow, long long lastSeen, long long maxSeen) {
     long long value = systemNow;
@@ -226,61 +193,71 @@ std::string NormalizeKey(const std::string& raw) {
     for (const char ch : raw) {
         const unsigned char value = static_cast<unsigned char>(ch);
         if (!std::isalnum(value)) continue;
-        letters.push_back(static_cast<char>(std::toupper(value)));
+        char c = static_cast<char>(std::toupper(value));
+        if (c == 'I' || c == 'L') c = '1';
+        if (c == 'O') c = '0';
+        letters.push_back(c);
     }
-    // Keys are 20 letters/digits: canonical form XXXX-XXXX-XXXX-XXXX-XXXX.
-    if (letters.size() == 20) {
-        return letters.substr(0, 4) + "-" + letters.substr(4, 4) + "-" + letters.substr(8, 4) + "-" +
-               letters.substr(12, 4) + "-" + letters.substr(16, 4);
+    std::string out;
+    out.reserve(letters.size() + letters.size() / 5);
+    for (size_t i = 0; i < letters.size(); ++i) {
+        if (i > 0 && i % 5 == 0) out.push_back('-');
+        out.push_back(letters[i]);
     }
-    return letters;
+    return out;
 }
 
 std::string ComputeKeyHash(const std::string& normalized) {
-    // 128-bit keyed HMAC-SHA256 of the canonical key, 32 uppercase hex chars.
-    const std::array<uint8_t, 32> mac = HmacSha256(kHashSalt, "PM3|" + normalized);
-    return HexUpper(mac.data(), 16);
+    // Small stable 128-bit identity tag for a canonical key (not a secret).
+    std::string h1 = normalized + "|PM4|id";
+    std::uint64_t a = 1469598103934665603ULL;
+    for (const unsigned char c : h1) {
+        a ^= c;
+        a *= 1099511628211ULL;
+    }
+    std::uint64_t b = 0xcbf29ce484222325ULL;
+    for (size_t i = h1.size(); i > 0; --i) {
+        b ^= static_cast<unsigned char>(h1[i - 1]);
+        b *= 0x100000001b3ULL;
+    }
+    const std::uint8_t bytes[16] = {
+        static_cast<std::uint8_t>(a >> 56), static_cast<std::uint8_t>(a >> 48), static_cast<std::uint8_t>(a >> 40),
+        static_cast<std::uint8_t>(a >> 32), static_cast<std::uint8_t>(a >> 24), static_cast<std::uint8_t>(a >> 16),
+        static_cast<std::uint8_t>(a >> 8), static_cast<std::uint8_t>(a), static_cast<std::uint8_t>(b >> 56),
+        static_cast<std::uint8_t>(b >> 48), static_cast<std::uint8_t>(b >> 40), static_cast<std::uint8_t>(b >> 32),
+        static_cast<std::uint8_t>(b >> 24), static_cast<std::uint8_t>(b >> 16), static_cast<std::uint8_t>(b >> 8),
+        static_cast<std::uint8_t>(b)};
+    return HexUpper(bytes, 16);
 }
 
 bool License::ValidateKey(const std::string& raw, int& seconds, std::string& plan) {
     const std::string normalized = NormalizeKey(raw);
-    if (normalized.empty()) return false;
-    const std::string hash = ComputeKeyHash(normalized);
-    return ResolveHash(hash, seconds, plan);
-}
-
-size_t KeyTableCount() { return sizeof(kKeys) / sizeof(kKeys[0]); }
-const char* KeyTableHashAt(size_t index) { return kKeys[index].hash; }
-int KeyTableSecondsAt(size_t index) { return kKeys[index].seconds; }
-
-bool LicenseTableIntact() {
-    std::string serialized;
-    serialized.reserve(sizeof(kKeys) / sizeof(kKeys[0]) * 44u);
-    for (const KeyEntry& entry : kKeys) {
-        serialized += entry.hash;
-        serialized += ':';
-        serialized += std::to_string(entry.seconds);
-        serialized += '\n';
+    if (normalized.size() != static_cast<size_t>(kKeyTextLen)) return false;
+    int minutes = 0;
+    std::string error;
+    if (!DecodeSignedKey(normalized, minutes, error)) return false;
+    if (minutes <= 0) return false;
+    if (minutes == static_cast<int>(kLifetimeMinutes)) {
+        seconds = -1;
+        plan = "Lifetime";
+        return true;
     }
-    const std::array<uint8_t, 32> mac = HmacSha256(kTableSalt, serialized);
-    return HexUpper(mac.data(), 32) == kTableDigest;
-}
-
-bool ValidateStoredHash(const std::string& hash, int& seconds, std::string& plan) {
-    return ResolveHash(hash, seconds, plan);
+    seconds = minutes * 60;
+    plan = PlanFromSeconds(seconds);
+    return true;
 }
 
 License::Record License::Parse(const std::string& data, const std::string& tag) {
     Record record;
     if (data.empty() && tag.empty()) return record;
-    // An old v2 licence record is not an error: it is simply ignored, so the
-    // gate asks for a new key instead of calling an upgrade "tampered".
-    if (data.rfind("PM2|", 0) == 0) return record;
+    // Records from older versions are ignored, so the gate asks for a new key
+    // instead of calling an upgrade "tampered".
+    if (data.rfind("PM2|", 0) == 0 || data.rfind("PM3|", 0) == 0) return record;
     record.present = true;
     if (data.empty() || tag.empty()) return record;
     if (IntegrityTag(data) != tag) return record;
 
-    // Format: PM3|keyhash(32 hex)|start|lastSeen|maxSeen
+    // Format: PM4|key|start|lastSeen|maxSeen
     std::vector<std::string> parts;
     size_t start = 0;
     while (start <= data.size()) {
@@ -292,13 +269,18 @@ License::Record License::Parse(const std::string& data, const std::string& tag) 
         parts.push_back(data.substr(start, bar - start));
         start = bar + 1;
     }
-    if (parts.size() != 5 || parts[0] != "PM3" || parts[1].size() != 32) return record;
-    record.keyHash = parts[1];
+    if (parts.size() != 5 || parts[0] != "PM4") return record;
+    record.key = parts[1];
     record.start = std::atoll(parts[2].c_str());
     record.lastSeen = std::atoll(parts[3].c_str());
     record.maxSeen = std::atoll(parts[4].c_str());
     if (record.start <= 0) return record;
     if (record.maxSeen < record.lastSeen) record.maxSeen = record.lastSeen;
+    // The signature is checked again here, so a hand-edited record with a
+    // made-up key is rejected even with a valid integrity tag.
+    int seconds = 0;
+    std::string plan;
+    if (!ValidateKey(record.key, seconds, plan)) return record;
     record.valid = true;
     return record;
 }
@@ -363,13 +345,6 @@ void License::Load() {
     }
 
     if (chosen.valid) {
-        int seconds = 0;
-        std::string plan;
-        if (!ResolveHash(chosen.keyHash, seconds, plan)) {
-            // Unknown key hash: treat as invalid/tampered data.
-            tampered_ = true;
-            return;
-        }
         record_ = chosen;
         haveRecord_ = true;
         // Re-save both copies so a missing copy is restored and time is current.
@@ -384,7 +359,7 @@ void License::Load() {
 }
 
 void License::Store(const Record& record) const {
-    const std::string data = "PM3|" + record.keyHash + "|" + std::to_string(record.start) + "|" +
+    const std::string data = "PM4|" + record.key + "|" + std::to_string(record.start) + "|" +
                              std::to_string(record.lastSeen) + "|" + std::to_string(record.maxSeen);
     const std::string tag = IntegrityTag(data);
 
@@ -419,7 +394,7 @@ void License::Store(const Record& record) const {
 bool License::Activate(const std::string& raw, std::string& errorCode) {
     errorCode.clear();
     const std::string normalized = NormalizeKey(raw);
-    if (normalized.empty()) {
+    if (normalized.empty() || normalized.size() < 20) {
         errorCode = "empty";
         return false;
     }
@@ -434,7 +409,7 @@ bool License::Activate(const std::string& raw, std::string& errorCode) {
     Record record;
     record.present = true;
     record.valid = true;
-    record.keyHash = ComputeKeyHash(normalized);
+    record.key = normalized;
     record.start = now;
     record.lastSeen = now;
     record.maxSeen = now;
@@ -457,14 +432,14 @@ LicenseStatus License::Status() const {
 
     int seconds = 0;
     std::string plan;
-    if (!ResolveHash(record_.keyHash, seconds, plan)) {
+    if (!ValidateKey(record_.key, seconds, plan)) {
         status.state = LicenseState::Tampered;
         return status;
     }
 
     const long long systemNow = static_cast<long long>(std::time(nullptr));
     const long long effective = EffectiveNow(systemNow, record_.lastSeen, record_.maxSeen);
-    status.key = MaskKey(record_.keyHash);
+    status.key = MaskKey(NormalizeKey(record_.key));
     status.plan = plan;
     status.effectiveNow = effective;
     status.rollbackDetected = (systemNow + kRollbackToleranceSec < record_.maxSeen);

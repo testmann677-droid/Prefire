@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GUI.h"
+#include "Icons.h"
 #include "I18n.h"
 #include "KeyUtils.h"
 #include "Types.h"
@@ -35,6 +36,10 @@ const ImVec4 kWarn(0.80f, 0.68f, 0.42f, 1.0f);
 const ImVec4 kBad(0.80f, 0.45f, 0.45f, 1.0f);
 const ImVec4 kAccentBg(0.130f, 0.130f, 0.130f, 1.0f);
 const ImVec4 kAccentBgHi(0.210f, 0.210f, 0.210f, 1.0f);
+
+inline ImVec4 BlendCol(const ImVec4& a, const ImVec4& b, float t) {
+    return ImVec4(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t);
+}
 
 inline std::string Fmt1(Str id, const std::string& a) {
     char buffer[1024]{};
@@ -293,6 +298,77 @@ inline void DrawSwatchHex(int r, int g, int b, bool set, float width, float scal
                     ImGui::GetColorU32(kMuted), hex);
     }
     ImGui::Dummy(ImVec2(width, sw));
+}
+
+// Colour swatch button that opens a colour wheel popup (no RGB number fields).
+// Draws a full-width rounded row with the swatch, hex text when set and a
+// chevron. Returns true when the colour changed. `hasValue` is updated too.
+inline bool ColourWheelButton(const char* id, std::uint8_t& r, std::uint8_t& g, std::uint8_t& b, bool& hasValue,
+                              float width, float scale, const char* placeholder, bool enabled = true) {
+    ImGui::PushID(id);
+    const float rowH = 34.0f * scale;
+    const float w = std::max(1.0f, width);
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const ImVec4 fill = enabled ? kSurfaceHi : ImVec4(0.055f, 0.055f, 0.055f, 1.0f);
+    const ImVec4 border = kBorder;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float rounding = 8.0f * scale;
+    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + rowH), ImGui::GetColorU32(fill), rounding);
+    dl->AddRect(p, ImVec2(p.x + w, p.y + rowH), ImGui::GetColorU32(border), rounding, 0, 1.0f);
+    const float sw = 18.0f * scale;
+    const ImVec2 s0(p.x + 10.0f * scale, p.y + (rowH - sw) * 0.5f);
+    if (hasValue) {
+        dl->AddRectFilled(s0, ImVec2(s0.x + sw, s0.y + sw), ImGui::GetColorU32(ImVec4(r / 255.0f, g / 255.0f, b / 255.0f, 1.0f)),
+                          5.0f * scale);
+    } else {
+        dl->AddRectFilled(s0, ImVec2(s0.x + sw, s0.y + sw), ImGui::GetColorU32(kSurface), 5.0f * scale);
+    }
+    dl->AddRect(s0, ImVec2(s0.x + sw, s0.y + sw), ImGui::GetColorU32(kBorderHi), 5.0f * scale, 0, 1.0f);
+    char hex[16]{};
+    if (hasValue) std::snprintf(hex, sizeof(hex), "#%02X%02X%02X", r, g, b);
+    const char* shown = hasValue ? hex : placeholder;
+    const ImVec4 textCol = hasValue ? kText : kMuted;
+    const float fs = ImGui::GetFontSize();
+    dl->AddText(ImVec2(std::floor(s0.x + sw + 10.0f * scale), std::floor(p.y + (rowH - fs) * 0.5f)),
+                ImGui::GetColorU32(textCol), ElideText(shown, std::max(1.0f, w - sw - 46.0f * scale)).c_str());
+    icons::DrawCentered(dl, icons::kChevronDown, ImVec2(p.x + w - 15.0f * scale, p.y + rowH * 0.5f), 14.0f * scale,
+                        ImGui::GetColorU32(kMuted));
+    if (enabled) {
+        ImGui::SetCursorScreenPos(p);
+        ImGui::InvisibleButton("##wheelbtn", ImVec2(w, rowH));
+        if (ImGui::IsItemClicked()) ImGui::OpenPopup("##wheelpop");
+    } else {
+        ImGui::Dummy(ImVec2(w, rowH));
+    }
+    bool changed = false;
+    const ImVec2 popPos(p.x, p.y + rowH + 4.0f * scale);
+    ImGui::SetNextWindowPos(popPos);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f * scale, 8.0f * scale));
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 10.0f * scale);
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.055f, 0.055f, 0.055f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_Border, kBorderHi);
+    if (ImGui::BeginPopup("##wheelpop")) {
+        float col[4] = {r / 255.0f, g / 255.0f, b / 255.0f, 1.0f};
+        if (!hasValue) { col[0] = 0.85f; col[1] = 0.25f; col[2] = 0.25f; }
+        const float pickerW = std::clamp(w - 24.0f * scale, 180.0f * scale, 260.0f * scale);
+        ImGui::SetNextItemWidth(pickerW);
+        const ImGuiColorEditFlags flags = ImGuiColorEditFlags_PickerHueWheel | ImGuiColorEditFlags_NoInputs |
+                                          ImGuiColorEditFlags_NoAlpha | ImGuiColorEditFlags_NoSidePreview |
+                                          ImGuiColorEditFlags_NoSmallPreview | ImGuiColorEditFlags_NoLabel |
+                                          ImGuiColorEditFlags_NoOptions;
+        if (ImGui::ColorPicker4("##wheel", col, flags)) {
+            r = static_cast<std::uint8_t>(std::lround(std::clamp(col[0], 0.0f, 1.0f) * 255.0f));
+            g = static_cast<std::uint8_t>(std::lround(std::clamp(col[1], 0.0f, 1.0f) * 255.0f));
+            b = static_cast<std::uint8_t>(std::lround(std::clamp(col[2], 0.0f, 1.0f) * 255.0f));
+            hasValue = true;
+            changed = true;
+        }
+        ImGui::EndPopup();
+    }
+    ImGui::PopStyleColor(2);
+    ImGui::PopStyleVar(2);
+    ImGui::PopID();
+    return changed;
 }
 
 // Compact stacked choice: label on its own line, then the radio options below.

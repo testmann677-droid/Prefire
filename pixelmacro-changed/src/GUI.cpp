@@ -17,7 +17,7 @@ namespace {
 
 using namespace gui;
 
-constexpr float kKeybindRowH = 26.0f; // logical pixels
+constexpr float kKeybindRowH = 28.0f; // logical pixels
 constexpr float kSectionAnimSeconds = 0.22f;
 constexpr float kSectionScrollSeconds = 0.30f;
 
@@ -115,11 +115,10 @@ void DrawSection(SectionUi& s, const char* bodyId, const char* title, bool& open
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float rounding = 10.0f * scale;
-    const ImVec4 closedFill = MixCol(kSurface, ImVec4(0.095f, 0.095f, 0.095f, 1.0f), s.hover);
-    const ImVec4 fill = open ? MixCol(kTabActive, kAccentBgHi, 0.55f * s.hover) : closedFill;
-    const ImVec4 line = open ? MixCol(kAccentDim, kAccent, 0.7f * s.hover) : MixCol(kBorder, kBorderHi, s.hover);
+    const ImVec4 fill = open ? MixCol(kTabActive, kSurfaceHover, s.hover) : MixCol(kSurface, kSurfaceHi, s.hover);
+    const ImVec4 line = open ? MixCol(kAccentDim, kAccent, s.hover) : MixCol(kBorder, kBorderHi, s.hover);
     dl->AddRectFilled(p, ImVec2(p.x + rowW, p.y + rowH), ColU32(fill), rounding);
-    dl->AddRect(p, ImVec2(p.x + rowW, p.y + rowH), ColU32(line), rounding, 0, open ? 1.4f : 1.0f);
+    dl->AddRect(p, ImVec2(p.x + rowW, p.y + rowH), ColU32(line), rounding, 0, 1.0f);
 
     const float fontH = ImGui::GetFontSize();
     const ImVec4 titleCol = open ? kTextBright : MixCol(kText, kTextBright, s.hover);
@@ -219,6 +218,7 @@ RowCardResult DrawRowCard(const char* id, const char* label, const char* value, 
     RowCardResult res;
     res.hovered = ImGui::IsItemHovered();
     res.clicked = ImGui::IsItemClicked();
+    if (res.clicked) PlayUiSound(0);
     ImGui::PopID();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float rounding = 8.0f * scale;
@@ -326,6 +326,18 @@ bool GUI::AnimButton(const char* id, const char* label, const char* icon, const 
     ImGui::PopID();
 
     if (hoveredOut != nullptr) *hoveredOut = hovered && !disabled;
+    // Soft hover sound once when the pointer enters a button, and one quiet
+    // click sound for every button press.
+    static ImGuiID lastHoverId = 0;
+    if (hovered && !disabled) {
+        if (lastHoverId != hid) {
+            PlayUiSound(6);
+            lastHoverId = hid;
+        }
+    } else if (!hovered && lastHoverId == hid) {
+        lastHoverId = 0;
+    }
+    if (clicked && !disabled) PlayUiSound(0);
     const float hover = HoverT(hid, hovered && !disabled, dt);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImFont* font = ImGui::GetFont();
@@ -357,17 +369,11 @@ bool GUI::AnimButton(const char* id, const char* label, const char* icon, const 
         iconCol = MixCol(kMuted, kText, hover);
         break;
     }
-    if (held) fill = ImVec4(fill.x * 0.86f, fill.y * 0.86f, fill.z * 0.86f, fill.w);
+    if (held) fill = ImVec4(fill.x * 0.92f, fill.y * 0.92f, fill.z * 0.92f, fill.w);
     const float alpha = disabled ? 0.45f : 1.0f;
     const float rounding = 8.0f * scale_;
-    if (kind == 1 && hover > 0.01f && !disabled) {
-        dl->AddRectFilled(ImVec2(p.x - 2.0f * scale_, p.y - 2.0f * scale_),
-                          ImVec2(p.x + size.x + 2.0f * scale_, p.y + size.y + 2.0f * scale_),
-                          ColU32(kAccent, 0.10f * hover), rounding + 2.0f * scale_);
-    }
     dl->AddRectFilled(p, ImVec2(p.x + size.x, p.y + size.y), ColU32(fill, alpha), rounding);
-    dl->AddRect(p, ImVec2(p.x + size.x, p.y + size.y), ColU32(border, alpha), rounding, 0,
-                kind == 1 ? 1.3f * scale_ : 1.0f);
+    dl->AddRect(p, ImVec2(p.x + size.x, p.y + size.y), ColU32(border, alpha), rounding, 0, 1.0f);
 
     const float iconSize = 16.0f * scale_;
     const float padX = 12.0f * scale_;
@@ -464,20 +470,12 @@ void GUI::DrawHeader(const GuiInputs& in, GuiOutputs& out) {
     ImGui::InvisibleButton("##drag", ImVec2(dragWidth, height));
     DragWindow(in, ImGui::IsItemActivated());
 
-    // Brand mark: the scan icon in a small accent tile, then the app title.
+    // App title only (no icon tile): larger, with room to breathe.
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float mark = 24.0f * scale_;
-    const ImVec2 m0(p.x, p.y + (height - mark) * 0.5f);
-    const ImVec2 m1(m0.x + mark, m0.y + mark);
-    dl->AddRectFilled(m0, m1, ColU32(kAccentBg), 7.0f * scale_);
-    dl->AddRect(m0, m1, ColU32(kAccentDim), 7.0f * scale_, 0, 1.0f);
-    icons::DrawCentered(dl, icons::kScan, ImVec2((m0.x + m1.x) * 0.5f, (m0.y + m1.y) * 0.5f), 15.0f * scale_,
-                        ColU32(kAccent));
-    const float titleFs = ImGui::GetFontSize() * 1.05f;
-    const std::string titleShown =
-        ElideText(T(S_APP_TITLE), std::max(1.0f, dragWidth - mark - 9.0f * scale_));
+    const float titleFs = ImGui::GetFontSize() * 1.22f;
+    const std::string titleShown = ElideText(T(S_APP_TITLE), std::max(1.0f, dragWidth - 8.0f * scale_));
     dl->AddText(ImGui::GetFont(), titleFs,
-                ImVec2(std::floor(m1.x + 9.0f * scale_), std::floor(p.y + (height - titleFs) * 0.5f)),
+                ImVec2(std::floor(p.x + 4.0f * scale_), std::floor(p.y + (height - titleFs) * 0.5f)),
                 ColU32(kTextBright), titleShown.c_str());
 
     ImGui::SameLine();
@@ -499,12 +497,9 @@ void GUI::DrawColourSlot(AppConfig& cfg, int slot, float width, GuiOutputs& out,
         ImGui::TextColored(kMuted, "%s", title.c_str());
         if (title != titleFull && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", titleFull.c_str());
     }
-    int rgb[3] = {color.r, color.g, color.b};
-    if (RgbFields(rgb, width, scale_)) {
-        color.r = static_cast<std::uint8_t>(std::clamp(rgb[0], 0, 255));
-        color.g = static_cast<std::uint8_t>(std::clamp(rgb[1], 0, 255));
-        color.b = static_cast<std::uint8_t>(std::clamp(rgb[2], 0, 255));
-        color.set = true;
+    bool hasColour = color.set;
+    if (ColourWheelButton("##cw", color.r, color.g, color.b, hasColour, width, scale_, T(S_NOT_SET_KEY))) {
+        color.set = hasColour;
     }
     ImGui::Dummy(ImVec2(0.0f, 6.0f * scale_));
     const UINT pickerKey = slot == 0 ? cfg.hkPick1 : cfg.hkPick2;
@@ -514,10 +509,6 @@ void GUI::DrawColourSlot(AppConfig& cfg, int slot, float width, GuiOutputs& out,
         out.pickColorSlot = slot;
     }
     if (pickShown != pickFull && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", pickFull.c_str());
-    ImGui::Dummy(ImVec2(0.0f, 8.0f * scale_));
-    // The swatch line is always reserved (empty box until a colour is set) so
-    // the section height never changes when a colour gets picked.
-    DrawSwatchHex(color.r, color.g, color.b, color.set, width, scale_);
     ImGui::PopID();
 }
 
@@ -623,7 +614,28 @@ void GUI::AcceptBind(AppConfig& cfg, UINT captured) {
         }
         return false;
     };
+    (void)0;
 
+    if (slot >= 10 && slot <= 18) {
+        // Hotkeys: every hotkey accepts a keyboard key, a mouse button or a
+        // controller button. A key already used by another hotkey is swapped
+        // with this one, so every hotkey always shows the key you just set.
+        UINT* const hk[9] = {&cfg.hkArm, &cfg.hkMenu, &cfg.hkBox, &cfg.hkPick1, &cfg.hkPick2,
+                             &cfg.hkHide, &cfg.hkInvis, &cfg.hkHudLock, &cfg.hkAutoPick};
+        const int myIndex = slot - 10;
+        if (usedByHotkey(captured, slot == 18)) {
+            for (int i = 0; i < 9; ++i) {
+                if (i == myIndex || *hk[i] != captured) continue;
+                if (i == 8) continue; // AutoPick keeps its own key
+                std::swap(*hk[i], *hk[myIndex]);
+                break;
+            }
+        } else {
+            *hk[myIndex] = captured;
+        }
+        recorder_.Cancel();
+        return;
+    }
     if (slot >= 0 && slot <= 5) {
         if (usedByHotkey(captured, false)) {
             reject(S_RESERVED_KEY, capturedName);
@@ -652,36 +664,12 @@ void GUI::AcceptBind(AppConfig& cfg, UINT captured) {
         } else if (slot == 21) {
             cfg.floorKey = captured;
         }
-    } else if (slot >= 10 && slot <= 18) {
-        // Every hotkey accepts a keyboard key, a mouse button or a controller
-        // button; only duplicates with other hotkeys are rejected.
-        if (usedByHotkey(captured, slot == 18)) {
-            reject(S_RESERVED_KEY, capturedName);
-        } else if (slot == 10) {
-            cfg.hkArm = captured;
-        } else if (slot == 11) {
-            cfg.hkMenu = captured;
-        } else if (slot == 12) {
-            cfg.hkBox = captured;
-        } else if (slot == 13) {
-            cfg.hkPick1 = captured;
-        } else if (slot == 14) {
-            cfg.hkPick2 = captured;
-        } else if (slot == 15) {
-            cfg.hkHide = captured;
-        } else if (slot == 16) {
-            cfg.hkInvis = captured;
-        } else if (slot == 17) {
-            cfg.hkHudLock = captured;
-        } else if (slot == 18) {
-            cfg.hkAutoPick = captured;
-        }
     }
     recorder_.Cancel();
 }
 
 void GUI::DrawKeybindRow(AppConfig& cfg, const char* label, UINT& key, int slot, bool keyboardOnly,
-                         const GuiInputs& in, bool allowPad, const char* valueOverride) {
+                         const GuiInputs& in, bool allowPad, const char* valueOverride, const char* icon) {
     ImGui::PushID(slot);
     const float rowH = kKeybindRowH * scale_;
     const float avail = std::max(1.0f, ImGui::GetContentRegionAvail().x);
@@ -712,10 +700,15 @@ void GUI::DrawKeybindRow(AppConfig& cfg, const char* label, UINT& key, int slot,
     const std::string keyShown = ElideText(keyText.c_str(), std::max(1.0f, leftW * 0.60f));
     const float keyW = ImGui::CalcTextSize(keyShown.c_str()).x;
     const float keyX = p.x + avail - btnW - gap - keyW;
-    const std::string labelShown = ElideText(label, std::max(0.0f, keyX - p.x - gap));
+    const float iconW = icon != nullptr ? 24.0f * scale_ : 0.0f;
+    const std::string labelShown = ElideText(label, std::max(0.0f, keyX - p.x - gap - iconW));
     const float textY = p.y + (rowH - ImGui::GetFontSize()) * 0.5f;
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddText(ImVec2(p.x, textY), ImGui::GetColorU32(kMuted), labelShown.c_str());
+    if (icon != nullptr) {
+        icons::DrawLeft(dl, icon, p.x + 2.0f * scale_, p.y + rowH * 0.5f, 16.0f * scale_,
+                        ImGui::GetColorU32(recording ? kText : kMuted));
+    }
+    dl->AddText(ImVec2(p.x + iconW, textY), ImGui::GetColorU32(kMuted), labelShown.c_str());
     const bool hasValue = key != 0 || valueOverride != nullptr;
     const ImVec4 keyCol =
         recording ? kAccent : (hasValue ? kText : ImVec4(kMuted.x, kMuted.y, kMuted.z, 0.6f));
@@ -965,7 +958,7 @@ void GUI::DrawStatusCard(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     // Row 3: Replay tutorial as a neutral card button with the cap icon.
     {
         const float availW = std::max(1.0f, ImGui::GetContentRegionAvail().x);
-        if (AnimButton("##replaybtn", T(S_REPLAY_TUTORIAL), icons::kCap, nullptr, ImVec2(availW, replayH), 0, dt)) {
+        if (AnimButton("##replaybtn", T(S_REPLAY_TUTORIAL), icons::kSettings, nullptr, ImVec2(availW, replayH), 0, dt)) {
             tutorialRequest_ = true;
             PlayUiSound(0);
         }
@@ -1064,6 +1057,63 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     }
     DrawStatusCard(cfg, in, out);
 
+    // Controller driver prompt: shown in red at the top when a controller is
+    // selected or a pad button is used as an output and ViGEmBus is missing.
+    {
+        const bool padInUse = cfg.tutorialDevice == 1 || IsPadBind(cfg.shootKey) || IsPadBind(cfg.wallKey) ||
+                              IsPadBind(cfg.placeKey) || IsPadBind(cfg.pumpKey);
+        if (padInUse) {
+            VigemEnsurePlugged();
+            if (!VigemDriverPresent()) {
+                const float bw = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+                const float gc = FrameDelta();
+                const float textW = std::max(1.0f, bw - 24.0f * scale_);
+                const std::string title = T(S_DRIVER_TITLE);
+                const std::string body = T(S_DRIVER_BODY);
+                const std::string how = T(S_DRIVER_HOWTO);
+                const float fs = ImGui::GetFontSize();
+                const float wrapW = textW;
+                const ImVec2 dp = ImGui::GetCursorScreenPos();
+                ImDrawList* ddl = ImGui::GetWindowDrawList();
+                // Approximate card height from wrapped text lines + button.
+                auto wrappedLines = [&](const std::string& text) {
+                    int lines = 1;
+                    const char* end = text.c_str() + text.size();
+                    const char* cur = text.c_str();
+                    while (cur < end) {
+                        const char* nx = ImGui::GetFont()->CalcWordWrapPosition(fs, cur, end, wrapW);
+                        if (nx <= cur) break;
+                        cur = nx;
+                        while (cur < end && (*cur == ' ' || *cur == '\n')) ++cur;
+                        if (cur < end) ++lines;
+                    }
+                    return lines;
+                };
+                const float lineH = ImGui::GetTextLineHeight();
+                const int bodyLines = wrappedLines(body) + wrappedLines(how);
+                const float titleFs = fs * 1.06f;
+                const float textBlockH = titleFs + 6.0f * scale_ + static_cast<float>(bodyLines) * lineH;
+                const float btnH = 28.0f * scale_;
+                const float cardH = 12.0f * scale_ + textBlockH + 8.0f * scale_ + btnH + 12.0f * scale_;
+                ddl->AddRectFilled(dp, ImVec2(dp.x + bw, dp.y + cardH), ImGui::GetColorU32(ImVec4(0.16f, 0.045f, 0.045f, 1.0f)), 10.0f * scale_);
+                ddl->AddRect(dp, ImVec2(dp.x + bw, dp.y + cardH), ImGui::GetColorU32(kBad), 10.0f * scale_, 0, 1.0f);
+                float ty = dp.y + 12.0f * scale_;
+                ddl->AddText(ImGui::GetFont(), titleFs, ImVec2(std::floor(dp.x + 12.0f * scale_), std::floor(ty)),
+                             ImGui::GetColorU32(ImVec4(0.95f, 0.62f, 0.62f, 1.0f)), title.c_str(), nullptr, textW);
+                ty += titleFs + 6.0f * scale_;
+                ddl->AddText(ImGui::GetFont(), fs, ImVec2(std::floor(dp.x + 12.0f * scale_), std::floor(ty)),
+                             ImGui::GetColorU32(ImVec4(0.92f, 0.80f, 0.80f, 1.0f)), (body + "\n" + how).c_str(), nullptr, textW);
+                ImGui::SetCursorScreenPos(ImVec2(dp.x + 12.0f * scale_, dp.y + 12.0f * scale_ + textBlockH + 8.0f * scale_));
+                const float btnW = std::max(1.0f, bw - 24.0f * scale_);
+                if (AnimButton("##getdriver", T(S_DRIVER_INSTALL), icons::kDownload, nullptr, ImVec2(btnW, btnH), 1, gc)) {
+                    out.openDriverPage = true;
+                }
+                ImGui::SetCursorScreenPos(ImVec2(dp.x, dp.y + cardH + 6.0f * scale_));
+                ImGui::Dummy(ImVec2(bw, 0.0f));
+            }
+        }
+    }
+
     // One quiet notice line: errors first, then warnings, notice, setup hint.
     std::string notice;
     ImVec4 noticeCol = kWarn;
@@ -1099,6 +1149,37 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     }
 
     // Licence information is shown in the HUD only (countdown at its top).
+
+    // Section list: fills the space above the Reset button and scrolls with a
+    // slim scrollbar. Sections slide open and closed in place; nothing is
+    // re-paged, so the layout never jumps or shows a cut row.
+    const float resetH = 30.0f * scale_;
+    const float spacingY = ImGui::GetStyle().ItemSpacing.y;
+    const float scrollH =
+        std::max(60.0f * scale_, ImGui::GetContentRegionAvail().y - resetH - spacingY - (36.0f * scale_ + spacingY));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, ImVec4(0.240f, 0.240f, 0.240f, 0.90f));
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, ImVec4(0.360f, 0.360f, 0.360f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, ImVec4(0.660f, 0.660f, 0.660f, 1.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 6.0f * scale_);
+    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarRounding, 3.0f * scale_);
+    ImGui::BeginChild("##menu_scroll", ImVec2(0.0f, scrollH), ImGuiChildFlags_None, ImGuiWindowFlags_None);
+    // Wheel input cancels the smooth scroll that follows a section opening.
+    if (listScrollAnim_ && ImGui::GetIO().MouseWheel != 0.0f) listScrollAnim_ = false;
+    if (listScrollAnim_) {
+        const float t = std::clamp(static_cast<float>((ImGui::GetTime() - listScrollStart_) / kSectionScrollSeconds),
+                                   0.0f, 1.0f);
+        const float ease = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
+        ImGui::SetScrollY(std::max(0.0f, listScrollFrom_ + (listScrollTo_ - listScrollFrom_) * ease));
+        if (t >= 1.0f) {
+            listScrollAnim_ = false;
+            ImGui::SetScrollY(listScrollTo_);
+        }
+    }
 
     // Language row card: label left, current language right. A click opens the
     // list of the four languages.
@@ -1144,64 +1225,60 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         ImGui::PopStyleVar(3);
     }
 
-    // Section list: fills the space above the Reset button and scrolls with a
-    // slim scrollbar. Sections slide open and closed in place; nothing is
-    // re-paged, so the layout never jumps or shows a cut row.
-    const float resetH = 30.0f * scale_;
-    const float spacingY = ImGui::GetStyle().ItemSpacing.y;
-    const float scrollH = std::max(60.0f * scale_, ImGui::GetContentRegionAvail().y - resetH - spacingY);
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
-    ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
-    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, ImVec4(0.240f, 0.240f, 0.240f, 0.90f));
-    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, ImVec4(0.360f, 0.360f, 0.360f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, ImVec4(0.660f, 0.660f, 0.660f, 1.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 0.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 6.0f * scale_);
-    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarRounding, 3.0f * scale_);
-    ImGui::BeginChild("##menu_scroll", ImVec2(0.0f, scrollH), ImGuiChildFlags_None, ImGuiWindowFlags_None);
-    // Wheel input cancels the smooth scroll that follows a section opening.
-    if (listScrollAnim_ && ImGui::GetIO().MouseWheel != 0.0f) listScrollAnim_ = false;
-    if (listScrollAnim_) {
-        const float t = std::clamp(static_cast<float>((ImGui::GetTime() - listScrollStart_) / kSectionScrollSeconds),
-                                   0.0f, 1.0f);
-        const float ease = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
-        ImGui::SetScrollY(std::max(0.0f, listScrollFrom_ + (listScrollTo_ - listScrollFrom_) * ease));
-        if (t >= 1.0f) {
-            listScrollAnim_ = false;
-            ImGui::SetScrollY(listScrollTo_);
-        }
-    }
+    ImGui::Dummy(ImVec2(0.0f, 4.0f * scale_));
 
     // 1) Colours: Auto Pick is the main way to set the wall colours. Only the
     //    set / not set state is shown here; the colour value and swatch live
     //    in Advanced Settings with the manual picker.
     DrawSection(sections_[0], "##body_colours", T(S_SEC_COLOURS), cfg.secColours, scale_, [&]() {
         const float availW = std::max(1.0f, ImGui::GetContentRegionAvail().x);
-        const float rowH = 24.0f * scale_;
-        ImFont* const font = ImGui::GetFont();
-        const float fs = ImGui::GetFontSize();
-        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const float gap = 8.0f * scale_;
+        const float cardW = std::max(1.0f, (availW - gap) * 0.5f);
+        const float cardH = 92.0f * scale_;
         for (int slot = 0; slot < 2; ++slot) {
+            if (slot == 1) ImGui::SameLine(0.0f, gap);
             const ImVec2 p = ImGui::GetCursorScreenPos();
-            const std::string label = T(slot == 0 ? S_FULL_HP : S_HALF_HP);
-            const std::string value = cfg.target[slot].set ? std::string(T(S_SET)) : std::string(T(S_NOT_SET_KEY));
-            dl->AddText(font, fs, ImVec2(p.x, p.y + (rowH - fs) * 0.5f), ImGui::GetColorU32(kMuted),
-                        ElideText(label.c_str(), availW * 0.6f).c_str());
-            const float vw = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, value.c_str()).x;
-            dl->AddText(font, fs, ImVec2(p.x + availW - vw, p.y + (rowH - fs) * 0.5f),
-                        ImGui::GetColorU32(cfg.target[slot].set ? kText : kDim), value.c_str());
-            ImGui::Dummy(ImVec2(availW, rowH));
+            const ImVec2 p2(p.x + cardW, p.y + cardH);
+            ImGui::PushID(slot + 40);
+            ImGui::InvisibleButton("##wallcard", ImVec2(cardW, cardH));
+            const bool cardClicked = ImGui::IsItemClicked();
+            ImGui::PopID();
+            ImDrawList* cdl = ImGui::GetWindowDrawList();
+            const TargetColor& tc = cfg.target[slot];
+            const ImVec4 fill = tc.set ? kSurfaceHi : kSurface;
+            cdl->AddRectFilled(p, p2, ImGui::GetColorU32(fill), 10.0f * scale_);
+            cdl->AddRect(p, p2, ImGui::GetColorU32(tc.set ? kAccent : kBorder), 10.0f * scale_, 0, 1.0f);
+            const ImVec2 ic(p.x + cardW * 0.5f, p.y + 30.0f * scale_);
+            if (tc.set) {
+                const float sw = 22.0f * scale_;
+                cdl->AddRectFilled(ImVec2(ic.x - sw * 0.5f, ic.y - sw * 0.5f), ImVec2(ic.x + sw * 0.5f, ic.y + sw * 0.5f),
+                                   ImGui::GetColorU32(ImVec4(tc.r / 255.0f, tc.g / 255.0f, tc.b / 255.0f, 1.0f)), 6.0f * scale_);
+                cdl->AddRect(ImVec2(ic.x - sw * 0.5f, ic.y - sw * 0.5f), ImVec2(ic.x + sw * 0.5f, ic.y + sw * 0.5f),
+                             ImGui::GetColorU32(kBorderHi), 6.0f * scale_, 0, 1.0f);
+                icons::DrawCentered(cdl, icons::kCheck, ImVec2(ic.x, ic.y), 13.0f * scale_, ImGui::GetColorU32(kTextBright));
+            } else {
+                icons::DrawCentered(cdl, icons::kBrickWall, ic, 22.0f * scale_, ImGui::GetColorU32(kMuted));
+            }
+            const std::string label = ElideText(T(slot == 0 ? S_FULL_HP : S_HALF_HP), cardW - 12.0f * scale_);
+            const float lw = ImGui::CalcTextSize(label.c_str()).x;
+            cdl->AddText(ImVec2(std::floor(p.x + (cardW - lw) * 0.5f), std::floor(p.y + cardH - 34.0f * scale_)),
+                         ImGui::GetColorU32(kText), label.c_str());
+            const std::string state = T(tc.set ? S_SET : S_NOT_SET_KEY);
+            const float swd = ImGui::CalcTextSize(state.c_str()).x;
+            cdl->AddText(ImVec2(std::floor(p.x + (cardW - swd) * 0.5f), std::floor(p.y + cardH - 18.0f * scale_)),
+                         ImGui::GetColorU32(tc.set ? kMuted : kDim), state.c_str());
+            if (cardClicked) out.pickColorSlot = slot;
         }
+        ImGui::Dummy(ImVec2(0.0f, 6.0f * scale_));
         const float autoW = ImGui::GetContentRegionAvail().x;
-        const std::string autoFull = Fmt1(S_AUTO_PICK, KeyName(cfg.hkAutoPick));
+        const std::string autoFull = Fmt1(S_CONFIGURE_COLOURS, KeyName(cfg.hkAutoPick));
         const std::string autoShown = ElideText(autoFull.c_str(), std::max(1.0f, autoW - 16.0f * scale_));
         PushAccentButton();
-        if (ImGui::Button(autoShown.c_str(), ImVec2(autoW, 30.0f * scale_))) out.autoPick = true;
+        if (ImGui::Button(autoShown.c_str(), ImVec2(autoW, 32.0f * scale_))) out.autoPick = true;
         PopAccentButton();
         if (autoShown != autoFull && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", autoFull.c_str());
-    });
+    }, static_cast<unsigned int>(cfg.target[0].set) + 2u * static_cast<unsigned int>(cfg.target[1].set) +
+           static_cast<unsigned int>(cfg.hkAutoPick));
 
     // 2) Detection. Height can change when the Arm hotkey label changes the
     // single-shot radio option length.
@@ -1229,11 +1306,15 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             cfg.wallDelayMs = std::clamp(wallDelay, 0, kMaxWallDelayMs);
 
         ImGui::Dummy(ImVec2(0.0f, 2.0f * scale_));
-        const int modeChoice = ChoiceRow(T(S_FIRE_MODE),
-                                         Fmt1(S_SINGLE_SHOT, KeyName(cfg.hkArm)).c_str(), cfg.singleShot,
-                                         T(S_REPEAT_ARMED), !cfg.singleShot, scale_);
-        if (modeChoice == 0) cfg.singleShot = true;
-        else if (modeChoice == 1) cfg.singleShot = false;
+        const int modeChoice = ChoiceRow(T(S_FIRE_MODE), T(S_MODE_HOLD), cfg.fireMode == 0, T(S_MODE_TOGGLE),
+                                         cfg.fireMode == 1, scale_);
+        if (modeChoice == 0) cfg.fireMode = 0;
+        else if (modeChoice == 1) cfg.fireMode = 1;
+        if (cfg.fireMode == 1) {
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x);
+            ImGui::TextColored(kMuted, "%s", T(S_TOGGLE_HINT));
+            ImGui::PopTextWrapPos();
+        }
 
         ImGui::Dummy(ImVec2(0.0f, 2.0f * scale_));
         CheckboxFit(T(S_PUMP_KILL), &cfg.pumpAfterKill);
@@ -1252,7 +1333,7 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         }
         if (pumpEdited) cfg.pumpDelayMs = std::clamp(pumpDelay, 0, kMaxPumpDelayMs);
 
-    }, cfg.hkArm);
+    }, static_cast<unsigned int>(cfg.hkArm) + 131u * static_cast<unsigned int>(cfg.fireMode) + 7u);
 
     // 3) Scan box. Height can change when the Box hotkey label makes the Reset
     // button move to its own line.
@@ -1342,13 +1423,21 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         ImGui::PopStyleVar();
 
         ImGui::Dummy(ImVec2(0.0f, 4.0f * scale_));
-        ScanColourBlock(T(S_BOX_COLOUR), cfg.boxR, cfg.boxG, cfg.boxB, ImGui::GetContentRegionAvail().x, scale_);
+        ImGui::TextColored(kMuted, "%s", T(S_BOX_COLOUR));
+        {
+            bool hasColour = true;
+            ColourWheelButton("##boxcol", cfg.boxR, cfg.boxG, cfg.boxB, hasColour, ImGui::GetContentRegionAvail().x, scale_, T(S_BOX_COLOUR));
+        }
         ImGui::Dummy(ImVec2(0.0f, 4.0f * scale_));
         CheckboxFit(T(S_BOX_ACTIVE_COLOR), &cfg.boxActiveColor);
         ImGui::Dummy(ImVec2(0.0f, 2.0f * scale_));
         ImGui::BeginDisabled(!cfg.boxActiveColor);
-        ScanColourBlock(T(S_BOX_ACTIVE_COLOR_LABEL), cfg.boxActiveR, cfg.boxActiveG, cfg.boxActiveB,
-                        ImGui::GetContentRegionAvail().x, scale_);
+        ImGui::TextColored(kMuted, "%s", T(S_BOX_ACTIVE_COLOR_LABEL));
+        {
+            bool hasColour = true;
+            ColourWheelButton("##boxactivecol", cfg.boxActiveR, cfg.boxActiveG, cfg.boxActiveB, hasColour,
+                              ImGui::GetContentRegionAvail().x, scale_, T(S_BOX_ACTIVE_COLOR_LABEL), cfg.boxActiveColor);
+        }
         ImGui::EndDisabled();
         ImGui::Dummy(ImVec2(0.0f, 4.0f * scale_));
         {
@@ -1376,10 +1465,13 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         DrawHotkeyRow(cfg, T(S_HK_PICK1), cfg.hkPick1, 13, in);
         DrawHotkeyRow(cfg, T(S_HK_PICK2), cfg.hkPick2, 14, in);
         DrawHotkeyRow(cfg, T(S_HK_HIDE), cfg.hkHide, 15, in);
+        DrawHotkeyRow(cfg, T(S_HK_INVIS), cfg.hkInvis, 16, in);
+        DrawHotkeyRow(cfg, T(S_HK_HUD_LOCK), cfg.hkHudLock, 17, in);
         // Auto Pick trigger accepts a keyboard key (no mouse button) or a
         // controller button.
-        DrawKeybindRow(cfg, T(S_HK_AUTO_PICK), cfg.hkAutoPick, 18, true, in, true, nullptr);
-    });
+        DrawKeybindRow(cfg, T(S_HK_AUTO_PICK), cfg.hkAutoPick, 18, true, in, true, nullptr, icons::kScanSearch);
+    }, static_cast<unsigned int>(cfg.hkArm + cfg.hkMenu + cfg.hkBox + cfg.hkPick1 + cfg.hkPick2 + cfg.hkHide +
+                                 cfg.hkInvis + cfg.hkHudLock + cfg.hkAutoPick));
 
     // 6) Keybinds. The warning row keeps its height in both cases so the
     //    section never changes height when the same-key warning appears.
@@ -1416,16 +1508,16 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
                                T(ready ? S_VIGEM_OK : S_VIGEM_MISSING));
             ImGui::Dummy(ImVec2(0.0f, 2.0f * scale_));
         }
-        DrawKeybindRow(cfg, T(S_SHOOT_KEY), cfg.shootKey, 0, false, in);
-        DrawKeybindRow(cfg, T(S_WALL_KEY), cfg.wallKey, 1, false, in);
-        DrawKeybindRow(cfg, T(S_PLACE_KEY), cfg.placeKey, 2, false, in);
-        DrawKeybindRow(cfg, T(S_PUMP_KEY), cfg.pumpKey, 3, false, in);
+        DrawKeybindRow(cfg, T(S_SHOOT_KEY), cfg.shootKey, 0, false, in, true, nullptr, icons::kCrosshair);
+        DrawKeybindRow(cfg, T(S_WALL_KEY), cfg.wallKey, 1, false, in, true, nullptr, icons::kBrickWall);
+        DrawKeybindRow(cfg, T(S_PLACE_KEY), cfg.placeKey, 2, false, in, true, nullptr, icons::kPointer);
+        DrawKeybindRow(cfg, T(S_PUMP_KEY), cfg.pumpKey, 3, false, in, true, nullptr, icons::kZap);
         ImGui::Dummy(ImVec2(0.0f, 2.0f * scale_));
         // Memorized builds: the three build keys used by the Experimental
         // mechanic, also listed in the Experimental tab.
-        DrawKeybindRow(cfg, T(S_STAIR_KEY), cfg.stairKey, 19, false, in);
-        DrawKeybindRow(cfg, T(S_CONE_KEY), cfg.coneKey, 20, false, in);
-        DrawKeybindRow(cfg, T(S_FLOOR_KEY), cfg.floorKey, 21, false, in);
+        DrawKeybindRow(cfg, T(S_STAIR_KEY), cfg.stairKey, 19, false, in, true, nullptr, icons::kArrowRight);
+        DrawKeybindRow(cfg, T(S_CONE_KEY), cfg.coneKey, 20, false, in, true, nullptr, icons::kTarget);
+        DrawKeybindRow(cfg, T(S_FLOOR_KEY), cfg.floorKey, 21, false, in, true, nullptr, icons::kScan);
         std::string warn;
         if (cfg.shootKey != 0 && cfg.shootKey == cfg.wallKey) warn = T(S_SAME_KEY);
         if (!warn.empty()) {
@@ -1443,9 +1535,9 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     DrawSection(sections_[10], "##body_experimental", T(S_SEC_EXPERIMENTAL), cfg.secExperimental, scale_, [&]() {
         CheckboxFit(T(S_EXPERIMENTAL_ENABLE), &cfg.experimentalBuilds);
         ImGui::Dummy(ImVec2(0.0f, 4.0f * scale_));
-        DrawKeybindRow(cfg, T(S_STAIR_KEY), cfg.stairKey, 19, false, in);
-        DrawKeybindRow(cfg, T(S_CONE_KEY), cfg.coneKey, 20, false, in);
-        DrawKeybindRow(cfg, T(S_FLOOR_KEY), cfg.floorKey, 21, false, in);
+        DrawKeybindRow(cfg, T(S_STAIR_KEY), cfg.stairKey, 19, false, in, true, nullptr, icons::kArrowRight);
+        DrawKeybindRow(cfg, T(S_CONE_KEY), cfg.coneKey, 20, false, in, true, nullptr, icons::kTarget);
+        DrawKeybindRow(cfg, T(S_FLOOR_KEY), cfg.floorKey, 21, false, in, true, nullptr, icons::kScan);
     });
 
     // 7) Window: Invis state and Invis hotkey. PixelMacro has no open/close animation.
@@ -1475,6 +1567,8 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             if (LabeledSlider(T(S_TRACKER_ROUNDING), "##trackerRounding", &value, 0, 100, text, kMuted, scale_))
                 cfg.trackerRounding = value;
         }
+        ImGui::Dummy(ImVec2(0.0f, 3.0f * scale_));
+        CheckboxFit(T(S_HOVER_SOUND), &cfg.hoverSound);
         ImGui::Dummy(ImVec2(0.0f, 4.0f * scale_));
         {
             // Sound volume: quiet by default; a short ding previews it on release.
@@ -1494,17 +1588,14 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         }
     });
 
-    // 7b) Advanced Settings: manual colour picker (3x3 pixels, 3 right and 3
-    //     down), colour tolerance and miss threshold. Same behaviour and same
-    //     saved values as before; the tutorial still applies its best settings.
+    // 7b) Advanced Settings: manual colour picker with the colour wheel,
+    //     colour tolerance and miss threshold.
     DrawSection(sections_[3], "##body_advanced", T(S_SEC_ADVANCED), cfg.secAdvanced, scale_, [&]() {
         const float advW = std::max(1.0f, ImGui::GetContentRegionAvail().x);
-        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + advW);
+        (void)advW;
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x);
         ImGui::PushStyleColor(ImGuiCol_Text, kWarn);
         ImGui::TextUnformatted(T(S_ADV_WARNING));
-        ImGui::PopStyleColor();
-        ImGui::PushStyleColor(ImGuiCol_Text, kMuted);
-        ImGui::TextUnformatted(T(S_ADV_MANUAL_INFO));
         ImGui::PopStyleColor();
         ImGui::PopTextWrapPos();
         ImGui::Dummy(ImVec2(0.0f, 4.0f * scale_));
@@ -1622,25 +1713,31 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
 
     ImGui::Dummy(ImVec2(0.0f, 8.0f * scale_));
     listContentH_ = std::max(0.0f, ImGui::GetCursorPosY() - spacingY);
-    // A section that was just opened (and is now fully open) scrolls itself to
-    // the top of the list with one smooth tween.
+    // A section that was just opened scrolls itself to the top of the list
+    // while it is still expanding: one smooth tween that follows the growing
+    // content height until the section is fully open.
     for (SectionUi& section : sections_) {
         if (!section.initialized || !section.scrollPending) continue;
         if (!section.lastOpen) {
             section.scrollPending = false;
             continue;
         }
-        if (section.anim < 0.999f) continue;
-        section.scrollPending = false;
         const float maxScroll = std::max(0.0f, ImGui::GetScrollMaxY());
         const float target = std::clamp(section.headerContentY - 4.0f * scale_, 0.0f, maxScroll);
-        const float cur = ImGui::GetScrollY();
-        if (std::fabs(target - cur) > 1.0f) {
-            listScrollFrom_ = cur;
+        if (listScrollAnim_) {
             listScrollTo_ = target;
-            listScrollStart_ = ImGui::GetTime();
-            listScrollAnim_ = true;
+        } else {
+            const float cur = ImGui::GetScrollY();
+            if (std::fabs(target - cur) > 1.0f) {
+                listScrollFrom_ = cur;
+                listScrollTo_ = target;
+                listScrollStart_ = ImGui::GetTime();
+                listScrollAnim_ = true;
+            } else if (section.anim >= 0.999f) {
+                section.scrollPending = false;
+            }
         }
+        if (!listScrollAnim_ && section.anim >= 0.999f) section.scrollPending = false;
     }
     ImGui::EndChild();
     ImGui::PopStyleVar(5);

@@ -118,24 +118,29 @@ inline bool AnalyzerCanContinue(int status) { return status == kWcDetected; }
 // setupStatus: 0 = waiting for Enter, 1 = analyzing, 2 = done, 3 = not found.
 constexpr int kTutorialIntro = 0;
 constexpr int kTutorialLanguage = 1;
-constexpr int kTutorialKeybinds = 2;
-constexpr int kTutorialBuild = 3;
-constexpr int kTutorialFullPos = 4;
-constexpr int kTutorialFullScan = 5;
-constexpr int kTutorialHalfPos = 6;
-constexpr int kTutorialHalfScan = 7;
-constexpr int kTutorialDone = 8;
-constexpr int kTutorialSteps = 9;
+constexpr int kTutorialDisplay = 2; // monitor resolution and refresh rate
+constexpr int kTutorialKeybinds = 3;
+constexpr int kTutorialBuild = 4;
+constexpr int kTutorialFullPos = 5;
+constexpr int kTutorialFullScan = 6;
+constexpr int kTutorialHalfPos = 7;
+constexpr int kTutorialHalfScan = 8;
+constexpr int kTutorialDone = 9;
+constexpr int kTutorialSteps = 10;
 
 inline bool TutorialIsScanStep(int step) { return step == kTutorialFullScan || step == kTutorialHalfScan; }
 inline bool TutorialIsPositionStep(int step) { return step == kTutorialFullPos || step == kTutorialHalfPos; }
 inline bool TutorialShowsBox(int step) { return TutorialIsPositionStep(step) || TutorialIsScanStep(step); }
 
-// Short built-in UI sounds (defined in main.cpp): 0 tap, 1 next ding,
-// 2 scan blip, 3 success ding, 4 not found, 5 finish jingle. The volume is a
-// percentage copied from the settings (Window section slider).
+// Short built-in UI sounds (defined in main.cpp): 0 tap/click, 1 next ding,
+// 2 scan blip, 3 success ding, 4 not found, 5 finish jingle, 6 soft hover.
+// The click and hover sounds use the user's own files when present (see
+// %USERPROFILE%\Downloads\sounds). The volume is a percentage copied from the
+// settings (Settings section slider).
 void PlayUiSound(int kind);
 extern std::atomic<int> g_uiSoundVolume;
+extern std::atomic<bool> g_hoverSoundEnabled;
+void ReloadUserSounds();
 
 struct GuiOutputs {
     bool toggleEnabled = false;
@@ -162,6 +167,7 @@ struct GuiOutputs {
     bool applyUpdate = false;
     bool downloadHidden = false;
     bool openHidden = false;
+    bool openDriverPage = false; // open the ViGEmBus driver download page
     int menuHeight = 0;      // natural menu window height in pixels
 };
 
@@ -196,7 +202,7 @@ public:
     }
 
     // Smooth hover value (0..1) for custom-drawn widgets, keyed by ImGui ID.
-    float HoverT(ImGuiID id, bool hovered, float dt, float speed = 16.0f);
+    float HoverT(ImGuiID id, bool hovered, float dt, float speed = 0.10f);
     // Shared button look: kind 0 neutral, 1 accent primary, 2 ghost link,
     // 3 selected option.
     bool AnimButton(const char* id, const char* label, const char* icon, const char* trailingIcon,
@@ -212,7 +218,8 @@ private:
     void DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out);
     void DrawColourSlot(AppConfig& cfg, int slot, float width, GuiOutputs& out, bool showTitle = true);
     void DrawKeybindRow(AppConfig& cfg, const char* label, UINT& key, int slot, bool keyboardOnly,
-                        const GuiInputs& in, bool allowPad = true, const char* valueOverride = nullptr);
+                        const GuiInputs& in, bool allowPad = true, const char* valueOverride = nullptr,
+                        const char* icon = nullptr);
     void DrawTriggerBox(AppConfig& cfg, const char* label, UINT& key, int slot, float width,
                         const GuiInputs& in);
     void DrawHotkeyRow(AppConfig& cfg, const char* label, UINT& key, int slot, const GuiInputs& in);

@@ -165,6 +165,7 @@ bool ConfigManager::Load(AppConfig& cfg) const {
     loaded.pumpAfterKill = ReadInt(L"Input", L"PumpAfterKill", oldShiftAfter, path_) != 0;
     loaded.pumpDelayMs = ReadInt(L"Input", L"PumpDelayMs", oldShiftDelay, path_);
     loaded.singleShot = ReadInt(L"Input", L"SingleShot", kDefaultSingleShot ? 1 : 0, path_) != 0;
+    loaded.fireMode = std::clamp(ReadInt(L"Input", L"FireMode", 0, path_), 0, 1);
 
     // Keybind part: this build has its own keybind layout (Shoot left click,
     // Wall Mouse 5, Pumpgun Shift, Place building 0, Stair / Cone / Floor and
@@ -223,6 +224,9 @@ bool ConfigManager::Load(AppConfig& cfg) const {
     loaded.windowRounding = ReadInt(L"Ui", L"WindowRounding", kDefaultWindowRounding, path_);
     loaded.trackerRounding = ReadInt(L"Ui", L"TrackerRounding", loaded.boxRoundness, path_);
     loaded.uiVolume = ReadInt(L"Ui", L"UiVolume", kDefaultUiVolume, path_);
+    loaded.hoverSound = ReadInt(L"Ui", L"HoverSound", 1, path_) != 0;
+    loaded.setupMonitor = std::clamp(ReadInt(L"Ui", L"SetupMonitor", 0, path_), 0, 2);
+    loaded.setupRefresh = std::clamp(ReadInt(L"Ui", L"SetupRefresh", 0, path_), 0, 3);
     loaded.hudX = ReadInt(L"Ui", L"HudX", -1, path_);
     loaded.hudY = ReadInt(L"Ui", L"HudY", -1, path_);
     loaded.setupX = ReadInt(L"Ui", L"SetupX", -1, path_);
@@ -352,6 +356,7 @@ bool ConfigManager::Save(const AppConfig& cfg, std::string& error) const {
     writeInt(L"Input", L"PumpAfterKill", state.pumpAfterKill ? 1 : 0);
     writeInt(L"Input", L"PumpDelayMs", state.pumpDelayMs);
     writeInt(L"Input", L"SingleShot", state.singleShot ? 1 : 0);
+    writeInt(L"Input", L"FireMode", state.fireMode);
     writeInt(L"Input", L"ShootKey", static_cast<int>(state.shootKey));
     writeInt(L"Input", L"WallKey", static_cast<int>(state.wallKey));
     writeInt(L"Input", L"PlaceKey", static_cast<int>(state.placeKey));
@@ -379,6 +384,9 @@ bool ConfigManager::Save(const AppConfig& cfg, std::string& error) const {
     writeInt(L"Ui", L"WindowRounding", state.windowRounding);
     writeInt(L"Ui", L"TrackerRounding", state.trackerRounding);
     writeInt(L"Ui", L"UiVolume", state.uiVolume);
+    writeInt(L"Ui", L"HoverSound", state.hoverSound ? 1 : 0);
+    writeInt(L"Ui", L"SetupMonitor", state.setupMonitor);
+    writeInt(L"Ui", L"SetupRefresh", state.setupRefresh);
     writeInt(L"Ui", L"HudX", state.hudX);
     writeInt(L"Ui", L"HudY", state.hudY);
     writeInt(L"Ui", L"SetupX", state.setupX);

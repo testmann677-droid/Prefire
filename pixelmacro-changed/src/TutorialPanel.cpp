@@ -171,19 +171,12 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     const float ease = 1.0f - (1.0f - appearRaw) * (1.0f - appearRaw) * (1.0f - appearRaw);
     const float alpha = appearRaw;
 
-    // Header: icon badge and title on the left, one Skip tutorial link right.
-    const float headerH = 28.0f * scale_;
+    // Header: plain Setup title on the left, one Skip link on the right.
+    const float headerH = 30.0f * scale_;
     {
-        const float badge = 26.0f * scale_;
-        const ImVec2 b0(innerX, topY + (headerH - badge) * 0.5f);
-        const ImVec2 b1(b0.x + badge, b0.y + badge);
-        dl->AddRectFilled(b0, b1, ColA(kAccentBg, 1.0f), 8.0f * scale_);
-        dl->AddRect(b0, b1, ColA(kAccentDim, 1.0f), 8.0f * scale_, 0, 1.0f);
-        icons::DrawCentered(dl, icons::kCap, ImVec2((b0.x + b1.x) * 0.5f, (b0.y + b1.y) * 0.5f), 15.0f * scale_,
-                            ColA(kAccent, 1.0f));
-        const float titleFs = fs * 1.08f;
+        const float titleFs = fs * 1.26f;
         const std::string title = CutText(T(S_REPLAY_TUTORIAL), innerW * 0.5f, font, titleFs);
-        dl->AddText(font, titleFs, ImVec2(std::floor(b1.x + 9.0f * scale_), std::floor(b0.y + (badge - titleFs) * 0.5f)),
+        dl->AddText(font, titleFs, ImVec2(std::floor(innerX + 2.0f * scale_), std::floor(topY + (headerH - titleFs) * 0.5f)),
                     ColA(kTextBright, 1.0f), title.c_str());
 
         const std::string skipLabel = T(S_TUT_SKIP);
@@ -369,6 +362,74 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             if (hov) buttonHovered = true;
         }
         ImGui::SetCursorScreenPos(innerStart);
+    } else if (step == kTutorialDisplay) {
+        // Monitor and refresh rate: sets the default scan box and the scan
+        // interval (below 144 Hz -> 5 ms / 200 Hz, 144 Hz and up -> 2 ms / 500 Hz).
+        const float afterDisplay = drawPageTitle(S_TUT_DISPLAY_TITLE, S_TUT_DISPLAY_BODY, true);
+        const float gap = 10.0f * scale_;
+        const float btnW = std::max(1.0f, (innerW - gap * 2.0f) / 3.0f);
+        const float cardH = 72.0f * scale_;
+        float y = afterDisplay + 16.0f * scale_;
+        const Str resIds[3] = {S_RES_1080, S_RES_1440, S_RES_4K};
+        for (int i = 0; i < 3; ++i) {
+            const ImVec2 p(innerX + static_cast<float>(i) * (btnW + gap), y);
+            ImGui::SetCursorScreenPos(p);
+            ImGui::PushID(400 + i);
+            const ImGuiID hid = ImGui::GetID("##mon");
+            ImGui::InvisibleButton("##mon", ImVec2(btnW, cardH));
+            const bool hovered = ImGui::IsItemHovered();
+            const bool clicked = ImGui::IsItemClicked();
+            ImGui::PopID();
+            const float hov = HoverT(hid, hovered, dt);
+            if (hovered) buttonHovered = true;
+            const bool selected = cfg.setupMonitor == i;
+            const ImVec2 p2(p.x + btnW, p.y + cardH);
+            const ImVec4 fill = selected ? MixCol(kAccentBg, kAccentBgHi, hov) : MixCol(kSurfaceHi, kSurfaceHover, hov);
+            const ImVec4 border = selected ? kAccent : MixCol(kBorder, kBorderHi, hov);
+            dl->AddRectFilled(p, p2, ColA(fill, alpha), 12.0f * scale_);
+            dl->AddRect(p, p2, ColA(border, alpha), 12.0f * scale_, 0, 1.0f);
+            icons::DrawCentered(dl, icons::kMonitor, ImVec2(p.x + btnW * 0.5f, p.y + 28.0f * scale_), 24.0f * scale_,
+                                ColA(selected ? kTextBright : kMuted, alpha));
+            const std::string shown = CutText(T(resIds[i]), btnW - 12.0f * scale_, font, fs);
+            const float tw = TxtWidth(shown, font, fs);
+            dl->AddText(font, fs, ImVec2(std::floor(p.x + (btnW - tw) * 0.5f), std::floor(p.y + cardH - 24.0f * scale_)),
+                        ColA(selected ? kTextBright : kText, alpha), shown.c_str());
+            if (clicked) {
+                if (cfg.setupMonitor != i) {
+                    cfg.setupMonitor = i;
+                    cfg.box = DefaultScanBoxForMonitor(i);
+                    ClampConfig(cfg);
+                }
+                out.setupClick = true;
+            }
+        }
+        y += cardH + gap;
+        const float hzW = std::max(1.0f, (innerW - gap) * 0.5f);
+        const float hzH = 38.0f * scale_;
+        const Str hzIds[4] = {S_HZ_UNDER144, S_HZ_144, S_HZ_240, S_HZ_360};
+        for (int i = 0; i < 4; ++i) {
+            const int row = i / 2;
+            const int col = i % 2;
+            char id[24]{};
+            std::snprintf(id, sizeof(id), "##hz%d", i);
+            ImGui::SetCursorScreenPos(ImVec2(innerX + static_cast<float>(col) * (hzW + gap), y + static_cast<float>(row) * (hzH + gap)));
+            const std::string full = T(hzIds[i]);
+            const std::string shown = CutText(full, hzW - 40.0f * scale_, font, fs * 0.95f);
+            const bool selected = cfg.setupRefresh == i;
+            bool hov = false;
+            if (AnimButton(id, shown.c_str(), nullptr, selected ? icons::kCheck : nullptr, ImVec2(hzW, hzH),
+                           selected ? 3 : 0, dt, false, full.c_str(), &hov)) {
+                cfg.setupRefresh = i;
+                out.setupClick = true;
+            }
+            if (hov) buttonHovered = true;
+        }
+        y += 2.0f * hzH + gap + 8.0f * scale_;
+        const int scanMs = ScanMsForRefreshChoice(cfg.setupRefresh);
+        const std::string hint = FmtInt2(S_SCAN_HINT, ScanHzForMs(scanMs), ScanHzForMs(scanMs));
+        dl->AddText(font, fs * 0.95f, ImVec2(std::floor(innerX + 2.0f * scale_), std::floor(y)),
+                    ColA(kMuted, alpha), CutText(hint, innerW - 8.0f * scale_, font, fs * 0.95f).c_str());
+        ImGui::SetCursorScreenPos(innerStart);
     } else if (step == kTutorialKeybinds) {
         float y = drawPageTitle(S_TUTORIAL_KEYS_TITLE,
                                 cfg.tutorialDevice == 1 ? S_TUT_KEYS_PAD_BODY : S_TUTORIAL_KEYS_BODY, true);
@@ -449,17 +510,29 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             if (driverReady) {
                 ImGui::TextColored(kGreen, "%s", T(S_VIGEM_OK));
             } else {
-                ImGui::TextColored(kAmber, "%s", T(S_TUT_DRIVER_PROMPT));
-                ImGui::TextColored(kMuted, "%s", T(S_VIGEM_MISSING));
+                ImGui::TextColored(kBad, "%s", T(S_DRIVER_TITLE));
+                ImGui::TextColored(kMuted, "%s", T(S_DRIVER_HOWTO));
             }
             ImGui::PopTextWrapPos();
-            y = ImGui::GetItemRectMax().y + 8.0f * scale_;
+            y = ImGui::GetItemRectMax().y + 6.0f * scale_;
+            if (!driverReady) {
+                ImGui::SetCursorScreenPos(ImVec2(innerX, y));
+                bool hov = false;
+                if (AnimButton("##setup_driver", T(S_DRIVER_INSTALL), icons::kDownload, nullptr,
+                               ImVec2(std::min(innerW, 200.0f * scale_), 30.0f * scale_), 1, dt, false, nullptr, &hov)) {
+                    out.openDriverPage = true;
+                }
+                if (hov) buttonHovered = true;
+                y += 36.0f * scale_;
+            } else {
+                y += 4.0f * scale_;
+            }
         }
         ImGui::SetCursorScreenPos(ImVec2(innerX, y));
-        DrawKeybindRow(cfg, T(S_SHOOT_KEY), cfg.shootKey, 0, false, in);
-        DrawKeybindRow(cfg, T(S_WALL_KEY), cfg.wallKey, 1, false, in);
-        DrawKeybindRow(cfg, T(S_PLACE_KEY), cfg.placeKey, 2, false, in);
-        DrawKeybindRow(cfg, T(S_PUMP_KEY), cfg.pumpKey, 3, false, in);
+        DrawKeybindRow(cfg, T(S_SHOOT_KEY), cfg.shootKey, 0, false, in, true, nullptr, icons::kCrosshair);
+        DrawKeybindRow(cfg, T(S_WALL_KEY), cfg.wallKey, 1, false, in, true, nullptr, icons::kBrickWall);
+        DrawKeybindRow(cfg, T(S_PLACE_KEY), cfg.placeKey, 2, false, in, true, nullptr, icons::kPointer);
+        DrawKeybindRow(cfg, T(S_PUMP_KEY), cfg.pumpKey, 3, false, in, true, nullptr, icons::kZap);
     } else if (step == kTutorialBuild || step == kTutorialFullPos || step == kTutorialHalfPos) {
         Str titleId = S_TUT_BUILD_TITLE;
         Str bodyId = S_TUT_BUILD_BODY;

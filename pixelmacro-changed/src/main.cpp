@@ -36,6 +36,8 @@
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <initializer_list>
 #include <iterator>
 #include <memory>
@@ -1356,14 +1358,152 @@ void PlayCaptureSound() { PlayUiSound(2); }
 
 // UI sound volume in percent, copied from the saved settings every tick.
 std::atomic<int> g_uiSoundVolume{kDefaultUiVolume};
+std::atomic<bool> g_hoverSoundEnabled{true};
+
+namespace {
+
+// User sounds: WAV files from the user's sounds folder, matched by file name.
+// 0 = click sounds, 1 = hover sounds.
+struct UserSoundSource {
+    std::vector<unsigned char> raw;
+    bool present = false;
+};
+UserSoundSource g_userSource[2];
+
+bool ContainsNoCase(const std::wstring& text, const wchar_t* needle) {
+    std::wstring lower = text;
+    for (auto& c : lower) c = static_cast<wchar_t>(towlower(c));
+    std::wstring n = needle;
+    for (auto& c : n) c = static_cast<wchar_t>(towlower(c));
+    return lower.find(n) != std::wstring::npos;
+}
+
+bool ReadWholeFile(const std::filesystem::path& path, std::vector<unsigned char>& out) {
+    std::ifstream file(path, std::ios::binary);
+    if (!file) return false;
+    file.seekg(0, std::ios::end);
+    const std::streamoff size = file.tellg();
+    if (size < 44 || size > 8 * 1024 * 1024) return false;
+    file.seekg(0, std::ios::beg);
+    out.resize(static_cast<size_t>(size));
+    file.read(reinterpret_cast<char*>(out.data()), size);
+    return static_cast<bool>(file);
+}
+
+// Looks for a WAV whose file name contains `keyword` in the user's sounds
+// folders: %USERPROFILE%\Downloads\sounds, the exe's sounds folder, then
+// %LOCALAPPDATA%\PixelMacro\sounds. Exact names like hover.wav win.
+bool FindUserSound(const wchar_t* keyword, std::vector<unsigned char>& out) {
+    std::vector<std::filesystem::path> dirs;
+    wchar_t buffer[MAX_PATH]{};
+    if (GetEnvironmentVariableW(L"USERPROFILE", buffer, MAX_PATH) > 0) {
+        dirs.push_back(std::filesystem::path(buffer) / L"Downloads" / L"sounds");
+    }
+    wchar_t exe[MAX_PATH]{};
+    if (GetModuleFileNameW(nullptr, exe, MAX_PATH) > 0) {
+        dirs.push_back(std::filesystem::path(exe).parent_path() / L"sounds");
+    }
+    if (GetEnvironmentVariableW(L"LOCALAPPDATA", buffer, MAX_PATH) > 0) {
+        dirs.push_back(std::filesystem::path(buffer) / L"PixelMacro" / L"sounds");
+    }
+    for (const auto& dir : dirs) {
+        std::error_code ec;
+        if (!std::filesystem::is_directory(dir, ec)) continue;
+        std::vector<std::filesystem::path> matches;
+        for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+            if (ec) break;
+            const auto& p = entry.path();
+            if (!p.has_extension() || !ContainsNoCase(p.extension().wstring(), L".wav")) continue;
+            if (ContainsNoCase(p.filename().wstring(), keyword)) matches.push_back(p);
+        }
+        if (matches.empty()) continue;
+        std::sort(matches.begin(), matches.end(),
+                  [](const std::filesystem::path& a, const std::filesystem::path& b) {
+                      return a.filename().wstring().size() < b.filename().wstring().size() ||
+                             (a.filename().wstring().size() == b.filename().wstring().size() &&
+                              a.filename().wstring() < b.filename().wstring());
+                  });
+        for (const auto& m : matches) {
+            out.clear();
+            if (ReadWholeFile(m, out)) return true;
+        }
+    }
+    return false;
+}
+
+// Scales the PCM samples of a WAV file in memory (8, 16 or 24 bit PCM).
+void ScaleWav(std::vector<unsigned char>& wav, float gain) {
+    if (wav.size() < 44) return;
+    if (std::memcmp(wav.data(), "RIFF", 4) != 0 || std::memcmp(wav.data() + 8, "WAVE", 4) != 0) return;
+    auto u16 = [&wav](size_t at) -> unsigned int { return wav[at] | (static_cast<unsigned int>(wav[at + 1]) << 8); };
+    auto u32 = [&wav](size_t at) -> unsigned int {
+        return wav[at] | (static_cast<unsigned int>(wav[at + 1]) << 8) | (static_cast<unsigned int>(wav[at + 2]) << 16) |
+               (static_cast<unsigned int>(wav[at + 3]) << 24);
+    };
+    unsigned int format = 0, bits = 0;
+    size_t pos = 12;
+    while (pos + 8 <= wav.size()) {
+        const unsigned int size = u32(pos + 4);
+        if (std::memcmp(wav.data() + pos, "fmt ", 4) == 0 && pos + 24 <= wav.size()) {
+            format = u16(pos + 8);
+            bits = u16(pos + 22);
+        } else if (std::memcmp(wav.data() + pos, "data", 4) == 0) {
+            if (format != 1) return; // only uncompressed PCM is scaled
+            const size_t begin = pos + 8;
+            const size_t end = std::min(wav.size(), begin + static_cast<size_t>(size));
+            if (bits == 16) {
+                for (size_t i = begin; i + 2 <= end; i += 2) {
+                    const int v = static_cast<short>(u16(i));
+                    const int scaled = std::clamp(static_cast<int>(std::lround(v * gain)), -32768, 32767);
+                    wav[i] = static_cast<unsigned char>(scaled & 0xFF);
+                    wav[i + 1] = static_cast<unsigned char>((scaled >> 8) & 0xFF);
+                }
+            } else if (bits == 8) {
+                for (size_t i = begin; i < end; ++i) {
+                    const int v = static_cast<int>(wav[i]) - 128;
+                    const int scaled = std::clamp(128 + static_cast<int>(std::lround(v * gain)), 0, 255);
+                    wav[i] = static_cast<unsigned char>(scaled);
+                }
+            } else if (bits == 24) {
+                for (size_t i = begin; i + 3 <= end; i += 3) {
+                    int v = wav[i] | (wav[i + 1] << 8) | (wav[i + 2] << 16);
+                    if (v & 0x800000) v |= ~0xFFFFFF;
+                    const int scaled = std::clamp(static_cast<int>(std::lround(v * gain)), -8388608, 8388607);
+                    wav[i] = static_cast<unsigned char>(scaled & 0xFF);
+                    wav[i + 1] = static_cast<unsigned char>((scaled >> 8) & 0xFF);
+                    wav[i + 2] = static_cast<unsigned char>((scaled >> 16) & 0xFF);
+                }
+            }
+            return;
+        }
+        pos += 8 + static_cast<size_t>(size) + (size & 1u);
+    }
+}
+
+} // namespace
+
+// Re-reads the user's own click and hover WAV files. Called at start and
+// again now and then, so files added while the app runs are picked up.
+void ReloadUserSounds() {
+    for (int i = 0; i < 2; ++i) {
+        g_userSource[i].raw.clear();
+        g_userSource[i].present = false;
+        std::vector<unsigned char> raw;
+        const wchar_t* keyword = i == 0 ? L"click" : L"hover";
+        if (FindUserSound(keyword, raw)) {
+            g_userSource[i].raw = std::move(raw);
+            g_userSource[i].present = true;
+        }
+    }
+}
 
 // UI sounds: short, soft chimes built into the app (no external file).
-// 0 tap, 1 next (two-note), 2 scan blip, 3 success (C-E-G), 4 soft not-found,
-// 5 finish (C-E-G-C). The notes sit in a low, warm register (392-1047 Hz)
-// with a gentle second harmonic and a smooth raised-cosine attack/release so
-// every note starts and ends at exactly zero. No click, no squeak. Volume is
-// baked in per buffer; a small pool keeps buffers alive while they play so a
-// running sound is never overwritten in memory.
+// 0 tap/click, 1 next (two-note), 2 scan blip, 3 success (C-E-G), 4 soft
+// not-found, 5 finish (C-E-G-C), 6 soft hover. The click (0) and hover (6)
+// play the user's own WAV files when present; otherwise these built-in tones
+// play. Every note starts and ends at exactly zero: no click, no static.
+// Mono 16-bit PCM at 44.1 kHz. Volume is baked in per buffer; a small pool
+// keeps buffers alive while they play so a running sound is never overwritten.
 void PlayUiSound(int kind) {
     struct Note {
         double freq;
@@ -1376,36 +1516,49 @@ void PlayUiSound(int kind) {
         int count;
         int totalMs;
     };
-    static const Note n0[] = {{523.25, 0.0, 55.0, 0.20}};
+    static const Note n0[] = {{523.25, 0.0, 55.0, 0.18}};
     static const Note n1[] = {{659.25, 0.0, 110.0, 0.22}, {783.99, 70.0, 180.0, 0.22}};
     static const Note n2[] = {{440.0, 0.0, 70.0, 0.20}, {587.33, 50.0, 100.0, 0.18}};
     static const Note n3[] = {{523.25, 0.0, 120.0, 0.22}, {659.25, 80.0, 140.0, 0.22}, {783.99, 160.0, 220.0, 0.22}};
     static const Note n4[] = {{392.0, 0.0, 130.0, 0.20}, {329.63, 110.0, 190.0, 0.20}};
     static const Note n5[] = {{523.25, 0.0, 150.0, 0.22}, {659.25, 120.0, 160.0, 0.22}, {783.99, 240.0, 180.0, 0.22},
                               {1046.5, 360.0, 320.0, 0.22}};
-    static const SoundDef defs[6] = {{n0, 1, 70}, {n1, 2, 260}, {n2, 2, 160}, {n3, 3, 390}, {n4, 2, 310}, {n5, 4, 700}};
+    static const Note n6[] = {{830.61, 0.0, 36.0, 0.10}};
+    static const SoundDef defs[7] = {{n0, 1, 70},  {n1, 2, 260}, {n2, 2, 160}, {n3, 3, 390},
+                                     {n4, 2, 310}, {n5, 4, 700}, {n6, 1, 52}};
     struct Bank {
         float gain = -1.0f;
         unsigned long long lastUsed = 0;
-        std::vector<unsigned char> wav[6];
+        std::vector<unsigned char> wav[7];
     };
     static std::vector<std::unique_ptr<Bank>> banks;
-    const int idx = std::clamp(kind, 0, 5);
+    const int idx = std::clamp(kind, 0, 6);
+    if (idx == 6 && !g_hoverSoundEnabled.load()) return;
     const float volume = static_cast<float>(std::clamp(g_uiSoundVolume.load(), 0, 100)) / 100.0f;
     if (volume <= 0.001f) return;
-    const float gain = 0.85f * volume;
+    const float baseGain = (idx == 0 || idx == 6) ? 0.55f : 0.80f;
+    const float gain = baseGain * volume;
     Bank* bank = nullptr;
     if (!banks.empty() && banks.back()->gain == gain) bank = banks.back().get();
     if (bank == nullptr) {
         auto fresh = std::make_unique<Bank>();
         fresh->gain = gain;
         const int rate = 44100;
-        for (int k = 0; k < 6; ++k) {
-            const SoundDef& def = defs[k];
+        for (int k = 0; k < 7; ++k) {
+            const bool userKind = (k == 0 && g_userSource[0].present) || (k == 6 && g_userSource[1].present);
             std::vector<unsigned char>& out = fresh->wav[k];
+            if (userKind) {
+                const int slot = k == 0 ? 0 : 1;
+                const float kindGain = ((k == 0 || k == 6) ? 0.55f : 0.80f) * volume;
+                out = g_userSource[slot].raw;
+                ScaleWav(out, kindGain);
+                continue;
+            }
+            const float kindGain = ((k == 0 || k == 6) ? 0.55f : 0.80f) * volume;
+            const SoundDef& def = defs[k];
+            // Mono 16-bit PCM: `count` samples, 2 bytes each.
             const int count = rate * def.totalMs / 1000;
-            const int samples = count * 2;
-            out.assign(44 + static_cast<size_t>(samples), 0);
+            out.assign(static_cast<size_t>(44 + count * 2), 0);
             auto put16 = [](unsigned char* p, unsigned int v) {
                 p[0] = static_cast<unsigned char>(v & 0xFF);
                 p[1] = static_cast<unsigned char>((v >> 8) & 0xFF);
@@ -1417,7 +1570,7 @@ void PlayUiSound(int kind) {
                 p[3] = static_cast<unsigned char>((v >> 24) & 0xFF);
             };
             unsigned char* h = out.data();
-            const unsigned int dataBytes = static_cast<unsigned int>(samples * 2);
+            const unsigned int dataBytes = static_cast<unsigned int>(count * 2);
             std::memcpy(h, "RIFF", 4);
             put32(h + 4, 36 + dataBytes);
             std::memcpy(h + 8, "WAVEfmt ", 8);
@@ -1452,11 +1605,12 @@ void PlayUiSound(int kind) {
                 }
                 // Soft limiter rounds the sum instead of clipping it.
                 const double shaped = std::tanh(v * 1.15) / 1.15;
-                // Extra 4 ms fade at both ends of the whole clip.
+                // Extra 4 ms fade at both ends of the whole clip, so the very
+                // first and very last sample are exact digital silence.
                 double clip = 1.0;
                 if (i < fade) clip = static_cast<double>(i) / fade;
                 if (i >= count - fade) clip = static_cast<double>(count - 1 - i) / fade;
-                const int sv = static_cast<int>(std::clamp(shaped * gain * clip, -1.0, 1.0) * 32767.0);
+                const int sv = static_cast<int>(std::clamp(shaped * kindGain * clip, -1.0, 1.0) * 32767.0);
                 put16(pcm + i * 2, static_cast<unsigned int>(sv & 0xFFFF));
             }
         }
@@ -1624,8 +1778,8 @@ void App::StartSetupStep(int step) {
         SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
         const int workW = std::max(240, static_cast<int>(work.right - work.left));
         const int workH = std::max(240, static_cast<int>(work.bottom - work.top));
-        const int bw = std::min(workW, static_cast<int>(std::lround(380.0 * scale_)));
-        const int bh = std::min(workH, static_cast<int>(std::lround(200.0 * scale_)));
+        const int bw = std::min(workW, static_cast<int>(std::lround(520.0 * scale_)));
+        const int bh = std::min(workH, static_cast<int>(std::lround(260.0 * scale_)));
         const int cx = static_cast<int>(work.left) + workW / 2;
         const int cy = static_cast<int>(work.top) + workH / 2;
         cfg_.analyzerBox = RECT{cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2};
@@ -1754,7 +1908,7 @@ void App::ApplyBestSettings() {
     cfg_.pumpAfterKill = true;
     cfg_.pumpDelayMs = kDefaultPumpDelayMs;
     cfg_.wallDelayMs = kDefaultWallDelayMs;
-    cfg_.scanIntervalMs = kDefaultScanIntervalMs;
+    cfg_.scanIntervalMs = ScanMsForRefreshChoice(cfg_.setupRefresh);
     SaveConfig(false);
 }
 
@@ -2070,6 +2224,9 @@ void App::ApplyGuiOutputs(const GuiOutputs& outputs) {
     if (outputs.applyUpdate) ApplyUpdateNow();
     if (outputs.downloadHidden) StartHiddenDownload();
     if (outputs.openHidden) OpenHiddenApp();
+    if (outputs.openDriverPage) {
+        ShellExecuteW(nullptr, L"open", L"https://github.com/nefarius/ViGEmBus/releases", nullptr, nullptr, SW_SHOWNORMAL);
+    }
 #endif
     if (outputs.toggleInvis) {
         ToggleInvis();
@@ -2152,7 +2309,7 @@ void App::UpdateScanBox() {
             const RECT& liveBox = analyzerBox_.Box();
             if (liveBox.right > liveBox.left && liveBox.bottom > liveBox.top) cfg_.analyzerBox = liveBox;
         }
-        analyzerBox_.Update(cfg_.analyzerBox, scale_, RGB(255, 40, 40), 3);
+        analyzerBox_.Update(cfg_.analyzerBox, scale_, RGB(255, 40, 40), 2);
         analyzerBox_.SetVisible(true);
     } else {
         analyzerBox_.SetVisible(false);
@@ -2224,6 +2381,12 @@ void App::Tick() {
     }
     license_.Heartbeat();
     g_uiSoundVolume.store(cfg_.uiVolume);
+    g_hoverSoundEnabled.store(cfg_.hoverSound);
+    {
+        static int soundScanTicks = 0;
+        if (soundScanTicks == 0 || soundScanTicks % 600 == 0) ReloadUserSounds();
+        ++soundScanTicks;
+    }
 
     // Release unused pages now and then. Keeps idle RAM low while the private
     // commit and the hot render path stay untouched. One early trim after start

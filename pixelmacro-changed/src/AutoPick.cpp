@@ -17,8 +17,12 @@ enum class BarKind { None, Green, Orange };
 // Health bar colours: bright green at full HP, orange at lower HP. Tuned so
 // the game's green/orange bars match while grey walls and UI stay out.
 BarKind KindOf(std::uint8_t r, std::uint8_t g, std::uint8_t b) {
-    if (g >= 120 && g - r >= 40 && g - b >= 40) return BarKind::Green;
-    if (r >= 170 && g >= 70 && g <= 205 && r - g >= 45 && g - b >= 45 && r - b >= 110) return BarKind::Orange;
+    if (g >= 115 && g - r >= 35 && g - b >= 35) return BarKind::Green;
+    // The orange health bar (damaged wall) ranges from bright amber to deep
+    // orange depending on lighting, so the window is wider than before.
+    if (r >= 150 && g >= 65 && g <= 215 && r - g >= 35 && g - b >= 35 && r - b >= 90 && r >= g) {
+        return BarKind::Orange;
+    }
     return BarKind::None;
 }
 
@@ -55,7 +59,11 @@ bool DetectHealthBar(const std::uint8_t* pixels, int width, int height, int stri
         if (roiX1 - roiX0 < 2 || roiY1 - roiY0 < 2) return false;
     }
 
-    const int minRun = std::max(16, width / 45);
+    const int minRun = std::max(12, width / 80);
+    // The HP numbers and the thin separator are drawn over the bar, splitting
+    // its colour into short pieces. A run may bridge a small neutral gap (white
+    // text, dark separator or their anti-aliased edge) up to this width.
+    const int maxGap = std::clamp(width / 45, 12, 64);
     const int maxBarH = std::clamp(height / 8, 12, 80);
 
     std::vector<Bar> bars;
@@ -77,6 +85,33 @@ bool DetectHealthBar(const std::uint8_t* pixels, int width, int height, int stri
                 if (KindOf(q[2], q[1], q[0]) != kind) break;
                 ++x;
             }
+            // Gap-tolerant merge for the orange bar: bridge neutral pixels
+            // (HP text over the bar, separator line) into the next orange run.
+            if (kind == BarKind::Orange) {
+                for (;;) {
+                    int g = x;
+                    while (g < roiX1 && g - x < maxGap) {
+                        const std::uint8_t* q = row + static_cast<std::size_t>(g) * 4u;
+                        const BarKind bridge = KindOf(q[2], q[1], q[0]);
+                        if (bridge == BarKind::Orange) break;
+                        if (bridge != BarKind::None) { g = x; break; }
+                        const int rr = q[2], gg = q[1], bb = q[0];
+                        const int mn = std::min(rr, std::min(gg, bb));
+                        const int mx = std::max(rr, std::max(gg, bb));
+                        if (mx - mn > 110) { g = x; break; } // a different colour: not text
+                        ++g;
+                    }
+                    if (g >= roiX1 || g - x >= maxGap) break;
+                    const std::uint8_t* q = row + static_cast<std::size_t>(g) * 4u;
+                    if (KindOf(q[2], q[1], q[0]) != BarKind::Orange) break;
+                    while (g < roiX1) {
+                        const std::uint8_t* r2 = row + static_cast<std::size_t>(g) * 4u;
+                        if (KindOf(r2[2], r2[1], r2[0]) != BarKind::Orange) break;
+                        ++g;
+                    }
+                    x = g;
+                }
+            }
             const int runEnd = x;
             if (runEnd - runStart < minRun) continue;
 
@@ -86,7 +121,7 @@ bool DetectHealthBar(const std::uint8_t* pixels, int width, int height, int stri
             for (Bar& bar : bars) {
                 if (bar.kind != kind || bar.lastRow != y - 1) continue;
                 if (bar.height() >= maxBarH) continue;
-                if (std::abs(bar.left - runStart) > 6 || std::abs(bar.right - runEnd) > 8) continue;
+                if (std::abs(bar.left - runStart) > 10 || std::abs(bar.right - runEnd) > 14) continue;
                 match = &bar;
                 break;
             }
@@ -112,7 +147,7 @@ bool DetectHealthBar(const std::uint8_t* pixels, int width, int height, int stri
         const int w = bar.width();
         const int h = bar.height();
         if (h < kAutoPickOffsetY + 1) continue;               // must contain the offset pixel
-        if (w < minRun || w < h * 2) continue;                // a horizontal bar, not a block
+        if (w < minRun || w * 2 < h * 3) continue;            // a horizontal bar, not a block
         if (w > (roiX1 - roiX0) * 95 / 100) continue;         // not a full-width UI strip
         const long long area = static_cast<long long>(w) * h;
         if (area > bestArea) {
