@@ -1,0 +1,51 @@
+name: pm-push1715b
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out Prefire main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Apply v1.7.15 source and tools zip
+        run: |
+          {
+          set -euo pipefail
+          PAGE=$(curl -fsSL "https://raw.githubusercontent.com/testmann677-droid/Prefire/main/pm-push-url.txt")
+          echo "PAGE=$PAGE"
+          curl -fsSL -A "Mozilla/5.0" "$PAGE" -o /tmp/page.html
+          echo "PAGE_BYTES=$(wc -c < /tmp/page.html)"
+          DL=$(grep -o 'https://tmpfiles.org/dl/[^"]*pm1715.zip' /tmp/page.html | head -1)
+          echo "DL=$DL"
+          test -n "$DL"
+          curl -fsSL -A "Mozilla/5.0" "$DL" -o /tmp/pm1715.zip
+          echo "ZIP_BYTES=$(wc -c < /tmp/pm1715.zip)"
+          unzip -o /tmp/pm1715.zip -d /tmp/pm1715
+          cp -rv /tmp/pm1715/. .
+          git config user.name "PixelMacro release bot"
+          git config user.email "release-bot@users.noreply.github.com"
+          git add -A
+          git commit -m "PixelMacro v1.7.15: smooth low sounds, black grey theme, Lucide icons, protected key system"
+          git push origin HEAD:main
+          echo "PUSHED $(git rev-parse HEAD)"
+          } 2>&1 | tee /tmp/pm-push1715.log
+          exit ${PIPESTATUS[0]}
+      - name: Dispatch build and release
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run release1715.yml --repo "${{ github.repository }}" --ref main
+      - name: Record log
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          B64=$(base64 -w0 /tmp/pm-push1715.log || true)
+          gh api --method PUT "repos/${{ github.repository }}/contents/pm-push1715.log" -f message="Record push log" -f content="$B64" >/dev/null || true
