@@ -855,7 +855,7 @@ void TestUpdate(Report& report) {
     UpdateInfo bad;
     report.Check("update_parse_release_no_asset_fails",
                  !ParseLatestReleaseJson("{\"tag_name\":\"v1.7.4\",\"assets\":[]}", bad));
-    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.11",
+    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.12",
                  std::string("version=") + CurrentVersion());
     report.Check("update_asset_names", ExeAssetName() == "PixelMacro.exe" && NewExeName() == "PixelMacro.new.exe",
                  ExeAssetName() + " " + NewExeName());
@@ -1380,8 +1380,8 @@ int RunConfigTest(const std::wstring& directory, const std::wstring& outputPath)
                      owner.hkArm == VK_F5 && owner.hkMenu == VK_F6 && owner.hkBox == VK_F7 &&
                          owner.hkPick1 == VK_F8 && owner.hkPick2 == VK_F9 && owner.hkHide == VK_F3 &&
                          owner.hkInvis == VK_F4 && owner.hkHudLock == VK_F10 && owner.hkAutoPick == VK_F1);
-        report.Check("owner_ini_saved_as_version_4",
-                     save(owner) && fileText().find("Version=4") != std::string::npos &&
+        report.Check("owner_ini_saved_as_version_5",
+                     save(owner) && fileText().find("Version=5") != std::string::npos &&
                          fileText().find("StairKey=") != std::string::npos);
         AppConfig reload;
         loadFresh(reload);

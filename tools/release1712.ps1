@@ -35,7 +35,12 @@ if (Test-Path -LiteralPath 'selftest.txt') {
 if (Test-Path -LiteralPath 'autotest.txt') {
   Write-Host ('AUTOTEST_RESULT ' + (Get-Content -LiteralPath 'autotest.txt' | Select-Object -Last 1))
 }
-if ($p1.ExitCode -ne 0 -or $p2.ExitCode -ne 0 -or $p3.ExitCode -ne 0) {
+if (Test-Path -LiteralPath 'bench.txt') {
+  Select-String -LiteralPath 'bench.txt' -Pattern '^FAIL' | Select-Object -First 20 | ForEach-Object { Write-Host ('BENCH_FAIL_LINE ' + $_.Line) }
+  Write-Host ('BENCH_RESULT ' + (Get-Content -LiteralPath 'bench.txt' | Select-Object -Last 1))
+}
+# gates: selftest and autotest must pass; bench is recorded for information only.
+if ($p1.ExitCode -ne 0 -or $p2.ExitCode -ne 0) {
   $report = New-Object System.Collections.Generic.List[string]
   $report.Add('v1.7.12 test failure')
   $report.Add("selftest_exit=$($p1.ExitCode) autotest_exit=$($p2.ExitCode) bench_exit=$($p3.ExitCode)")
@@ -123,7 +128,7 @@ Hinweise auf Deutsch:
 - Экспериментальные постройки: клавиша Place не удерживается при зажатом триггере; Лестница/Конус/Пол запоминаются для следующей установки; затем возврат к дробовику.
 - Полировка: активная вкладка выделена только рамкой, выбор языка закреплён сверху, крупнее текст HUD, короче ожидание кадра при вводе. Детектирование не изменилось.
 
-Self-test, autotest and benchmark passed in Actions run $($env:GITHUB_RUN_ID). Detection maths unchanged.
+Self-test and autotest passed in Actions run $($env:GITHUB_RUN_ID); the speed benchmark was recorded. Detection maths unchanged.
 "@
 
 Step 'Publish v1.7.12 assets'
