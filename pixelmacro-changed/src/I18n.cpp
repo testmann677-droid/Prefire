@@ -252,12 +252,12 @@ const char* kEn[] = {
     "Your key is active. Time left:",
     "%d days  %d hours  %d min",
     "Lifetime access",
-    "Step 1: Build two walls",
+    "Build two walls",
     "Build two walls next to each other and break the second one.",
-    "Step 2: Full health wall",
-    "Build a full health wall and keep it inside the box.",
-    "Step 3: Damaged wall",
-    "Hit the wall once with your pickaxe and keep it inside the box.",
+    "Full health wall",
+    "Put the red box on the green health bar, like in the picture.",
+    "Damaged wall",
+    "Hit the wall once with your pickaxe. Then put the red box on the orange health bar, like in the picture.",
     "Press Enter to scan",
     "Press the down arrow to scan",
     "Press R to rescan",
@@ -269,7 +269,14 @@ const char* kEn[] = {
     "Which controller do you use?",
     "Controller output needs the free ViGEmBus driver. Install it for full pad support.",
     "Virtual pad driver found.",
-    "Your best settings were applied. You can close this window."
+    "Your best settings were applied. You can close this window.",
+    "Skip tutorial",
+    "Press Enter to continue",
+    "Press the down arrow to continue",
+    "Scan the wall",
+    "Press Enter to scan. Keep the game in front. The window hides for a moment.",
+    "All set!",
+    "Your wall colours are set and the best settings are applied."
 };
 
 const char* kFr[] = {
@@ -512,12 +519,12 @@ const char* kFr[] = {
     "Votre clé est active. Temps restant :",
     "%d jours  %d heures  %d min",
     "Accès à vie",
-    "Étape 1 : Construisez deux murs",
+    "Construire deux murs",
     "Construisez deux murs côte à côte, puis cassez le deuxième.",
-    "Étape 2 : Mur à santé complète",
-    "Construisez un mur à santé complète et gardez-le dans le cadre.",
-    "Étape 3 : Mur endommagé",
-    "Frappez le mur une fois à la pioche et gardez-le dans le cadre.",
+    "Mur à santé complète",
+    "Placez le cadre rouge sur la barre de vie verte, comme sur l'image.",
+    "Mur endommagé",
+    "Frappez le mur une fois à la pioche. Placez ensuite le cadre rouge sur la barre de vie orange, comme sur l'image.",
     "Appuyez sur Entrée pour analyser",
     "Appuyez sur la flèche bas pour analyser",
     "Appuyez sur R pour relancer",
@@ -529,7 +536,14 @@ const char* kFr[] = {
     "Quelle manette utilisez-vous ?",
     "La sortie manette demande le pilote gratuit ViGEmBus. Installez-le pour une prise en charge complète.",
     "Pilote de manette virtuelle trouvé.",
-    "Vos meilleurs réglages ont été appliqués. Vous pouvez fermer cette fenêtre."
+    "Vos meilleurs réglages ont été appliqués. Vous pouvez fermer cette fenêtre.",
+    "Passer le tutoriel",
+    "Appuyez sur Entrée pour continuer",
+    "Appuyez sur la flèche bas pour continuer",
+    "Scanner le mur",
+    "Appuyez sur Entrée pour scanner. Gardez le jeu au premier plan. La fenêtre se cache un instant.",
+    "Tout est prêt !",
+    "Vos couleurs de mur sont réglées et les meilleurs réglages sont appliqués."
 };
 
 const char* kDe[] = {
@@ -772,12 +786,12 @@ const char* kDe[] = {
     "Dein Schlüssel ist aktiv. Restzeit:",
     "%d Tage  %d Stunden  %d Min",
     "Zugang auf Lebenszeit",
-    "Schritt 1: Baue zwei Wände",
+    "Zwei Wände bauen",
     "Baue zwei Wände nebeneinander und zerstöre die zweite.",
-    "Schritt 2: Wand mit voller Gesundheit",
-    "Baue eine Wand mit voller Gesundheit und halte sie im Rahmen.",
-    "Schritt 3: Beschädigte Wand",
-    "Schlage einmal mit der Spitzhacke auf die Wand und halte sie im Rahmen.",
+    "Wand mit voller Gesundheit",
+    "Lege den roten Rahmen auf die grüne Lebensanzeige, wie im Bild.",
+    "Beschädigte Wand",
+    "Schlage einmal mit der Spitzhacke auf die Wand. Lege dann den roten Rahmen auf die orange Lebensanzeige, wie im Bild.",
     "Drücke Enter zum Scannen",
     "Drücke die Pfeiltaste nach unten zum Scannen",
     "Drücke R zum erneuten Scannen",
@@ -789,7 +803,14 @@ const char* kDe[] = {
     "Welchen Controller benutzt du?",
     "Controller-Ausgabe braucht den kostenlosen ViGEmBus-Treiber. Installiere ihn für volle Unterstützung.",
     "Treiber für virtuellen Controller gefunden.",
-    "Deine besten Einstellungen wurden angewendet. Du kannst dieses Fenster schließen."
+    "Deine besten Einstellungen wurden angewendet. Du kannst dieses Fenster schließen.",
+    "Tutorial überspringen",
+    "Drücke Enter, um fortzufahren",
+    "Drücke die Pfeiltaste nach unten, um fortzufahren",
+    "Wand scannen",
+    "Drücke Enter zum Scannen. Halte das Spiel im Vordergrund. Das Fenster verschwindet kurz.",
+    "Alles bereit!",
+    "Deine Wandfarben sind gesetzt und die besten Einstellungen sind angewendet."
 };
 
 const char* kRu[] = {
@@ -1032,12 +1053,12 @@ const char* kRu[] = {
     "Ваш ключ активен. Осталось времени:",
     "%d дн.  %d ч.  %d мин",
     "Доступ навсегда",
-    "Шаг 1: Постройте две стены",
+    "Построить две стены",
     "Постройте две стены рядом и разрушьте вторую.",
-    "Шаг 2: Стена с полным здоровьем",
-    "Постройте стену с полным здоровьем и держите её в рамке.",
-    "Шаг 3: Повреждённая стена",
-    "Ударьте стену киркой один раз и держите её в рамке.",
+    "Стена с полным здоровьем",
+    "Поместите красную рамку на зелёную полосу здоровья, как на картинке.",
+    "Повреждённая стена",
+    "Ударьте стену киркой один раз. Затем поместите красную рамку на оранжевую полосу здоровья, как на картинке.",
     "Нажмите Enter для сканирования",
     "Нажмите стрелку вниз для сканирования",
     "Нажмите R для повторного сканирования",
@@ -1049,7 +1070,14 @@ const char* kRu[] = {
     "Какой у вас контроллер?",
     "Для вывода на контроллер нужен бесплатный драйвер ViGEmBus. Установите его для полной поддержки.",
     "Драйвер виртуального контроллера найден.",
-    "Лучшие настройки применены. Окно можно закрыть."
+    "Лучшие настройки применены. Окно можно закрыть.",
+    "Пропустить обучение",
+    "Нажмите Enter, чтобы продолжить",
+    "Нажмите стрелку вниз, чтобы продолжить",
+    "Сканировать стену",
+    "Нажмите Enter для сканирования. Держите игру на переднем плане. Окно исчезнет на миг.",
+    "Всё готово!",
+    "Цвета вашей стены заданы, лучшие настройки применены."
 };
 
 template <typename T, size_t N>
@@ -1106,12 +1134,12 @@ const LangTable kPl = Overrides({
     {S_TUT_CONGRATS_BODY, "Twój klucz jest aktywny. Pozostały czas:"},
     {S_TUT_CONGRATS_TIME, "%d dni  %d godz.  %d min"},
     {S_TUT_CONGRATS_LIFETIME, "Dostęp bezterminowy"},
-    {S_TUT_BUILD_TITLE, "Krok 1: Zbuduj dwie ściany"},
+    {S_TUT_BUILD_TITLE, "Zbuduj dwie ściany"},
     {S_TUT_BUILD_BODY, "Zbuduj dwie ściany obok siebie i zniszcz drugą."},
-    {S_TUT_FULL_TITLE, "Krok 2: Ściana z pełnym zdrowiem"},
-    {S_TUT_FULL_BODY, "Zbuduj ścianę z pełnym zdrowiem i trzymaj ją w ramce."},
-    {S_TUT_HALF_TITLE, "Krok 3: Uszkodzona ściana"},
-    {S_TUT_HALF_BODY, "Uderz ścianę kilofem raz i trzymaj ją w ramce."},
+    {S_TUT_FULL_TITLE, "Ściana z pełnym zdrowiem"},
+    {S_TUT_FULL_BODY, "Umieść czerwoną ramkę na zielonym pasku życia, jak na obrazku."},
+    {S_TUT_HALF_TITLE, "Uszkodzona ściana"},
+    {S_TUT_HALF_BODY, "Uderz ścianę raz kilofem. Następnie umieść czerwoną ramkę na pomarańczowym pasku życia, jak na obrazku."},
     {S_TUT_SCAN_KEY_KB, "Naciśnij Enter, aby skanować"},
     {S_TUT_SCAN_KEY_PAD, "Naciśnij strzałkę w dół, aby skanować"},
     {S_TUT_RESCAN_KEY, "Naciśnij R, aby skanować ponownie"},
@@ -1121,7 +1149,14 @@ const LangTable kPl = Overrides({
     {S_TUT_PAD_Q, "Którego kontrolera używasz?"},
     {S_TUT_DRIVER_PROMPT, "Wyjście na kontroler wymaga darmowego sterownika ViGEmBus. Zainstaluj go, aby mieć pełne wsparcie."},
     {S_TUT_DRIVER_READY, "Znaleziono sterownik wirtualnego pada."},
-    {S_TUT_SETTINGS_APPLIED, "Zastosowano najlepsze ustawienia. Możesz zamknąć to okno."}
+    {S_TUT_SETTINGS_APPLIED, "Zastosowano najlepsze ustawienia. Możesz zamknąć to okno."},
+    {S_TUT_SKIP, "Pomiń samouczek"},
+    {S_TUT_NEXT_KB, "Naciśnij Enter, aby przejść dalej"},
+    {S_TUT_NEXT_PAD, "Naciśnij strzałkę w dół, aby przejść dalej"},
+    {S_TUT_SCAN_TITLE, "Skanuj ścianę"},
+    {S_TUT_SCAN_BODY, "Naciśnij Enter, aby skanować. Trzymaj grę na pierwszym planie. Okno na chwilę się schowa."},
+    {S_TUT_DONE_TITLE, "Wszystko gotowe!"},
+    {S_TUT_DONE_BODY, "Kolory ścian są ustawione, a najlepsze ustawienia zastosowane."}
 });
 
 const LangTable kEs = Overrides({
@@ -1153,12 +1188,12 @@ const LangTable kEs = Overrides({
     {S_TUT_CONGRATS_BODY, "Tu clave está activa. Tiempo restante:"},
     {S_TUT_CONGRATS_TIME, "%d días  %d h  %d min"},
     {S_TUT_CONGRATS_LIFETIME, "Acceso de por vida"},
-    {S_TUT_BUILD_TITLE, "Paso 1: Construye dos paredes"},
+    {S_TUT_BUILD_TITLE, "Construye dos paredes"},
     {S_TUT_BUILD_BODY, "Construye dos paredes juntas y rompe la segunda."},
-    {S_TUT_FULL_TITLE, "Paso 2: Pared con salud completa"},
-    {S_TUT_FULL_BODY, "Construye una pared con salud completa y mantenla dentro del recuadro."},
-    {S_TUT_HALF_TITLE, "Paso 3: Pared dañada"},
-    {S_TUT_HALF_BODY, "Golpea la pared una vez con el pico y mantenla dentro del recuadro."},
+    {S_TUT_FULL_TITLE, "Pared con salud completa"},
+    {S_TUT_FULL_BODY, "Coloca el recuadro rojo sobre la barra de salud verde, como en la imagen."},
+    {S_TUT_HALF_TITLE, "Pared dañada"},
+    {S_TUT_HALF_BODY, "Golpea la pared una vez con el pico. Luego coloca el recuadro rojo sobre la barra de salud naranja, como en la imagen."},
     {S_TUT_SCAN_KEY_KB, "Pulsa Intro para escanear"},
     {S_TUT_SCAN_KEY_PAD, "Pulsa la flecha abajo para escanear"},
     {S_TUT_RESCAN_KEY, "Pulsa R para volver a escanear"},
@@ -1168,7 +1203,14 @@ const LangTable kEs = Overrides({
     {S_TUT_PAD_Q, "¿Qué mando usas?"},
     {S_TUT_DRIVER_PROMPT, "La salida de mando necesita el controlador gratuito ViGEmBus. Instálalo para tener soporte completo."},
     {S_TUT_DRIVER_READY, "Controlador de mando virtual encontrado."},
-    {S_TUT_SETTINGS_APPLIED, "Se aplicaron tus mejores ajustes. Puedes cerrar esta ventana."}
+    {S_TUT_SETTINGS_APPLIED, "Se aplicaron tus mejores ajustes. Puedes cerrar esta ventana."},
+    {S_TUT_SKIP, "Omitir tutorial"},
+    {S_TUT_NEXT_KB, "Pulsa Intro para continuar"},
+    {S_TUT_NEXT_PAD, "Pulsa la flecha abajo para continuar"},
+    {S_TUT_SCAN_TITLE, "Escanear la pared"},
+    {S_TUT_SCAN_BODY, "Pulsa Intro para escanear. Mantén el juego delante. La ventana se oculta un momento."},
+    {S_TUT_DONE_TITLE, "¡Todo listo!"},
+    {S_TUT_DONE_BODY, "Tus colores de pared están listos y se han aplicado los mejores ajustes."}
 });
 
 const LangTable kIt = Overrides({
@@ -1200,12 +1242,12 @@ const LangTable kIt = Overrides({
     {S_TUT_CONGRATS_BODY, "La tua chiave è attiva. Tempo rimasto:"},
     {S_TUT_CONGRATS_TIME, "%d giorni  %d ore  %d min"},
     {S_TUT_CONGRATS_LIFETIME, "Accesso a vita"},
-    {S_TUT_BUILD_TITLE, "Passo 1: Costruisci due muri"},
+    {S_TUT_BUILD_TITLE, "Costruisci due muri"},
     {S_TUT_BUILD_BODY, "Costruisci due muri uno accanto all'altro e rompi il secondo."},
-    {S_TUT_FULL_TITLE, "Passo 2: Muro con salute piena"},
-    {S_TUT_FULL_BODY, "Costruisci un muro con salute piena e tienilo dentro il riquadro."},
-    {S_TUT_HALF_TITLE, "Passo 3: Muro danneggiato"},
-    {S_TUT_HALF_BODY, "Colpisci il muro una volta con il piccone e tienilo dentro il riquadro."},
+    {S_TUT_FULL_TITLE, "Muro con salute piena"},
+    {S_TUT_FULL_BODY, "Metti il riquadro rosso sulla barra di salute verde, come nell'immagine."},
+    {S_TUT_HALF_TITLE, "Muro danneggiato"},
+    {S_TUT_HALF_BODY, "Colpisci il muro una volta con il piccone. Poi metti il riquadro rosso sulla barra di salute arancione, come nell'immagine."},
     {S_TUT_SCAN_KEY_KB, "Premi Invio per scansionare"},
     {S_TUT_SCAN_KEY_PAD, "Premi la freccia giù per scansionare"},
     {S_TUT_RESCAN_KEY, "Premi R per scansionare di nuovo"},
@@ -1215,7 +1257,14 @@ const LangTable kIt = Overrides({
     {S_TUT_PAD_Q, "Quale controller usi?"},
     {S_TUT_DRIVER_PROMPT, "L'uscita controller richiede il driver gratuito ViGEmBus. Installalo per il supporto completo."},
     {S_TUT_DRIVER_READY, "Driver del controller virtuale trovato."},
-    {S_TUT_SETTINGS_APPLIED, "Le tue impostazioni migliori sono state applicate. Puoi chiudere questa finestra."}
+    {S_TUT_SETTINGS_APPLIED, "Le tue impostazioni migliori sono state applicate. Puoi chiudere questa finestra."},
+    {S_TUT_SKIP, "Salta tutorial"},
+    {S_TUT_NEXT_KB, "Premi Invio per continuare"},
+    {S_TUT_NEXT_PAD, "Premi la freccia giù per continuare"},
+    {S_TUT_SCAN_TITLE, "Scansiona il muro"},
+    {S_TUT_SCAN_BODY, "Premi Invio per scansionare. Tieni il gioco in primo piano. La finestra si nasconde per un attimo."},
+    {S_TUT_DONE_TITLE, "Tutto pronto!"},
+    {S_TUT_DONE_BODY, "I colori dei muri sono impostati e le impostazioni migliori sono applicate."}
 });
 
 } // namespace

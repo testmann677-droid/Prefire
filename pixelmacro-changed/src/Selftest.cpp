@@ -218,7 +218,7 @@ void TestDefaults(Report& report) {
     report.Check("defaults_build_and_experimental",
                  cfg.stairKey == VK_XBUTTON1 && cfg.coneKey == 'E' && cfg.floorKey == 'F' &&
                      !cfg.experimentalBuilds && !cfg.secExperimental);
-    report.Check("defaults_scan_loop_faster_than_old_16ms", cfg.scanIntervalMs == 4 && cfg.scanIntervalMs < 16);
+    report.Check("defaults_scan_loop_faster_than_old_16ms", cfg.scanIntervalMs == 2 && cfg.scanIntervalMs < 16);
     report.Check("defaults_hotkeys",
                  cfg.hkArm == VK_F5 && cfg.hkMenu == VK_F6 && cfg.hkBox == VK_F7 &&
                      cfg.hkPick1 == VK_F8 && cfg.hkPick2 == VK_F9 && cfg.hkHide == VK_F3);
@@ -678,8 +678,9 @@ void TestSetupStrings(Report& report) {
     // walls, full health wall (picture 2), damaged wall (picture 3).
     report.Check("tutorial_step_order",
                  kTutorialIntro == 0 && kTutorialLanguage == 1 && kTutorialKeybinds == 2 &&
-                     kTutorialBuild == 3 && kTutorialDetect == 4 && kTutorialResult == 5 &&
-                     kTutorialSteps == 6);
+                     kTutorialBuild == 3 && kTutorialFullPos == 4 && kTutorialFullScan == 5 &&
+                     kTutorialHalfPos == 6 && kTutorialHalfScan == 7 && kTutorialDone == 8 &&
+                     kTutorialSteps == 9);
     report.Check("autopick_feedback_is_applied_word_only",
                  std::string(Tr(Lang::EN, S_SETUP_APPLIED)) == "Applied" &&
                      std::string(Tr(Lang::EN, S_NOTICE_AUTO_NO_BAR)).find("health") == std::string::npos &&
@@ -855,7 +856,7 @@ void TestUpdate(Report& report) {
     UpdateInfo bad;
     report.Check("update_parse_release_no_asset_fails",
                  !ParseLatestReleaseJson("{\"tag_name\":\"v1.7.4\",\"assets\":[]}", bad));
-    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.12",
+    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.13",
                  std::string("version=") + CurrentVersion());
     report.Check("update_asset_names", ExeAssetName() == "PixelMacro.exe" && NewExeName() == "PixelMacro.new.exe",
                  ExeAssetName() + " " + NewExeName());
@@ -1403,7 +1404,7 @@ int RunConfigTest(const std::wstring& directory, const std::wstring& outputPath)
                  loadedReset && SameSettings(afterReset, expected) &&
                      afterReset.shootKey == kDefaultShootKey && afterReset.wallKey == kDefaultWallKey &&
                      afterReset.placeKey == kDefaultPlaceKey && afterReset.pumpKey == kDefaultPumpKey &&
-                     !afterReset.target[0].set && !afterReset.target[1].set && afterReset.scanIntervalMs == 4 &&
+                     !afterReset.target[0].set && !afterReset.target[1].set && afterReset.scanIntervalMs == 2 &&
                      !afterReset.drawBox && afterReset.hkHide == kDefaultHkHide &&
                      afterReset.hkInvis == kDefaultHkInvis && afterReset.boxRoundness == 0 &&
                      afterReset.windowRounding == kDefaultWindowRounding && afterReset.trackerRounding == 0 &&

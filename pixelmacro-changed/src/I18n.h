@@ -264,6 +264,14 @@ enum Str : int {
     S_TUT_DRIVER_PROMPT,
     S_TUT_DRIVER_READY,
     S_TUT_SETTINGS_APPLIED,
+    // Tutorial v1.7.13: separate steps, skip at top right, icons, sounds
+    S_TUT_SKIP,
+    S_TUT_NEXT_KB,
+    S_TUT_NEXT_PAD,
+    S_TUT_SCAN_TITLE,
+    S_TUT_SCAN_BODY,
+    S_TUT_DONE_TITLE,
+    S_TUT_DONE_BODY,
 S_COUNT
 };
 

@@ -71,7 +71,7 @@ constexpr int kMinHudW = 280;
 constexpr int kMinHudH = 184;
 
 // Tighter scan loop for lower latency (was a fixed 16 ms).
-constexpr int kDefaultScanIntervalMs = 4;
+constexpr int kDefaultScanIntervalMs = 2; // 500 Hz
 constexpr int kMinScanIntervalMs = 1;
 constexpr int kMaxScanIntervalMs = 16;
 constexpr UINT kAcquireTimeoutMs = 1; // was 4 ms

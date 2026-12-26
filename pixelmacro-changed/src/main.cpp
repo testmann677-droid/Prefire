@@ -35,6 +35,7 @@
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
+#include <initializer_list>
 #include <iterator>
 #include <memory>
 #include <mutex>
@@ -340,6 +341,7 @@ private:
     int setupColor_ = 0;      // wall colour being detected in the tutorial
     bool setupPickQueued_ = false;
     long long setupStartMs_ = 0;
+    long long setupDoneMs_ = 0;     // time the scan result or the done card showed
     bool setupEnterPrev_ = false; // Enter key edge for the tutorial scan
     bool setupRPrev_ = false;     // R key edge for a rescan
     UINT setupPadMask_ = 0;       // pad buttons seen in the last tutorial tick
@@ -1369,18 +1371,21 @@ void PlayCaptureSound() {
     PlaySoundW(reinterpret_cast<LPCWSTR>(data), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
 }
 
-// Tutorial step sound: a soft short chime built into the app (no external
-// file). kind 0 = scan key blip, kind 1 = step done chime.
-void PlayTutorialSound(int kind) {
+// Tutorial and GUI sounds: short chimes built into the app (no external file).
+// 0 tap, 1 next (rising two-note ding), 2 scan blip, 3 success ding,
+// 4 soft not-found tone, 5 finish jingle.
+void PlayUiSound(int kind) {
     struct Note {
         double freq;
-        int startMs;
-        int durMs;
+        double startMs;
+        double durMs;
         double amp;
     };
-    static std::vector<unsigned char> wav[2];
-    if (wav[0].empty()) {
-        auto build = [](std::vector<unsigned char>& out, const std::vector<Note>& notes, int totalMs) {
+    static std::vector<unsigned char> wav[6];
+    static bool built = false;
+    if (!built) {
+        built = true;
+        auto build = [](std::vector<unsigned char>& out, std::initializer_list<Note> notes, int totalMs) {
             const int rate = 22050;
             const int count = rate * totalMs / 1000;
             const int samples = count * 2;
@@ -1414,21 +1419,30 @@ void PlayTutorialSound(int kind) {
                 const double ms = 1000.0 * static_cast<double>(i) / rate;
                 double v = 0.0;
                 for (const Note& n : notes) {
-                    const double t0 = static_cast<double>(n.startMs);
-                    if (ms < t0 || ms >= t0 + static_cast<double>(n.durMs)) continue;
+                    const double t0 = n.startMs;
+                    if (ms < t0 || ms >= t0 + n.durMs) continue;
                     const double t = (ms - t0) / 1000.0;
-                    const double local = (ms - t0) / static_cast<double>(n.durMs);
+                    const double local = (ms - t0) / n.durMs;
                     const double env = std::sin(3.14159265 * local);
-                    v += n.amp * env * std::sin(6.2831853 * n.freq * t);
+                    const double w = 6.2831853 * n.freq * t;
+                    v += n.amp * env * (std::sin(w) + 0.30 * std::sin(2.0 * w));
                 }
                 const int sv = static_cast<int>(std::clamp(v, -1.0, 1.0) * 32767.0);
                 put16(pcm + i * 2, static_cast<unsigned int>(sv & 0xFFFF));
             }
         };
-        build(wav[0], {{740.0, 0, 80, 0.20}}, 90);
-        build(wav[1], {{659.25, 0, 110, 0.24}, {987.77, 70, 160, 0.24}}, 240);
+        build(wav[0], {{740.0, 0.0, 30.0, 0.16}}, 40);
+        build(wav[1], {{987.77, 0.0, 70.0, 0.26}, {1318.51, 55.0, 140.0, 0.24}}, 200);
+        build(wav[2], {{587.33, 0.0, 45.0, 0.18}, {880.0, 40.0, 65.0, 0.16}}, 110);
+        build(wav[3], {{1318.51, 0.0, 85.0, 0.22}, {1661.22, 65.0, 95.0, 0.22}, {1975.53, 130.0, 180.0, 0.24}}, 320);
+        build(wav[4], {{392.0, 0.0, 90.0, 0.20}, {311.13, 95.0, 140.0, 0.20}}, 240);
+        build(wav[5],
+              {{1318.51, 0.0, 80.0, 0.22}, {1661.22, 75.0, 90.0, 0.22}, {1975.53, 150.0, 105.0, 0.22},
+               {2637.02, 230.0, 280.0, 0.24}},
+              520);
     }
-    const int idx = kind == 1 ? 1 : 0;
+    const int idx = std::clamp(kind, 0, 5);
+    if (wav[idx].empty()) return;
     PlaySoundW(reinterpret_cast<LPCWSTR>(wav[idx].data()), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
 }
 
@@ -1562,41 +1576,60 @@ void App::CloseAnalyzer() {
     SaveConfig(false);
 }
 
-// Tutorial step start. Step 3 (Auto detect) starts the automatic wall colour
-// detection; every other step only shows its text and controls.
+// Tutorial step start. Every step is its own page; Enter (pad: down arrow)
+// moves on. The Full position page starts the red box centred on the work
+// area so it can be dragged onto the health bar, as in picture 2.
 void App::StartSetupStep(int step) {
     setupStep_ = std::clamp(step, 0, kTutorialSteps - 1);
-    setupStatus_ = 0; // waiting for Enter
+    setupStatus_ = 0;
     setupFound_[0] = setupFound_[1] = false;
-    setupColor_ = (setupStep_ == kTutorialResult) ? 1 : 0;
+    setupColor_ = (setupStep_ == kTutorialHalfScan) ? 1 : 0;
     setupPickQueued_ = false;
+    setupDoneMs_ = 0;
     setupStartMs_ = MsNow();
     setupEnterPrev_ = (GetAsyncKeyState(VK_RETURN) & 0x8000) != 0;
     setupRPrev_ = (GetAsyncKeyState('R') & 0x8000) != 0;
     setupPadMask_ = PadMask();
+    if (setupStep_ == kTutorialFullPos) {
+        RECT work{};
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+        const int workW = std::max(240, static_cast<int>(work.right - work.left));
+        const int workH = std::max(240, static_cast<int>(work.bottom - work.top));
+        const int bw = std::min(workW, static_cast<int>(std::lround(380.0 * scale_)));
+        const int bh = std::min(workH, static_cast<int>(std::lround(200.0 * scale_)));
+        const int cx = static_cast<int>(work.left) + workW / 2;
+        const int cy = static_cast<int>(work.top) + workH / 2;
+        cfg_.analyzerBox = RECT{cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2};
+    }
+    UpdateScanBox();
 }
 
-// One tutorial scan for the current picture step: picture 2 reads the full
-// health wall (slot 0), picture 3 reads the damaged wall (slot 1).
+// One tutorial scan for the current scan page: FullScan reads the full health
+// wall (green bar, slot 0), HalfScan reads the damaged wall (orange, slot 1).
 void App::StartTutorialDetect() {
-    if (setupStep_ != kTutorialDetect && setupStep_ != kTutorialResult) return;
-    setupColor_ = (setupStep_ == kTutorialResult) ? 1 : 0;
-    setupFound_[setupColor_ == 0 ? 0 : 1] = false;
+    if (!TutorialIsScanStep(setupStep_)) return;
+    setupColor_ = (setupStep_ == kTutorialHalfScan) ? 1 : 0;
+    setupFound_[setupColor_] = false;
     setupStatus_ = 1; // analyzing
     setupPickQueued_ = true;
     setupStartMs_ = MsNow();
+    PlayUiSound(2);
 }
 
-// One tutorial Auto Pick run for the wall colour in setupColor_ (0 = full
-// health, 1 = damaged). The window hides for the screenshot; the step decides
-// the colour slot and the picked colour is never shown as a value.
+// One tutorial scan: the window and the red box hide, the screen is captured
+// once, and the health bar is read inside the red box only. Found: the wall
+// colour goes into its slot (full health = slot 0, damaged = slot 1). The
+// picked colour is never shown as a value.
 void App::RunSetupPick() {
     if (!hwnd_) return;
+    const RECT& liveBox = analyzerBox_.Box();
+    if (liveBox.right > liveBox.left && liveBox.bottom > liveBox.top) cfg_.analyzerBox = liveBox;
     const bool wasVisible = IsWindowVisible(hwnd_) != FALSE;
     const bool macroWasEnabled = engine_.Enabled();
     if (macroWasEnabled) engine_.SetEnabled(false);
     engine_.Stop();
     if (wasVisible) ShowWindow(hwnd_, SW_HIDE);
+    analyzerBox_.SetVisible(false);
     DwmFlush();
     Sleep(90);
 
@@ -1605,17 +1638,22 @@ void App::RunSetupPick() {
     std::string error;
     AutoPickResult result;
     const bool captured = CaptureScreenForAutoPick(originX, originY, width, height, pixels, stride, error);
-    if (captured) DetectHealthBar(pixels.data(), width, height, stride, result);
+    if (captured) {
+        const RECT roi{cfg_.analyzerBox.left - originX, cfg_.analyzerBox.top - originY,
+                       cfg_.analyzerBox.right - originX, cfg_.analyzerBox.bottom - originY};
+        DetectHealthBar(pixels.data(), width, height, stride, result, &roi);
+    }
 
     if (wasVisible && !hidden_) {
         ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
         SetForegroundWindow(hwnd_);
     }
 
-    const bool found = result.found && result.color.set;
-    setupFound_[setupColor_ == 0 ? 0 : 1] = found;
+    const bool slotOk = setupColor_ == 0 ? result.slot == 0 : true;
+    const bool found = result.found && result.color.set && slotOk;
+    setupFound_[setupColor_] = found;
     if (found) {
-        cfg_.target[setupColor_ == 0 ? 0 : 1] = result.color;
+        cfg_.target[setupColor_] = result.color;
         SaveConfig(false);
     }
 
@@ -1627,8 +1665,8 @@ void App::RunSetupPick() {
 
 void App::UpdateSetup() {
     if (!tutorialActive_) return;
-    if (setupStep_ != kTutorialDetect && setupStep_ != kTutorialResult) return;
-    // Enter (down arrow on a pad) starts a scan; R scans again.
+    if (setupStep_ < 0 || setupStep_ >= kTutorialSteps) return;
+    // Enter (down arrow on a pad) moves on and starts a scan; R scans again.
     const bool enterDown = (GetAsyncKeyState(VK_RETURN) & 0x8000) != 0;
     const bool rDown = (GetAsyncKeyState('R') & 0x8000) != 0;
     const UINT padNow = PadMask();
@@ -1638,22 +1676,42 @@ void App::UpdateSetup() {
     setupEnterPrev_ = enterDown;
     const bool rPressed = rDown && !setupRPrev_;
     setupRPrev_ = rDown;
-    if (setupStatus_ == 0 || setupStatus_ == 3) {
-        if (enterPressed || rPressed) {
-            PlayTutorialSound(0);
-            StartTutorialDetect();
+
+    const int step = setupStep_;
+    if (step == kTutorialDone) {
+        // "All set!" card closes itself after a short moment.
+        if (setupDoneMs_ == 0) setupDoneMs_ = MsNow();
+        if (MsNow() - setupDoneMs_ >= 1300) CloseSetup(true);
+        return;
+    }
+    if (TutorialIsScanStep(step)) {
+        if (setupStatus_ == 0 || setupStatus_ == 3) {
+            if (enterPressed || rPressed) StartTutorialDetect();
+            return;
+        }
+        if (setupPickQueued_) {
+            setupPickQueued_ = false;
+            RunSetupPick();
+        }
+        if (setupStatus_ == 1 && MsNow() - setupStartMs_ >= kSetupAnalyzeMs) {
+            const bool found = setupFound_[setupColor_] && cfg_.target[setupColor_].set;
+            setupStatus_ = found ? 2 : 3;
+            if (found) {
+                setupDoneMs_ = MsNow();
+                PlayUiSound(step == kTutorialFullScan ? 3 : 5);
+            } else {
+                PlayUiSound(4);
+            }
+        }
+        if (setupStatus_ == 2 && MsNow() - setupDoneMs_ >= 900) {
+            StartSetupStep(step == kTutorialFullScan ? kTutorialHalfPos : kTutorialDone);
         }
         return;
     }
-    if (setupPickQueued_) {
-        setupPickQueued_ = false;
-        RunSetupPick();
-    }
-    if (setupStatus_ == 1 && MsNow() - setupStartMs_ >= kSetupAnalyzeMs) {
-        const int slot = setupColor_ == 0 ? 0 : 1;
-        const bool found = setupFound_[slot] && cfg_.target[slot].set;
-        setupStatus_ = found ? 2 : 3; // done or not found
-        if (found) PlayTutorialSound(1);
+    // Intro, language, device and the picture / position pages: Enter moves on.
+    if (enterPressed) {
+        PlayUiSound(1);
+        StartSetupStep(step + 1);
     }
 }
 
@@ -2007,18 +2065,8 @@ void App::ApplyGuiOutputs(const GuiOutputs& outputs) {
         hotkeysCfg_ = cfg_;
         UpdateScanBox();
     }
-    if (outputs.setupNext) {
-        if (setupStep_ < kTutorialResult) StartSetupStep(setupStep_ + 1);
-        else CloseSetup(true);
-    } else if (outputs.setupSkip) {
-        CloseSetup(false);
-    } else if (outputs.setupRedo) {
-        StartSetupStep(kTutorialIntro);
-    } else if (outputs.setupBack) {
-        if (setupStep_ > 0) StartSetupStep(setupStep_ - 1);
-    } else if (outputs.setupDetect) {
-        if (setupStep_ == kTutorialDetect) StartTutorialDetect();
-    }
+    if (outputs.setupClick) PlayUiSound(0);
+    if (outputs.setupSkip) CloseSetup(false);
     if (outputs.pickColorSlot >= 0) {
         OpenColorPicker(outputs.pickColorSlot);
     }
@@ -2050,32 +2098,24 @@ void App::UpdateEngineConfig() {
 // The scan box follows the DrawBox switch and Invis only. F3 (hide window)
 // leaves the scan box on screen so the macro can run with a clean desktop.
 void App::UpdateScanBox() {
-    const bool setupBox = tutorialActive_ && (setupStep_ == kTutorialDetect || setupStep_ == kTutorialResult) &&
-                          !invis_ && !locked_;
+    const bool tutorialBox = tutorialActive_ && TutorialShowsBox(setupStep_) && !invis_ && !locked_;
     const bool analyzerOn = analyzerActive_ && !invis_ && !locked_;
-    const bool show = setupBox || (!analyzerOn && cfg_.drawBox && !invis_ && !locked_);
+    const bool show = !tutorialActive_ && !analyzerActive_ && cfg_.drawBox && !invis_ && !locked_;
     if (show) {
         boxOverlay_.SetVisible(true);
         const bool menuClosed = hidden_ || hudMode_;
         const int roundness = TrackerRoundnessFor(menuClosed, cfg_.boxRoundness, cfg_.trackerRounding);
         const bool triggerHeld = IsBindDown(cfg_.autoShootKey) || IsBindDown(cfg_.autoWallKey);
-        COLORREF colour = (cfg_.boxActiveColor && triggerHeld)
-                              ? RGB(cfg_.boxActiveR, cfg_.boxActiveG, cfg_.boxActiveB)
-                              : RGB(cfg_.boxR, cfg_.boxG, cfg_.boxB);
-        int thickness = cfg_.boxThickness;
-        if (setupBox) {
-            // Setup shows the scan box clearly on screen in red.
-            colour = RGB(255, 40, 40);
-            thickness = std::max(3, cfg_.boxThickness);
-        }
-        boxOverlay_.Update(cfg_.box, colour, thickness, roundness);
+        const COLORREF colour = (cfg_.boxActiveColor && triggerHeld)
+                                    ? RGB(cfg_.boxActiveR, cfg_.boxActiveG, cfg_.boxActiveB)
+                                    : RGB(cfg_.boxR, cfg_.boxG, cfg_.boxB);
+        boxOverlay_.Update(cfg_.box, colour, cfg_.boxThickness, roundness);
     } else {
         boxOverlay_.SetVisible(false);
     }
-    // Wall Color Analyzer box: movable/resizable frame with handles. It stays
-    // on screen during the whole Auto Pick flow (prompt, analyzing, not found
-    // and captured) so the same step can be rescanned at once.
-    const bool analyzerBoxShow = analyzerOn && !hidden_;
+    // Red box: movable and resizable with handles (wall capture and the
+    // tutorial picture steps, so the box sits on the health bar as shown).
+    const bool analyzerBoxShow = (analyzerOn || tutorialBox) && !hidden_ && !trayHidden_;
     if (analyzerBoxShow) {
         // The on-screen box is the live source of truth (move/resize); it is
         // saved to the config and re-applied from there after a drag ends.

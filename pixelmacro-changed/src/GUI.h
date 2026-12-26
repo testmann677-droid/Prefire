@@ -101,21 +101,36 @@ inline bool AnalyzerContinue(int& status) {
 
 inline bool AnalyzerCanContinue(int status) { return status == kWcDetected; }
 
-// Tutorial steps.
+// Tutorial steps. Every page is its own message and Enter (pad: down arrow)
+// moves on. The scan pages read the health bar inside the red box.
 //  Intro:     congratulations card with the key time left.
 //  Language:  seven languages.
-//  Keybinds:  device question, pad type, driver prompt and the keys.
+//  Keybinds:  device question with icons, pad type, driver prompt and keys.
 //  Build:     picture 1, build two walls and break the second one.
-//  Detect:    picture 2, box on a full health wall, Enter scans -> halfway.
-//  Result:    picture 3, damaged wall, Enter scans -> all set.
+//  FullPos:   picture 2, move the red box onto the green health bar.
+//  FullScan:  press Enter to scan the full health wall.
+//  HalfPos:   picture 3, hit the wall and move the box onto the orange bar.
+//  HalfScan:  press Enter to scan the damaged wall.
+//  Done:      "All set!", applies the settings and closes.
 // setupStatus: 0 = waiting for Enter, 1 = analyzing, 2 = done, 3 = not found.
 constexpr int kTutorialIntro = 0;
 constexpr int kTutorialLanguage = 1;
 constexpr int kTutorialKeybinds = 2;
 constexpr int kTutorialBuild = 3;
-constexpr int kTutorialDetect = 4;
-constexpr int kTutorialResult = 5;
-constexpr int kTutorialSteps = 6;
+constexpr int kTutorialFullPos = 4;
+constexpr int kTutorialFullScan = 5;
+constexpr int kTutorialHalfPos = 6;
+constexpr int kTutorialHalfScan = 7;
+constexpr int kTutorialDone = 8;
+constexpr int kTutorialSteps = 9;
+
+inline bool TutorialIsScanStep(int step) { return step == kTutorialFullScan || step == kTutorialHalfScan; }
+inline bool TutorialIsPositionStep(int step) { return step == kTutorialFullPos || step == kTutorialHalfPos; }
+inline bool TutorialShowsBox(int step) { return TutorialIsPositionStep(step) || TutorialIsScanStep(step); }
+
+// Short built-in UI sounds (defined in main.cpp): 0 tap, 1 next ding,
+// 2 scan blip, 3 success ding, 4 not found, 5 finish jingle.
+void PlayUiSound(int kind);
 
 struct GuiOutputs {
     bool toggleEnabled = false;
@@ -130,6 +145,7 @@ struct GuiOutputs {
     bool setupRedo = false;
     bool setupBack = false;
     bool setupDetect = false;
+    bool setupClick = false; // soft tap sound for a chosen option
     bool analyzerScan = false;
     bool analyzerContinue = false;
     bool analyzerClose = false;

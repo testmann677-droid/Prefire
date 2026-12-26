@@ -26,6 +26,90 @@ constexpr float kSectionScrollSeconds = 0.30f;
 // horizontal padding), so wrapped text is never taller when drawn than when
 // measured. Cached heights are discarded when the width, language or caller
 // revision changes (e.g. a colour gets picked or a warning line appears).
+// Small monochrome icon for each section header (drawn with plain shapes).
+int SectionIconKind(const char* bodyId) {
+    if (std::strcmp(bodyId, "##body_colours") == 0) return 1;
+    if (std::strcmp(bodyId, "##body_detection") == 0) return 2;
+    if (std::strcmp(bodyId, "##body_scanbox") == 0) return 3;
+    if (std::strcmp(bodyId, "##body_advanced") == 0) return 4;
+    if (std::strcmp(bodyId, "##body_hotkeys") == 0) return 5;
+    if (std::strcmp(bodyId, "##body_keybinds") == 0) return 6;
+    if (std::strcmp(bodyId, "##body_experimental") == 0) return 7;
+    if (std::strcmp(bodyId, "##body_window") == 0) return 8;
+    if (std::strcmp(bodyId, "##body_updates") == 0) return 9;
+    return 0;
+}
+
+void DrawSectionIcon(ImDrawList* dl, int kind, const ImVec2& c, float u, ImU32 col) {
+    const float th = 1.5f * u;
+    switch (kind) {
+    case 1: // droplet: wall colours
+        dl->AddCircleFilled(ImVec2(c.x, c.y + 1.5f * u), 4.2f * u, col);
+        dl->AddTriangleFilled(ImVec2(c.x, c.y - 6.5f * u), ImVec2(c.x - 3.6f * u, c.y + 1.0f * u),
+                              ImVec2(c.x + 3.6f * u, c.y + 1.0f * u), col);
+        break;
+    case 2: // target: detection
+        dl->AddCircle(c, 4.8f * u, col, 20, th);
+        dl->AddCircleFilled(c, 1.7f * u, col);
+        dl->AddLine(ImVec2(c.x, c.y - 7.5f * u), ImVec2(c.x, c.y - 5.6f * u), col, th);
+        dl->AddLine(ImVec2(c.x, c.y + 5.6f * u), ImVec2(c.x, c.y + 7.5f * u), col, th);
+        dl->AddLine(ImVec2(c.x - 7.5f * u, c.y), ImVec2(c.x - 5.6f * u, c.y), col, th);
+        dl->AddLine(ImVec2(c.x + 5.6f * u, c.y), ImVec2(c.x + 7.5f * u, c.y), col, th);
+        break;
+    case 3: // frame: scan box
+        dl->AddRect(ImVec2(c.x - 6.5f * u, c.y - 5.2f * u), ImVec2(c.x + 6.5f * u, c.y + 5.2f * u), col, 1.6f * u,
+                    0, th);
+        dl->AddLine(ImVec2(c.x - 6.5f * u, c.y), ImVec2(c.x - 7.8f * u, c.y), col, th);
+        dl->AddLine(ImVec2(c.x + 6.5f * u, c.y), ImVec2(c.x + 7.8f * u, c.y), col, th);
+        break;
+    case 4: // sliders: advanced settings
+        dl->AddLine(ImVec2(c.x - 6.5f * u, c.y - 4.0f * u), ImVec2(c.x + 6.5f * u, c.y - 4.0f * u), col, th);
+        dl->AddLine(ImVec2(c.x - 6.5f * u, c.y), ImVec2(c.x + 6.5f * u, c.y), col, th);
+        dl->AddLine(ImVec2(c.x - 6.5f * u, c.y + 4.0f * u), ImVec2(c.x + 6.5f * u, c.y + 4.0f * u), col, th);
+        dl->AddCircleFilled(ImVec2(c.x - 2.0f * u, c.y - 4.0f * u), 2.0f * u, col);
+        dl->AddCircleFilled(ImVec2(c.x + 3.0f * u, c.y), 2.0f * u, col);
+        dl->AddCircleFilled(ImVec2(c.x - 4.0f * u, c.y + 4.0f * u), 2.0f * u, col);
+        break;
+    case 5: // keyboard: hotkeys
+        dl->AddRect(ImVec2(c.x - 7.2f * u, c.y - 4.8f * u), ImVec2(c.x + 7.2f * u, c.y + 4.8f * u), col, 2.0f * u,
+                    0, th);
+        for (int k = 0; k < 4; ++k) {
+            const float kx = c.x + (-4.4f + static_cast<float>(k) * 2.9f) * u;
+            dl->AddCircleFilled(ImVec2(kx, c.y - 1.6f * u), 0.95f * u, col);
+        }
+        dl->AddLine(ImVec2(c.x - 3.6f * u, c.y + 2.2f * u), ImVec2(c.x + 3.6f * u, c.y + 2.2f * u), col, th);
+        break;
+    case 6: // key: keybinds
+        dl->AddCircle(ImVec2(c.x - 4.4f * u, c.y), 3.2f * u, col, 16, th);
+        dl->AddLine(ImVec2(c.x - 1.2f * u, c.y), ImVec2(c.x + 7.4f * u, c.y), col, th);
+        dl->AddLine(ImVec2(c.x + 4.0f * u, c.y), ImVec2(c.x + 4.0f * u, c.y + 3.2f * u), col, th);
+        dl->AddLine(ImVec2(c.x + 7.4f * u, c.y), ImVec2(c.x + 7.4f * u, c.y + 3.2f * u), col, th);
+        break;
+    case 7: // flask: experimental
+        dl->AddLine(ImVec2(c.x - 2.2f * u, c.y - 6.5f * u), ImVec2(c.x + 2.2f * u, c.y - 6.5f * u), col, th);
+        dl->AddLine(ImVec2(c.x - 2.2f * u, c.y - 6.5f * u), ImVec2(c.x - 2.2f * u, c.y - 2.0f * u), col, th);
+        dl->AddLine(ImVec2(c.x + 2.2f * u, c.y - 6.5f * u), ImVec2(c.x + 2.2f * u, c.y - 2.0f * u), col, th);
+        dl->AddLine(ImVec2(c.x - 2.2f * u, c.y - 2.0f * u), ImVec2(c.x - 6.2f * u, c.y + 6.0f * u), col, th);
+        dl->AddLine(ImVec2(c.x + 2.2f * u, c.y - 2.0f * u), ImVec2(c.x + 6.2f * u, c.y + 6.0f * u), col, th);
+        dl->AddLine(ImVec2(c.x - 6.2f * u, c.y + 6.0f * u), ImVec2(c.x + 6.2f * u, c.y + 6.0f * u), col, th);
+        break;
+    case 8: // monitor: window
+        dl->AddRect(ImVec2(c.x - 6.8f * u, c.y - 5.6f * u), ImVec2(c.x + 6.8f * u, c.y + 3.4f * u), col, 1.5f * u,
+                    0, th);
+        dl->AddLine(ImVec2(c.x, c.y + 3.4f * u), ImVec2(c.x, c.y + 6.2f * u), col, th);
+        dl->AddLine(ImVec2(c.x - 4.0f * u, c.y + 6.2f * u), ImVec2(c.x + 4.0f * u, c.y + 6.2f * u), col, th);
+        break;
+    case 9: // download arrow: updates
+        dl->AddLine(ImVec2(c.x, c.y - 6.4f * u), ImVec2(c.x, c.y + 2.6f * u), col, th);
+        dl->AddLine(ImVec2(c.x - 3.4f * u, c.y - 0.6f * u), ImVec2(c.x, c.y + 2.8f * u), col, th);
+        dl->AddLine(ImVec2(c.x + 3.4f * u, c.y - 0.6f * u), ImVec2(c.x, c.y + 2.8f * u), col, th);
+        dl->AddLine(ImVec2(c.x - 6.2f * u, c.y + 6.0f * u), ImVec2(c.x + 6.2f * u, c.y + 6.0f * u), col, th);
+        break;
+    default:
+        break;
+    }
+}
+
 template <typename F>
 void DrawSection(SectionUi& s, const char* bodyId, const char* title, bool& open, float scale, F&& draw,
                  unsigned int revision = 0) {
@@ -60,6 +144,7 @@ void DrawSection(SectionUi& s, const char* bodyId, const char* title, bool& open
     if (clicked) {
         open = !open;
         s.scrollPending = open;
+        PlayUiSound(0);
     }
     s.lastOpen = open;
     // Header position in the scroll list's content space. The shared list
@@ -79,9 +164,13 @@ void DrawSection(SectionUi& s, const char* bodyId, const char* title, bool& open
 
     const float fontH = ImGui::GetFontSize();
     const ImU32 titleCol = ImGui::GetColorU32(open ? kTextBright : kText);
-    const std::string titleShown = ElideText(title, std::max(1.0f, rowW - 36.0f * scale));
-    dl->AddText(ImVec2(p.x + (open ? 16.0f : 12.0f) * scale, p.y + (rowH - fontH) * 0.5f), titleCol,
-                titleShown.c_str());
+    const int iconKind = SectionIconKind(bodyId);
+    if (iconKind > 0) {
+        DrawSectionIcon(dl, iconKind, ImVec2(p.x + 17.0f * scale, p.y + rowH * 0.5f), scale,
+                        ImGui::GetColorU32(open ? kAccent : kMuted));
+    }
+    const std::string titleShown = ElideText(title, std::max(1.0f, rowW - 52.0f * scale));
+    dl->AddText(ImVec2(p.x + 30.0f * scale, p.y + (rowH - fontH) * 0.5f), titleCol, titleShown.c_str());
 
     // Chevron on the right.
     const float cx = p.x + rowW - 15.0f * scale;

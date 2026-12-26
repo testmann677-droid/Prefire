@@ -69,11 +69,15 @@ bool TutorialImages::DecodeJpeg(const void* data, std::size_t size, std::vector<
                                 for (int y = 0; y < h; ++y) {
                                     const auto* row = static_cast<const std::uint8_t*>(bits.Scan0) +
                                                       static_cast<std::ptrdiff_t>(y) * bits.Stride;
-                                    std::memcpy(out.data() + static_cast<std::size_t>(y) * w * 4, row,
-                                                static_cast<std::size_t>(w) * 4);
+                                    std::uint8_t* dst = out.data() + static_cast<std::size_t>(y) * w * 4;
+                                    for (int x = 0; x < w; ++x) {
+                                        // GDI+ gives BGRA; ImGui textures need RGBA.
+                                        dst[x * 4 + 0] = row[x * 4 + 2];
+                                        dst[x * 4 + 1] = row[x * 4 + 1];
+                                        dst[x * 4 + 2] = row[x * 4 + 0];
+                                        dst[x * 4 + 3] = 255;
+                                    }
                                 }
-                                // The JPEG has no alpha: make every pixel opaque.
-                                for (std::size_t i = 3; i < out.size(); i += 4) out[i] = 255;
                                 rgb->UnlockBits(&bits);
                                 outW = w;
                                 outH = h;
