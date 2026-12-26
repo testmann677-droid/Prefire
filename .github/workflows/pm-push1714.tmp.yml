@@ -1,0 +1,39 @@
+name: Push 1714 sources
+on:
+  workflow_dispatch:
+    inputs:
+      zip:
+        description: Source zip URL
+        required: true
+permissions:
+  contents: write
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Unpack sources
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/pm1714.zip "${{ inputs.zip }}"
+          ls -l /tmp/pm1714.zip
+          unzip -o /tmp/pm1714.zip -d .
+      - name: Backup tag and commit
+        run: |
+          set -euo pipefail
+          git config user.name "PixelMacro release bot"
+          git config user.email "release-bot@users.noreply.github.com"
+          if ! git ls-remote --tags origin backup-v1.7.13-pre1714 | grep -q .; then
+            git tag backup-v1.7.13-pre1714
+            git push origin backup-v1.7.13-pre1714
+          fi
+          git add pixelmacro-changed tools/release1714.ps1 .github/workflows/release1714.yml
+          if git diff --cached --quiet; then
+            echo "No changes"
+          else
+            git commit -m "Update pixelmacro-changed to v1.7.14 and add release pipeline"
+            git push origin HEAD:main
+          fi
