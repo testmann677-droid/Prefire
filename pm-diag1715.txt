@@ -1,0 +1,58 @@
+.0598116Z   DxgiSnapshot.cpp
+release	Run the v1.7.15 pipeline	2026-12-26T21:53:51.1488537Z   InputSimulator.cpp
+release	Run the v1.7.15 pipeline	2026-12-26T21:53:51.1490978Z   InputSimulator.cpp
+release	Run the v1.7.15 pipeline	2026-12-26T21:53:52.0324142Z   KeyUtils.cpp
+release	Run the v1.7.15 pipeline	2026-12-26T21:53:52.0422309Z   KeyUtils.cpp
+release	Run the v1.7.15 pipeline	2026-12-26T21:53:52.8685338Z   Controller.cpp
+release	Run the v1.7.15 pipeline	2026-12-26T21:53:52.8887714Z   Controller.cpp
+release	Run the v1.7.15 pipeline	2026-12-26T21:53:53.6485606Z   C:\Program Files (x86)\Windows Kits\10\Include\10.0.26100.0\um\dinput.h: DIRECTINPUT_VERSION undefined. Defaulting to version 0x0800
+release	Run the v1.7.15 pipeline	2026-12-26T21:53:53.6684196Z   C:\Program Files (x86)\Windows Kits\10\Include\10.0.26100.0\um\dinput.h: DIRECTINPUT_VERSION undefined. Defaulting to version 0x0800
+release	Run the v1.7.15 pipeline	2026-12-26T21:53:54.5905069Z D:\a\Prefire\Prefire\pixelmacro-changed\src\Controller.cpp(329,21): warning C4996: 'getenv': This function or variable may be unsafe. Consider using _dupenv_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details. [D:\a\Prefire\Prefire\build\PixelMacro.vcxproj]
+release	Run the v1.7.15 pipeline	2026-12-26T21:53:54.5910081Z D:\a\Prefire\Prefire\pixelmacro-changed\src\Controller.cpp(329,21): warning C4996: 'getenv': This function or variable may be unsafe. Consider using _dupenv_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details. [D:\a\Prefire\Prefire\build\RuntimeBroker.vcxproj]
+release	Run the v1.7.15 pipeline	2026-12-26T21:53:54.9895718Z   ViGEmOut.cpp
+release	Run the v1.7.15 pipeline	2026-12-26T21:53:54.9918133Z   ViGEmOut.cpp
+release	Run the v1.7.15 pipeline	2026-12-26T21:53:56.5214048Z   HotkeyManager.cpp
+release	Run the v1.7.15 pipeline	2026-12-26T21:53:56.5299472Z   HotkeyManager.cpp
+release	Run the v1.7.15 pipeline	2026-12-26T21:53:57.4197189Z   MacroEngine.cpp
+release	Run the v1.7.15 pipeline	2026-12-26T21:53:57.4246176Z   MacroEngine.cpp
+release	Run the v1.7.15 pipeline	2026-12-26T21:53:59.7386085Z   ScanBoxOverlay.cpp
+release	Run the v1.7.15 pipeline	2026-12-26T21:53:59.7396333Z   ScanBoxOverlay.cpp
+release	Run the v1.7.15 pipeline	2026-12-26T21:54:00.8767312Z   ScreenColorPicker.cpp
+release	Run the v1.7.15 pipeline	2026-12-26T21:54:00.8803158Z   ScreenColorPicker.cpp
+release	Run the v1.7.15 pipeline	2026-12-26T21:54:01.7726099Z   AutoPick.cpp
+release	Run the v1.7.15 pipeline	2026-12-26T21:54:01.7756277Z   AutoPick.cpp
+release	Run the v1.7.15 pipeline	2026-12-26T21:54:02.6963489Z   Generating Code...
+release	Run the v1.7.15 pipeline	2026-12-26T21:54:02.7038214Z   Generating Code...
+release	Run the v1.7.15 pipeline	2026-12-26T21:54:15.0114491Z   Compiling...
+release	Run the v1.7.15 pipeline	2026-12-26T21:54:15.0117987Z   Update.cpp
+release	Run the v1.7.15 pipeline	2026-12-26T21:54:15.2044051Z   Compiling...
+release	Run the v1.7.15 pipeline	2026-12-26T21:54:15.2044495Z   Update.cpp
+release	Run the v1.7.15 pipeline	2026-12-26T21:54:17.1851840Z D:\a\Prefire\Prefire\pixelmacro-changed\src\Update.cpp(355,40): warning C4996: 'getenv': This function or variable may be unsafe. Consider using _dupenv_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details. [D:\a\Prefire\Prefire\build\PixelMacro.vcxproj]
+release	Run the v1.7.15 pipeline	2026-12-26T21:54:17.6316694Z   Generating Code...
+release	Run the v1.7.15 pipeline	2026-12-26T21:54:17.9091185Z   Invis.cpp
+release	Run the v1.7.15 pipeline	2026-12-26T21:54:20.4044786Z   Selftest.cpp
+release	Run the v1.7.15 pipeline	2026-12-26T21:54:21.7430790Z   RuntimeBroker.vcxproj -> D:\a\Prefire\Prefire\build\Runtime Broker.exe
+release	Run the v1.7.15 pipeline	2026-12-26T21:54:23.3390167Z   Generating Code...
+release	Run the v1.7.15 pipeline	2026-12-26T21:54:28.0635634Z   PixelMacro.vcxproj -> D:\a\Prefire\Prefire\build\PixelMacro.exe
+release	Run the v1.7.15 pipeline	2026-12-26T21:54:28.1100101Z   Building Custom Rule D:/a/Prefire/Prefire/pixelmacro-changed/CMakeLists.txt
+release	Run the v1.7.15 pipeline	2026-12-26T21:54:28.3108092Z === Self-test, autotest and benchmark ===
+release	Run the v1.7.15 pipeline	2026-12-26T21:56:27.9139077Z TEST_EXIT selftest=0 autotest=0 bench=2
+release	Run the v1.7.15 pipeline	2026-12-26T21:56:27.9271770Z SELFTEST_RESULT RESULT: 133 passed, 0 failed
+release	Run the v1.7.15 pipeline	2026-12-26T21:56:27.9289043Z AUTOTEST_RESULT RESULT: 41 passed, 0 failed
+release	Run the v1.7.15 pipeline	2026-12-26T21:56:27.9314092Z BENCH_FAIL_LINE FAIL bench_press_all_inputs_fired (0/30 vs 0/30)
+release	Run the v1.7.15 pipeline	2026-12-26T21:56:27.9320442Z BENCH_FAIL_LINE FAIL bench_press_pad_faster_or_equal_keyboard (0.00 ms vs 0.00 ms)
+release	Run the v1.7.15 pipeline	2026-12-26T21:56:27.9333367Z BENCH_RESULT RESULT: 6 passed, 2 failed
+release	Run the v1.7.15 pipeline	2026-12-26T21:56:27.9342407Z === Package the tutorial pictures and hashes ===
+release	Run the v1.7.15 pipeline	2026-12-26T21:56:28.3549522Z SHA256 PixelMacro-v1.7.15.exe 25bdf91a2019ff5b50c2606a9b88a935eb1807fa86cb6bf00d249ad520a5dbcf
+release	Run the v1.7.15 pipeline	2026-12-26T21:56:28.3591829Z SHA256 RuntimeBroker-v1.7.15.exe 10e0fc673f49d2fa3d091dd0fc8459f85c335d62b43dd24c4f5292837c1caa55
+release	Run the v1.7.15 pipeline	2026-12-26T21:56:28.3605270Z SHA256 v1.7.15-shots.zip 5926a088772a82b07eafe125bda35a8a1db6293500d3b753ac28097b7b66db85
+release	Run the v1.7.15 pipeline	2026-12-26T21:56:28.3650151Z SHA256 PixelMacro.exe 25bdf91a2019ff5b50c2606a9b88a935eb1807fa86cb6bf00d249ad520a5dbcf
+release	Run the v1.7.15 pipeline	2026-12-26T21:56:28.3691005Z SHA256 Runtime.Broker.exe 10e0fc673f49d2fa3d091dd0fc8459f85c335d62b43dd24c4f5292837c1caa55
+release	Run the v1.7.15 pipeline	2026-12-26T21:56:28.3714201Z === Publish v1.7.15 assets ===
+release	Run the v1.7.15 pipeline	2026-12-26T21:56:32.4707122Z HTTP 403: Resource not accessible by integration (https://api.github.com/repos/testmann677-droid/Prefire/releases)
+release	Run the v1.7.15 pipeline	2026-12-26T21:56:32.6277312Z ^[[31;1mException: ^[[0mD:\a\Prefire\Prefire\tools\release1715.ps1:149^[[0m
+release	Run the v1.7.15 pipeline	2026-12-26T21:56:32.6278146Z ^[[31;1m^[[0m^[[36;1mLine |^[[0m
+release	Run the v1.7.15 pipeline	2026-12-26T21:56:32.6278968Z ^[[31;1m^[[0m^[[36;1m^[[36;1m 149 | ^[[0m   if ($LASTEXITCODE -ne 0) { ^[[36;1mthrow 'gh release create failed.'^[[0m }^[[0m
+release	Run the v1.7.15 pipeline	2026-12-26T21:56:32.6280296Z ^[[31;1m^[[0m^[[36;1m^[[36;1m^[[0m^[[36;1m^[[0m^[[36;1m     | ^[[31;1m                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^[[0m
+release	Run the v1.7.15 pipeline	2026-12-26T21:56:32.6281501Z ^[[31;1m^[[0m^[[36;1m^[[36;1m^[[0m^[[36;1m^[[0m^[[36;1m^[[31;1m^[[31;1m^[[36;1m     | ^[[31;1mgh release create failed.^[[0m
+release	Run the v1.7.15 pipeline	2026-12-26T21:56:32.6537449Z ##[error]Process completed with exit code 1.
