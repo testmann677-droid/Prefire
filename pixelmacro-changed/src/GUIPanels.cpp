@@ -319,7 +319,6 @@ void GUI::DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     bool buttonHovered = false;
 
     ImFont* const font = ImGui::GetFont();
-    const float fontS = ImGui::GetFontSize();
     const float baseFs = ImGui::GetStyle().FontSizeBase;
     const float spacingX = ImGui::GetStyle().ItemSpacing.x;
 

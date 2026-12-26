@@ -14,6 +14,11 @@ namespace pm {
 namespace {
 using namespace gui;
 
+// Colour with a fade factor. ImGui has no (ImVec4, alpha) overload.
+ImU32 ColA(const ImVec4& colour, float alpha) {
+    return ImGui::GetColorU32(ImVec4(colour.x, colour.y, colour.z, colour.w * alpha));
+}
+
 // UTF-8 safe text width for a specific font size.
 float TxtWidth(const std::string& text, ImFont* font, float fontSize) {
     if (text.empty()) return 0.0f;
@@ -190,7 +195,7 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         const float titleFs = baseFs * 1.34f;
         const std::string titleFull = T(titleId);
         const std::string title = CutText(titleFull, innerW, font, titleFs);
-        dl->AddText(font, titleFs, ImVec2(p.x, p.y + slideOff), ImGui::GetColorU32(kText, alpha), title.c_str());
+        dl->AddText(font, titleFs, ImVec2(p.x, p.y + slideOff), ColA(kText, alpha), title.c_str());
         ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + titleFs + 8.0f * scale_ + slideOff));
     }
     if (hasBody) {
@@ -207,8 +212,8 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         const ImVec2 cp = ImGui::GetCursorScreenPos();
         const float r = 20.0f * scale_;
         const float cy = cp.y + r;
-        dl->AddCircleFilled(ImVec2(cp.x + r, cy), r, ImGui::GetColorU32(ImVec4(0.42f, 0.82f, 0.50f, 1.0f), alpha));
-        const ImU32 tick = ImGui::GetColorU32(ImVec4(0.05f, 0.10f, 0.06f, 1.0f), alpha);
+        dl->AddCircleFilled(ImVec2(cp.x + r, cy), r, ColA(ImVec4(0.42f, 0.82f, 0.50f, 1.0f), alpha));
+        const ImU32 tick = ColA(ImVec4(0.05f, 0.10f, 0.06f, 1.0f), alpha);
         dl->AddLine(ImVec2(cp.x + r - 9.0f * scale_, cy + 0.5f * scale_),
                     ImVec2(cp.x + r - 3.0f * scale_, cy + 7.0f * scale_), tick, 3.2f * scale_);
         dl->AddLine(ImVec2(cp.x + r - 3.0f * scale_, cy + 7.0f * scale_),
@@ -227,7 +232,7 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         const float tx = cp.x + r * 2.0f + 12.0f * scale_;
         const std::string bigShown =
             CutText(timeText, std::max(1.0f, innerW - (tx - cp.x)), font, bigFs);
-        dl->AddText(font, bigFs, ImVec2(tx, cy - bigFs * 0.5f), ImGui::GetColorU32(kText, alpha),
+        dl->AddText(font, bigFs, ImVec2(tx, cy - bigFs * 0.5f), ColA(kText, alpha),
                     bigShown.c_str());
         ImGui::SetCursorScreenPos(ImVec2(cp.x, cp.y + r * 2.0f + 10.0f * scale_));
         ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + innerW);
@@ -374,8 +379,8 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
                 const float r = 9.0f * scale_;
                 const float cy = sp.y + stFs * 0.5f;
                 dl->AddCircleFilled(ImVec2(sp.x + r, cy), r,
-                                    ImGui::GetColorU32(ImVec4(0.42f, 0.82f, 0.50f, 1.0f), alpha));
-                const ImU32 tick = ImGui::GetColorU32(ImVec4(0.05f, 0.10f, 0.06f, 1.0f), alpha);
+                                    ColA(ImVec4(0.42f, 0.82f, 0.50f, 1.0f), alpha));
+                const ImU32 tick = ColA(ImVec4(0.05f, 0.10f, 0.06f, 1.0f), alpha);
                 dl->AddLine(ImVec2(sp.x + r - 4.5f * scale_, cy + 0.5f * scale_),
                             ImVec2(sp.x + r - 1.0f * scale_, cy + 4.0f * scale_), tick, 2.2f * scale_);
                 dl->AddLine(ImVec2(sp.x + r - 1.0f * scale_, cy + 4.0f * scale_),
@@ -384,13 +389,13 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             }
             const std::string stText =
                 CutText(T(stId), std::max(1.0f, innerW - (tx - sp.x)), font, stFs);
-            dl->AddText(font, stFs, ImVec2(tx, sp.y), ImGui::GetColorU32(stCol, alpha), stText.c_str());
+            dl->AddText(font, stFs, ImVec2(tx, sp.y), ColA(stCol, alpha), stText.c_str());
             ImGui::SetCursorScreenPos(ImVec2(sp.x, sp.y + stFs + 6.0f * scale_));
             if (in.setupStatus == 2 && step == kTutorialDetect) {
                 const float hintFs = fs * 0.92f;
                 const ImVec2 hp = ImGui::GetCursorScreenPos();
                 const std::string hint = CutText(T(S_TUT_RESCAN_KEY), innerW, font, hintFs);
-                dl->AddText(font, hintFs, hp, ImGui::GetColorU32(kMuted, alpha), hint.c_str());
+                dl->AddText(font, hintFs, hp, ColA(kMuted, alpha), hint.c_str());
                 ImGui::SetCursorScreenPos(ImVec2(hp.x, hp.y + hintFs + 4.0f * scale_));
             }
         }
