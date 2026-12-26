@@ -1,5 +1,0 @@
-ATTEMPT
-https://github.com/testmann677-droid/Prefire/releases/tag/untagged-4e2737465b79858567ae
-CREATE_EXIT=0
-HTTP 422: Reference does not exist (https://api.github.com/repos/testmann677-droid/Prefire/git/refs/tags%2Fv1.7.15-diag-test)
-DELETE_EXIT=1
