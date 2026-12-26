@@ -2,6 +2,7 @@
 
 #include "GuiStyle.h"
 #include "I18n.h"
+#include "Icons.h"
 #include "imgui.h"
 
 #include <algorithm>
@@ -52,6 +53,7 @@ std::string ElideText(const std::string& text, float maxWidth, ImFont* font = nu
     if (best == 0) return std::string();
     return text.substr(0, best) + dots;
 }
+float gapSmall(float scale) { return 19.0f * scale; }
 } // namespace
 
 // (The tutorial card is drawn in TutorialPanel.cpp.)
@@ -97,18 +99,18 @@ void GUI::DrawAnalyzer(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     // Header: drag dots, title and the step number (1 of 2 / 2 of 2).
     {
         const ImVec2 p = innerStart;
-        const float headerH = 22.0f * scale_;
-        for (int row = 0; row < 3; ++row) {
-            for (int col = 0; col < 2; ++col) {
-                dl->AddCircleFilled(
-                    ImVec2(p.x + (2.0f + col * 5.0f) * scale_, p.y + (4.0f + row * 6.0f) * scale_),
-                    1.7f * scale_, ImGui::GetColorU32(kMuted));
-            }
-        }
+        const float headerH = 26.0f * scale_;
+        const float badge = 24.0f * scale_;
+        const ImVec2 b0(p.x, p.y + (headerH - badge) * 0.5f);
+        const ImVec2 b1(b0.x + badge, b0.y + badge);
+        dl->AddRectFilled(b0, b1, ImGui::GetColorU32(kAccentBg), 7.0f * scale_);
+        dl->AddRect(b0, b1, ImGui::GetColorU32(kAccentDim), 7.0f * scale_, 0, 1.0f);
+        icons::DrawCentered(dl, icons::kScanSearch, ImVec2((b0.x + b1.x) * 0.5f, (b0.y + b1.y) * 0.5f), 14.0f * scale_,
+                            ImGui::GetColorU32(kAccent));
         const std::string titleFull = T(S_ANALYZER_TITLE);
-        const std::string title = ElideText(titleFull, innerW - 96.0f * scale_, font, fs);
-        dl->AddText(font, fs, ImVec2(p.x + 16.0f * scale_, p.y + (headerH - fs) * 0.5f),
-                    ImGui::GetColorU32(kText), title.c_str());
+        const std::string title = ElideText(titleFull, innerW - 112.0f * scale_, font, fs * 1.04f);
+        dl->AddText(font, fs * 1.04f, ImVec2(b1.x + 9.0f * scale_, p.y + (headerH - fs * 1.04f) * 0.5f),
+                    ImGui::GetColorU32(kTextBright), title.c_str());
         const std::string stepText = FmtInt2(S_STEP_OF, step + 1, 2);
         const float stepFs = fs * 1.12f;
         const float sw = font->CalcTextSizeA(stepFs, FLT_MAX, 0.0f, stepText.c_str()).x;
@@ -244,8 +246,20 @@ void GUI::DrawAnalyzer(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             if (ImGui::IsItemClicked() && !b.disabled) clicked = i;
             ImGui::PopID();
             const float alpha = b.disabled ? 0.60f : 1.0f;
-            ImVec4 bg = b.accent ? kAccentBg : (hovered ? kSurfaceHover : kSurfaceHi);
-            ImVec4 border = b.accent ? kAccentDim : (hovered || held ? kBorderHi : kBorder);
+            const float hoverT =
+                HoverT(ImGui::GetID("##cardbtn"), (hovered || held) && !b.disabled, ImGui::GetIO().DeltaTime);
+            ImVec4 bg = b.accent ? ImVec4(kAccentBg.x + (kAccentBgHi.x - kAccentBg.x) * hoverT,
+                                          kAccentBg.y + (kAccentBgHi.y - kAccentBg.y) * hoverT,
+                                          kAccentBg.z + (kAccentBgHi.z - kAccentBg.z) * hoverT, 1.0f)
+                                 : ImVec4(kSurfaceHi.x + (kSurfaceHover.x - kSurfaceHi.x) * hoverT,
+                                          kSurfaceHi.y + (kSurfaceHover.y - kSurfaceHi.y) * hoverT,
+                                          kSurfaceHi.z + (kSurfaceHover.z - kSurfaceHi.z) * hoverT, 1.0f);
+            ImVec4 border = b.accent ? ImVec4(kAccentDim.x + (kAccent.x - kAccentDim.x) * hoverT,
+                                              kAccentDim.y + (kAccent.y - kAccentDim.y) * hoverT,
+                                              kAccentDim.z + (kAccent.z - kAccentDim.z) * hoverT, 1.0f)
+                                     : ImVec4(kBorder.x + (kBorderHi.x - kBorder.x) * hoverT,
+                                              kBorder.y + (kBorderHi.y - kBorder.y) * hoverT,
+                                              kBorder.z + (kBorderHi.z - kBorder.z) * hoverT, 1.0f);
             bg.w = alpha;
             border.w = alpha;
             btnDl->AddRectFilled(bp, ImVec2(bp.x + bw, bp.y + btnH), ImGui::GetColorU32(bg), 8.0f * scale_);
@@ -287,29 +301,36 @@ void GUI::DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     const bool scanning = in.status && status.scanning;
     const bool armed = in.enabled;
     const bool locked = cfg.hudLocked;
+    const float dt = std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f);
 
     const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const ImVec2 c0 = ImGui::GetCursorScreenPos();
     const float pad = 12.0f * scale_;
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, kSurface);
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 10.0f * scale_);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 12.0f * scale_);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, pad));
     ImGui::BeginChild("##hudcard", ImVec2(avail.x, avail.y), ImGuiChildFlags_AlwaysUseWindowPadding,
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    // No border line around the HUD box: the card fill alone defines the box.
+    const ImVec2 cardPos = ImGui::GetWindowPos();
+    const ImVec2 cardSize = ImGui::GetWindowSize();
+    // Card: graphite gradient with a hairline border.
+    const ImVec4 cardTop(0.080f, 0.087f, 0.105f, 1.0f);
+    const ImVec4 cardBot(0.050f, 0.055f, 0.066f, 1.0f);
+    dl->AddRectFilledMultiColor(cardPos, ImVec2(cardPos.x + cardSize.x, cardPos.y + cardSize.y),
+                                ImGui::GetColorU32(cardTop), ImGui::GetColorU32(cardTop),
+                                ImGui::GetColorU32(cardBot), ImGui::GetColorU32(cardBot));
+    dl->AddRect(cardPos, ImVec2(cardPos.x + cardSize.x, cardPos.y + cardSize.y), ImGui::GetColorU32(kBorder),
+                12.0f * scale_, 0, 1.0f);
 
     // Whole HUD body is one drag area when unlocked. Submitted first, so the
     // Lock, close, Arm/Disarm and Menu buttons drawn below still take their
     // own clicks. When locked the window is click-through and never moves.
-    const ImVec2 cardPos = ImGui::GetWindowPos();
-    const ImVec2 cardSize = ImGui::GetWindowSize();
     const ImVec2 contentStart = ImGui::GetCursorScreenPos();
     bool dragHovered = false;
     if (!locked) {
         ImGui::SetCursorScreenPos(cardPos);
         const float resizeCorner = 22.0f * scale_;
-        ImGui::SetNextItemAllowOverlap(); // buttons drawn later still take their own clicks
+        ImGui::SetNextItemAllowOverlap();
         ImGui::InvisibleButton("##huddragall", ImVec2(std::max(1.0f, cardSize.x - resizeCorner),
                                                        std::max(1.0f, cardSize.y - resizeCorner)));
         dragHovered = ImGui::IsItemHovered();
@@ -319,159 +340,168 @@ void GUI::DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     bool buttonHovered = false;
 
     ImFont* const font = ImGui::GetFont();
+    const float fs = ImGui::GetFontSize();
     const float baseFs = ImGui::GetStyle().FontSizeBase;
     const float spacingX = ImGui::GetStyle().ItemSpacing.x;
-
-    // Licence information lives in the HUD only: plan and countdown at the
-    // top of the HUD card.
-    if (in.licensePlan && *in.licensePlan) {
-        const float licFs = baseFs * 0.92f;
-        const std::string licFull = in.licenseSeconds < 0.0 ? Fmt1(S_KEY_NEVER, in.licensePlan)
-                                                            : Fmt1(S_KEY_TIME_LEFT, Clock(in.licenseSeconds));
-        const std::string licText = ElideText(licFull, std::max(1.0f, ImGui::GetContentRegionAvail().x), font, licFs);
-        const ImVec2 lp = ImGui::GetCursorScreenPos();
-        const ImVec4 licCol = (in.licenseSeconds >= 0.0 && in.licenseSeconds < 60.0) ? kWarn : kMuted;
-        dl->AddText(font, licFs, lp, ImGui::GetColorU32(licCol), licText.c_str());
-        ImGui::Dummy(ImVec2(0.0f, licFs + 4.0f * scale_));
-    }
-
-    const ImVec2 p0 = ImGui::GetCursorScreenPos();
     const float availW = std::max(1.0f, ImGui::GetContentRegionAvail().x);
 
-    // Header: visible drag handle (unlocked), title, Lock button, close button.
+    // Licence line (HUD only): plan and time left, quiet at the very top.
+    if (in.licensePlan && *in.licensePlan) {
+        const float licFs = baseFs * 0.88f;
+        const std::string licFull = in.licenseSeconds < 0.0 ? Fmt1(S_KEY_NEVER, in.licensePlan)
+                                                            : Fmt1(S_KEY_TIME_LEFT, Clock(in.licenseSeconds));
+        const std::string licText = ElideText(licFull, availW - 20.0f * scale_, font, licFs);
+        const ImVec2 lp = ImGui::GetCursorScreenPos();
+        const ImVec4 licCol = (in.licenseSeconds >= 0.0 && in.licenseSeconds < 60.0) ? kWarn : kDim;
+        icons::DrawCentered(dl, icons::kClock, ImVec2(lp.x + 6.0f * scale_, lp.y + licFs * 0.5f), 12.0f * scale_,
+                            ImGui::GetColorU32(licCol));
+        dl->AddText(font, licFs, ImVec2(std::floor(lp.x + 17.0f * scale_), std::floor(lp.y)), ImGui::GetColorU32(licCol),
+                    licText.c_str());
+        ImGui::Dummy(ImVec2(availW, licFs + 5.0f * scale_));
+    }
+
+    // Header: brand icon and title on the left, Lock and close on the right.
+    const ImVec2 p0 = ImGui::GetCursorScreenPos();
     const float headerH = 24.0f * scale_;
-    const float closeSize = 20.0f * scale_;
-    const float lockH = 20.0f * scale_;
-    const float headerGap = 4.0f * scale_;
-    const char* lockText = T(locked ? S_HUD_UNLOCK : S_HUD_LOCK);
-    const float lockFs = baseFs * 0.88f;
-    const float lockTextW = TextWidthAt(lockText, font, lockFs);
-    const float lockW = std::max(48.0f * scale_, lockTextW + 12.0f * scale_);
-    const float trailingW = (locked ? 0.0f : closeSize + headerGap) + lockW + headerGap;
-    const float handleW = locked ? 0.0f : 14.0f * scale_;
-    const float dragW = std::max(24.0f * scale_, availW - trailingW);
     {
-        const ImVec2 p = p0;
-        if (!locked) {
-            for (int row = 0; row < 3; ++row) {
-                for (int col = 0; col < 2; ++col) {
-                    dl->AddCircleFilled(
-                        ImVec2(p.x + (2.0f + col * 5.0f) * scale_,
-                               p.y + headerH * 0.5f - 6.0f * scale_ + row * 6.0f * scale_),
-                        1.6f * scale_, ImGui::GetColorU32(dragHovered ? kText : kMuted));
-                }
-            }
-        }
-        const float titleFs = baseFs * 0.94f;
-        const std::string title = ElideText(T(S_APP_TITLE),
-                                            std::max(0.0f, dragW - handleW - 4.0f * scale_), font, titleFs);
-        const ImVec2 titleSize = font->CalcTextSizeA(titleFs, FLT_MAX, 0.0f, title.c_str());
-        dl->AddText(font, titleFs, ImVec2(p.x + handleW, p.y + (headerH - titleSize.y) * 0.5f),
-                    ImGui::GetColorU32(kMuted), title.c_str());
+        const float brandSize = 15.0f * scale_;
+        icons::DrawCentered(dl, icons::kScan, ImVec2(p0.x + brandSize * 0.5f, p0.y + headerH * 0.5f), brandSize,
+                            ImGui::GetColorU32(kAccent));
+        const float titleFs = baseFs * 0.92f;
+        dl->AddText(font, titleFs, ImVec2(std::floor(p0.x + brandSize + 7.0f * scale_), std::floor(p0.y + (headerH - titleFs) * 0.5f)),
+                    ImGui::GetColorU32(kMuted), T(S_APP_TITLE));
 
-        // One Lock / Unlock button in both states. Locked = click-through, so
-        // the HUD passes every click to the game; unlock from the menu Window
-        // section.
-        const float lockX = p.x + availW - (locked ? 0.0f : closeSize + headerGap) - lockW;
-        const float lockY = p.y + (headerH - lockH) * 0.5f;
+        const float closeSize = 24.0f * scale_;
+        const float lockH = 24.0f * scale_;
+        const char* lockText = T(locked ? S_HUD_UNLOCK : S_HUD_LOCK);
+        const float lockFs = baseFs * 0.86f;
+        const float lockIconW = 13.0f * scale_ + 5.0f * scale_;
+        const float lockW = std::max(44.0f * scale_, TextWidthAt(lockText, font, lockFs) + lockIconW + 16.0f * scale_);
+        const float lockX = p0.x + availW - (locked ? 0.0f : closeSize + 4.0f * scale_) - lockW;
+        const float lockY = p0.y + (headerH - lockH) * 0.5f;
         ImGui::SetCursorScreenPos(ImVec2(lockX, lockY));
-        ImGui::InvisibleButton("##hudlock", ImVec2(lockW, lockH));
-        const bool lockHovered = ImGui::IsItemHovered();
+        bool lockHovered = false;
+        if (AnimButton("##hudlock", lockText, locked ? icons::kLock : icons::kUnlock, nullptr, ImVec2(lockW, lockH), 2,
+                       dt, false, nullptr, &lockHovered)) {
+            out.toggleHudLock = true;
+        }
         if (lockHovered) buttonHovered = true;
-        const bool lockClicked = ImGui::IsItemClicked();
-        const ImVec2 lockMin(lockX, lockY);
-        const ImVec2 lockMax(lockX + lockW, lockY + lockH);
-        dl->AddRectFilled(lockMin, lockMax,
-                          ImGui::GetColorU32(lockHovered ? kSurfaceHover : kSurfaceHi), 4.0f * scale_);
-        const ImVec2 lockTs = font->CalcTextSizeA(lockFs, FLT_MAX, 0.0f, lockText);
-        dl->AddText(font, lockFs,
-                    ImVec2(lockX + (lockW - lockTs.x) * 0.5f, lockY + (lockH - lockTs.y) * 0.5f),
-                    ImGui::GetColorU32(lockHovered ? kText : kMuted), lockText);
-        if (lockClicked) out.toggleHudLock = true;
 
         if (!locked) {
-            const float closeX = p.x + availW - closeSize;
-            const float closeY = p.y + (headerH - closeSize) * 0.5f;
+            const float closeX = p0.x + availW - closeSize;
+            const float closeY = p0.y + (headerH - closeSize) * 0.5f;
             ImGui::SetCursorScreenPos(ImVec2(closeX, closeY));
-            ImGui::InvisibleButton("##hudclose", ImVec2(closeSize, closeSize));
+            ImGui::PushID("##hudclose");
+            const ImGuiID cid = ImGui::GetID("##x");
+            ImGui::InvisibleButton("##x", ImVec2(closeSize, closeSize));
             const bool closeHover = ImGui::IsItemHovered();
-            if (closeHover) buttonHovered = true;
             const bool closeClicked = ImGui::IsItemClicked();
-            const ImVec2 closeMin(closeX, closeY);
-            const ImVec2 closeMax(closeX + closeSize, closeY + closeSize);
-            dl->AddRectFilled(closeMin, closeMax, ImGui::GetColorU32(closeHover ? kSurfaceHover : kSurfaceHi),
-                              4.0f * scale_);
-            if (closeHover) dl->AddRect(closeMin, closeMax, ImGui::GetColorU32(kBorderHi), 4.0f * scale_, 0, 1.0f);
-            const ImVec2 cc(closeX + closeSize * 0.5f, closeY + closeSize * 0.5f);
-            const float xr = 4.2f * scale_;
-            const ImU32 xCol = ImGui::GetColorU32(closeHover ? kText : kMuted);
-            dl->AddLine(ImVec2(cc.x - xr, cc.y - xr), ImVec2(cc.x + xr, cc.y + xr), xCol, 1.5f * scale_);
-            dl->AddLine(ImVec2(cc.x - xr, cc.y + xr), ImVec2(cc.x + xr, cc.y - xr), xCol, 1.5f * scale_);
+            ImGui::PopID();
+            const float ch = HoverT(cid, closeHover, dt);
+            if (closeHover) {
+                buttonHovered = true;
+                ImGui::SetTooltip("%s", T(S_CLOSE));
+            }
+            const ImVec2 a(closeX, closeY);
+            const ImVec2 b(closeX + closeSize, closeY + closeSize);
+            if (ch > 0.01f) {
+                dl->AddRectFilled(a, b, ImGui::GetColorU32(ImVec4(kSurfaceHover.x, kSurfaceHover.y, kSurfaceHover.z, ch)),
+                                  6.0f * scale_);
+                dl->AddRect(a, b, ImGui::GetColorU32(ImVec4(kBorderHi.x, kBorderHi.y, kBorderHi.z, ch)), 6.0f * scale_,
+                            0, 1.0f);
+            }
+            icons::DrawCentered(dl, icons::kX, ImVec2(closeX + closeSize * 0.5f, closeY + closeSize * 0.5f),
+                                15.0f * scale_,
+                                ImGui::GetColorU32(ImVec4(kMuted.x + (kTextBright.x - kMuted.x) * ch,
+                                                         kMuted.y + (kTextBright.y - kMuted.y) * ch,
+                                                         kMuted.z + (kTextBright.z - kMuted.z) * ch, 1.0f)));
             if (closeClicked) out.requestExit = true;
         }
+        ImGui::SetCursorScreenPos(ImVec2(p0.x, p0.y + headerH + 5.0f * scale_));
     }
 
-    // Rows are placed explicitly so text never overlaps or pushes the button
-    // row out of the bottom of the card. The larger minimum includes the HUD
-    // licence line and leaves a clean margin below the buttons.
-    const float rowGap = 3.0f * scale_;
-    float y = p0.y + headerH + rowGap;
-
-    // Row 1: status dot + Armed/Idle, scan rate on the right. Bigger text.
+    // Status row: ringed dot, Armed / Idle in large text, scan rate on the right.
     {
-        const float statusFs = baseFs * 1.22f;
-        const float rowH = std::max(18.0f * scale_, statusFs);
-        const float textY = y + (rowH - statusFs) * 0.5f;
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        const float statusFs = baseFs * 1.26f;
+        const float rowH = std::max(20.0f * scale_, statusFs);
+        const ImVec2 dc(p.x + 10.0f * scale_, p.y + rowH * 0.5f);
+        const float dotR = 9.0f * scale_;
+        dl->AddCircleFilled(dc, dotR, ImGui::GetColorU32(armed ? kAccent : kSurfaceHover));
+        if (armed) {
+            dl->AddCircle(dc, dotR + 3.0f * scale_, ImGui::GetColorU32(ImVec4(kAccent.x, kAccent.y, kAccent.z, 0.25f)), 24,
+                          1.2f * scale_);
+            dl->AddCircleFilled(dc, 3.6f * scale_, ImGui::GetColorU32(ImVec4(0.055f, 0.085f, 0.115f, 1.0f)));
+        } else {
+            dl->AddCircle(dc, dotR, ImGui::GetColorU32(kBorderHi), 24, 1.0f * scale_);
+            dl->AddCircleFilled(dc, 3.2f * scale_, ImGui::GetColorU32(kDim));
+        }
         const std::string statusText = T(armed ? S_ST_ARMED : S_ST_IDLE);
-        dl->AddCircleFilled(ImVec2(p0.x + 5.0f * scale_, y + rowH * 0.5f), 4.0f * scale_,
-                            ImGui::GetColorU32(armed ? kAccent : kDim));
-        const float statusX = p0.x + 17.0f * scale_;
-        const float statusW = TextWidthAt(statusText, font, statusFs);
-        const float maxMetaW = std::max(0.0f, availW - 16.0f * scale_ - statusW - 8.0f * scale_);
+        const float statusX = p.x + 26.0f * scale_;
+        dl->AddText(font, statusFs, ImVec2(std::floor(statusX), std::floor(p.y + (rowH - statusFs) * 0.5f)),
+                    ImGui::GetColorU32(armed ? kAccent : kMuted), statusText.c_str());
         char rate[24]{};
         std::snprintf(rate, sizeof(rate), "%d Hz", ScanHzForMs(cfg.scanIntervalMs));
-        const std::string meta = maxMetaW > 16.0f * scale_ ? ElideText(rate, maxMetaW, font, statusFs) : std::string();
+        const float statusW = TextWidthAt(statusText, font, statusFs);
+        const float metaFs = baseFs * 0.98f;
+        const std::string meta = ElideText(rate, std::max(0.0f, availW - 30.0f * scale_ - statusW), font, metaFs);
         if (!meta.empty()) {
-            const float metaW = TextWidthAt(meta, font, statusFs);
-            dl->AddText(font, statusFs, ImVec2(p0.x + availW - metaW, textY), ImGui::GetColorU32(kMuted),
-                        meta.c_str());
+            const float metaW = TextWidthAt(meta, font, metaFs);
+            const float gaugeS = 13.0f * scale_;
+            const float metaX = p.x + availW - metaW;
+            icons::DrawCentered(dl, icons::kGauge, ImVec2(metaX - gapSmall(scale_), p.y + rowH * 0.5f), gaugeS,
+                                ImGui::GetColorU32(kDim));
+            dl->AddText(font, metaFs, ImVec2(std::floor(metaX), std::floor(p.y + (rowH - metaFs) * 0.5f)),
+                        ImGui::GetColorU32(kMuted), meta.c_str());
         }
-        dl->AddText(font, statusFs, ImVec2(statusX, textY), ImGui::GetColorU32(armed ? kAccent : kMuted),
-                    statusText.c_str());
-        y += rowH + rowGap;
+        ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + rowH + 4.0f * scale_));
     }
 
-    // Row 2: one short activity word. No verbose scanner details in the HUD.
+    // Activity row: one short state line with a radar icon.
     {
-        const float fs = baseFs * 1.24f;
-        const float rowH = std::max(18.0f * scale_, fs);
-        const std::string state =
-            scanning ? std::string(T(S_ST_SCANNING))
-                     : std::string(T(S_ST_SCANNING)) + ": " + T(S_OFF);
-        const ImVec4 soft(0.70f, 0.73f, 0.78f, 1.0f);
-        const std::string shown = ElideText(state, availW, font, fs);
-        if (!shown.empty()) {
-            dl->AddText(font, fs, ImVec2(p0.x, y + (rowH - fs) * 0.5f),
-                        ImGui::GetColorU32(scanning ? kAccent : soft), shown.c_str());
-        }
-        y += rowH + 6.0f * scale_;
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        const float actFs = baseFs * 1.04f;
+        const float rowH = std::max(18.0f * scale_, actFs);
+        const std::string state = scanning ? std::string(T(S_ST_SCANNING))
+                                           : std::string(T(S_ST_SCANNING)) + ": " + T(S_OFF);
+        const ImVec4 tone = scanning ? kAccent : kDim;
+        icons::DrawCentered(dl, icons::kRadar, ImVec2(p.x + 8.0f * scale_, p.y + rowH * 0.5f), 15.0f * scale_,
+                            ImGui::GetColorU32(tone));
+        const std::string shown = ElideText(state, std::max(1.0f, availW - 24.0f * scale_), font, actFs);
+        dl->AddText(font, actFs, ImVec2(std::floor(p.x + 22.0f * scale_), std::floor(p.y + (rowH - actFs) * 0.5f)),
+                    ImGui::GetColorU32(scanning ? kAccent : ImVec4(0.72f, 0.75f, 0.80f, 1.0f)), shown.c_str());
+        ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + rowH + 5.0f * scale_));
     }
 
-    // Button row: Arm/Idle and Menu (F6). Invis is not part of the F6 window.
-    // Leave a small right margin so the resize grip in the corner does not sit
-    // on top of the Menu button.
+    // Hairline divider above the button row.
     {
-        const float btnH = 28.0f * scale_;
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        dl->AddLine(ImVec2(p.x, std::floor(p.y)), ImVec2(p.x + availW, std::floor(p.y)), ImGui::GetColorU32(kBorder),
+                    1.0f);
+        ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + 7.0f * scale_));
+    }
+
+    // Button row: Arm / Stop with icon, then Menu. Right margin keeps the
+    // resize grip clear of the Menu button.
+    {
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        const float btnH = 30.0f * scale_;
         const float rowW = std::max(80.0f * scale_, availW - 6.0f * scale_);
         const float half = std::max(40.0f * scale_, (rowW - spacingX) * 0.5f);
-        ImGui::SetCursorScreenPos(ImVec2(p0.x, y));
-        if (armed) PushAccentButton();
-        if (ImGui::Button(T(armed ? S_HUD_DISARM : S_HUD_ARM), ImVec2(half, btnH))) out.toggleEnabled = true;
-        if (armed) PopAccentButton();
-        if (ImGui::IsItemHovered()) buttonHovered = true;
-        ImGui::SameLine();
-        if (ImGui::Button(T(S_MENU_BUTTON), ImVec2(half, btnH))) out.toggleHud = true;
-        if (ImGui::IsItemHovered()) buttonHovered = true;
+        ImGui::SetCursorScreenPos(p);
+        bool hovArm = false;
+        if (AnimButton("##hudarm", T(armed ? S_HUD_DISARM : S_HUD_ARM), armed ? icons::kStop : icons::kPlay, nullptr,
+                       ImVec2(half, btnH), armed ? 1 : 0, dt, false, nullptr, &hovArm)) {
+            out.toggleEnabled = true;
+        }
+        if (hovArm) buttonHovered = true;
+        ImGui::SetCursorScreenPos(ImVec2(p.x + half + spacingX, p.y));
+        bool hovMenu = false;
+        if (AnimButton("##hudmenu", T(S_MENU_BUTTON), icons::kDashboard, nullptr, ImVec2(half, btnH), 0, dt, false,
+                       nullptr, &hovMenu)) {
+            out.toggleHud = true;
+        }
+        if (hovMenu) buttonHovered = true;
     }
 
     // Cursor change while hovering any non-button part of the unlocked HUD.
@@ -486,6 +516,8 @@ void GUI::DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
 void GUI::Draw(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     EnsureBindProfiles(cfg);
     SetLanguage(cfg.language);
+    const int volume = cfg.uiVolume < 0 ? -100 : (cfg.uiVolume > 100 ? 100 : cfg.uiVolume);
+    g_uiSoundVolume.store(volume);
     ImGuiIO& io = ImGui::GetIO();
     ImGui::SetNextWindowPos(ImVec2(0, 0));
     ImGui::SetNextWindowSize(io.DisplaySize);
@@ -555,12 +587,19 @@ void GUI::DrawGate(const char* message, GuiOutputs& out) {
         const float rowW = ImGui::GetContentRegionAvail().x;
         const std::string title = T(S_APP_TITLE);
         const float titleW = TextWidthAt(title, font, fs);
-        const float maxTagW = std::max(0.0f, rowW - titleW - 10.0f * scale_);
+        const float maxTagW = std::max(0.0f, rowW - titleW - 34.0f * scale_);
         const std::string tag = maxTagW > 12.0f * scale_
                                     ? ElideText(T(S_GATE_KEY_REQUIRED), maxTagW, font, fs)
                                     : std::string();
         ImDrawList* dl = ImGui::GetWindowDrawList();
-        dl->AddText(font, fs, p, ImGui::GetColorU32(kText), title.c_str());
+        const float badge = 22.0f * scale_;
+        const ImVec2 b0(p.x, p.y + (std::max(ImGui::GetTextLineHeight(), fs) - badge) * 0.5f);
+        const ImVec2 b1(b0.x + badge, b0.y + badge);
+        dl->AddRectFilled(b0, b1, ImGui::GetColorU32(kAccentBg), 6.0f * scale_);
+        dl->AddRect(b0, b1, ImGui::GetColorU32(kAccentDim), 6.0f * scale_, 0, 1.0f);
+        icons::DrawCentered(dl, icons::kScan, ImVec2((b0.x + b1.x) * 0.5f, (b0.y + b1.y) * 0.5f), 14.0f * scale_,
+                            ImGui::GetColorU32(kAccent));
+        dl->AddText(font, fs, ImVec2(b1.x + 9.0f * scale_, p.y), ImGui::GetColorU32(kTextBright), title.c_str());
         if (!tag.empty()) {
             const float tagW = TextWidthAt(tag, font, fs);
             dl->AddText(font, fs, ImVec2(p.x + rowW - tagW, p.y), ImGui::GetColorU32(kMuted), tag.c_str());

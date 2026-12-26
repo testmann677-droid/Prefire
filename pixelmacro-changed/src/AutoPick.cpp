@@ -195,6 +195,7 @@ bool CaptureWithGdi(int originX, int originY, int width, int height, std::vector
 // closing the app. They hold no C++ objects that need unwinding (SEH rule).
 int CaptureDesktopGuarded(int originX, int originY, int width, int height, std::uint8_t* pixels,
                           int stride, std::string* error) {
+#ifdef _MSC_VER
     __try {
         return CaptureDesktopSnapshot(originX, originY, width, height, pixels, stride, *error) ? 1 : 0;
     } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ||
@@ -203,10 +204,14 @@ int CaptureDesktopGuarded(int originX, int originY, int width, int height, std::
                     : EXCEPTION_CONTINUE_SEARCH) {
         return -1;
     }
+#else
+    return CaptureDesktopSnapshot(originX, originY, width, height, pixels, stride, *error) ? 1 : 0;
+#endif
 }
 
 int CaptureWithGdiGuarded(int originX, int originY, int width, int height, std::vector<std::uint8_t>* pixels,
                           int stride) {
+#ifdef _MSC_VER
     __try {
         return CaptureWithGdi(originX, originY, width, height, *pixels, stride) ? 1 : 0;
     } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ||
@@ -215,6 +220,9 @@ int CaptureWithGdiGuarded(int originX, int originY, int width, int height, std::
                     : EXCEPTION_CONTINUE_SEARCH) {
         return -1;
     }
+#else
+    return CaptureWithGdi(originX, originY, width, height, *pixels, stride) ? 1 : 0;
+#endif
 }
 
 } // namespace

@@ -18,6 +18,7 @@
 #include "GUI.h"
 #include "HotkeyManager.h"
 #include "I18n.h"
+#include "Icons.h"
 #include "Invis.h"
 #include "License.h"
 #include "MacroEngine.h"
@@ -128,6 +129,7 @@ std::string Fmt(Str id, const std::string& a) {
 // Segoe UI keeps the menu crisp and includes the Cyrillic glyphs needed for
 // Russian plus the accented glyphs for French and German.
 void AddUiFont(ImGuiIO& io, float scale) {
+    bool baseLoaded = false;
     wchar_t windowsDirectory[MAX_PATH]{};
     if (GetWindowsDirectoryW(windowsDirectory, static_cast<UINT>(std::size(windowsDirectory))) > 0) {
         const std::wstring path = std::wstring(windowsDirectory) + L"\\Fonts\\segoeui.ttf";
@@ -145,13 +147,38 @@ void AddUiFont(ImGuiIO& io, float scale) {
             config.OversampleH = 1;
             config.OversampleV = 1;
             if (io.Fonts->AddFontFromFileTTF(utf8Path, 15.0f * scale, &config, ranges) != nullptr) {
-                return;
+                baseLoaded = true;
             }
         }
     }
-    ImFontConfig fallback;
-    fallback.SizePixels = 15.0f * scale;
-    io.Fonts->AddFontDefault(&fallback);
+    if (!baseLoaded) {
+        ImFontConfig fallback;
+        fallback.SizePixels = 15.0f * scale;
+        io.Fonts->AddFontDefault(&fallback);
+    }
+    // Lucide icon font (RCDATA 301), merged into the UI font so an icon draws
+    // like one text glyph. Only the icons the UI uses are rasterised.
+    HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(301), RT_RCDATA);
+    if (res != nullptr) {
+        const DWORD size = SizeofResource(nullptr, res);
+        HGLOBAL handle = LoadResource(nullptr, res);
+        const void* data = handle ? LockResource(handle) : nullptr;
+        if (data != nullptr && size > 0) {
+            static std::vector<char> iconFont;
+            iconFont.assign(static_cast<const char*>(data), static_cast<const char*>(data) + size);
+            static ImVector<ImWchar> iconRanges;
+            ImFontGlyphRangesBuilder builder;
+            builder.AddText(icons::kAll);
+            builder.BuildRanges(&iconRanges);
+            ImFontConfig iconConfig;
+            iconConfig.MergeMode = true;
+            iconConfig.OversampleH = 1;
+            iconConfig.OversampleV = 1;
+            iconConfig.PixelSnapH = true;
+            io.Fonts->AddFontFromMemoryTTF(iconFont.data(), static_cast<int>(iconFont.size()), 15.0f * scale,
+                                           &iconConfig, iconRanges.Data);
+        }
+    }
 }
 
 bool SameHotkeys(const AppConfig& a, const AppConfig& b) {
@@ -1371,9 +1398,14 @@ void PlayCaptureSound() {
     PlaySoundW(reinterpret_cast<LPCWSTR>(data), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
 }
 
+// UI sound volume in percent, copied from the saved settings every tick.
+std::atomic<int> g_uiSoundVolume{kDefaultUiVolume};
+
 // Tutorial and GUI sounds: short chimes built into the app (no external file).
 // 0 tap, 1 next (rising two-note ding), 2 scan blip, 3 success ding,
-// 4 soft not-found tone, 5 finish jingle.
+// 4 soft not-found tone, 5 finish jingle. The synthesised notes are scaled by
+// the sound volume setting; two sample banks alternate so a running sound is
+// never overwritten in memory.
 void PlayUiSound(int kind) {
     struct Note {
         double freq;
@@ -1381,13 +1413,36 @@ void PlayUiSound(int kind) {
         double durMs;
         double amp;
     };
-    static std::vector<unsigned char> wav[6];
-    static bool built = false;
-    if (!built) {
-        built = true;
-        auto build = [](std::vector<unsigned char>& out, std::initializer_list<Note> notes, int totalMs) {
+    struct SoundDef {
+        const Note* notes;
+        int count;
+        int totalMs;
+    };
+    static const Note n0[] = {{740.0, 0.0, 30.0, 0.16}};
+    static const Note n1[] = {{987.77, 0.0, 70.0, 0.26}, {1318.51, 55.0, 140.0, 0.24}};
+    static const Note n2[] = {{587.33, 0.0, 45.0, 0.18}, {880.0, 40.0, 65.0, 0.16}};
+    static const Note n3[] = {{1318.51, 0.0, 85.0, 0.22}, {1661.22, 65.0, 95.0, 0.22}, {1975.53, 130.0, 180.0, 0.24}};
+    static const Note n4[] = {{392.0, 0.0, 90.0, 0.20}, {311.13, 95.0, 140.0, 0.20}};
+    static const Note n5[] = {{1318.51, 0.0, 80.0, 0.22}, {1661.22, 75.0, 90.0, 0.22}, {1975.53, 150.0, 105.0, 0.22},
+                              {2637.02, 230.0, 280.0, 0.24}};
+    static const SoundDef defs[6] = {{n0, 1, 40}, {n1, 2, 200}, {n2, 2, 110}, {n3, 3, 320}, {n4, 2, 240}, {n5, 4, 520}};
+    static std::vector<unsigned char> wav[2][6];
+    static int bank = 0;
+    static float builtGain = -1.0f;
+    const int idx = std::clamp(kind, 0, 5);
+    const float volume = static_cast<float>(std::clamp(g_uiSoundVolume.load(), 0, 100)) / 100.0f;
+    if (volume <= 0.001f) return;
+    // The synth notes were written for full volume; 0.85 keeps 100 % just
+    // under the old peak, and the default 20 % is about -15 dB quieter.
+    const float gain = 0.85f * volume;
+    if (builtGain != gain) {
+        bank ^= 1;
+        builtGain = gain;
+        for (int k = 0; k < 6; ++k) {
+            const SoundDef& def = defs[k];
+            std::vector<unsigned char>& out = wav[bank][k];
             const int rate = 22050;
-            const int count = rate * totalMs / 1000;
+            const int count = rate * def.totalMs / 1000;
             const int samples = count * 2;
             out.assign(44 + static_cast<size_t>(samples), 0);
             auto put16 = [](unsigned char* p, unsigned int v) {
@@ -1418,32 +1473,23 @@ void PlayUiSound(int kind) {
             for (int i = 0; i < count; ++i) {
                 const double ms = 1000.0 * static_cast<double>(i) / rate;
                 double v = 0.0;
-                for (const Note& n : notes) {
-                    const double t0 = n.startMs;
-                    if (ms < t0 || ms >= t0 + n.durMs) continue;
+                for (int n = 0; n < def.count; ++n) {
+                    const Note& note = def.notes[n];
+                    const double t0 = note.startMs;
+                    if (ms < t0 || ms >= t0 + note.durMs) continue;
                     const double t = (ms - t0) / 1000.0;
-                    const double local = (ms - t0) / n.durMs;
+                    const double local = (ms - t0) / note.durMs;
                     const double env = std::sin(3.14159265 * local);
-                    const double w = 6.2831853 * n.freq * t;
-                    v += n.amp * env * (std::sin(w) + 0.30 * std::sin(2.0 * w));
+                    const double w = 6.2831853 * note.freq * t;
+                    v += note.amp * env * (std::sin(w) + 0.30 * std::sin(2.0 * w));
                 }
-                const int sv = static_cast<int>(std::clamp(v, -1.0, 1.0) * 32767.0);
+                const int sv = static_cast<int>(std::clamp(v * gain, -1.0, 1.0) * 32767.0);
                 put16(pcm + i * 2, static_cast<unsigned int>(sv & 0xFFFF));
             }
-        };
-        build(wav[0], {{740.0, 0.0, 30.0, 0.16}}, 40);
-        build(wav[1], {{987.77, 0.0, 70.0, 0.26}, {1318.51, 55.0, 140.0, 0.24}}, 200);
-        build(wav[2], {{587.33, 0.0, 45.0, 0.18}, {880.0, 40.0, 65.0, 0.16}}, 110);
-        build(wav[3], {{1318.51, 0.0, 85.0, 0.22}, {1661.22, 65.0, 95.0, 0.22}, {1975.53, 130.0, 180.0, 0.24}}, 320);
-        build(wav[4], {{392.0, 0.0, 90.0, 0.20}, {311.13, 95.0, 140.0, 0.20}}, 240);
-        build(wav[5],
-              {{1318.51, 0.0, 80.0, 0.22}, {1661.22, 75.0, 90.0, 0.22}, {1975.53, 150.0, 105.0, 0.22},
-               {2637.02, 230.0, 280.0, 0.24}},
-              520);
+        }
     }
-    const int idx = std::clamp(kind, 0, 5);
-    if (wav[idx].empty()) return;
-    PlaySoundW(reinterpret_cast<LPCWSTR>(wav[idx].data()), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+    if (wav[bank][idx].empty()) return;
+    PlaySoundW(reinterpret_cast<LPCWSTR>(wav[bank][idx].data()), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
 }
 
 // Wall capture: clicking Configure (Colours section) or pressing F1 opens the
@@ -2194,6 +2240,7 @@ void App::Tick() {
         return;
     }
     license_.Heartbeat();
+    g_uiSoundVolume.store(cfg_.uiVolume);
 
     // Release unused pages now and then. Keeps idle RAM low while the private
     // commit and the hot render path stay untouched. One early trim after start

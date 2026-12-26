@@ -272,6 +272,8 @@ enum Str : int {
     S_TUT_SCAN_BODY,
     S_TUT_DONE_TITLE,
     S_TUT_DONE_BODY,
+    // v1.7.14: UI sound volume slider (Window section)
+    S_UI_VOLUME,
 S_COUNT
 };
 

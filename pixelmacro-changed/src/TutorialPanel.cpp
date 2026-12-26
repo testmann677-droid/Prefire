@@ -2,6 +2,7 @@
 
 #include "GuiStyle.h"
 #include "I18n.h"
+#include "Icons.h"
 #include "ViGEmOut.h"
 #include "imgui.h"
 
@@ -18,6 +19,10 @@ using namespace gui;
 // Colour with a fade factor. ImGui has no (ImVec4, alpha) overload.
 ImU32 ColA(const ImVec4& colour, float alpha) {
     return ImGui::GetColorU32(ImVec4(colour.x, colour.y, colour.z, colour.w * alpha));
+}
+
+ImVec4 MixCol(const ImVec4& a, const ImVec4& b, float t) {
+    return ImVec4(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t);
 }
 
 // UTF-8 safe text width for a specific font size.
@@ -58,49 +63,49 @@ std::string CutText(const std::string& text, float maxWidth, ImFont* font = null
     return text.substr(0, best) + dots;
 }
 
-// Keyboard and mouse icon for the device card.
-void DrawKbMouseIcon(ImDrawList* dl, const ImVec2& c, float u, ImU32 col) {
-    const ImVec2 ka(c.x - 21.0f * u, c.y - 12.0f * u);
-    const ImVec2 kb(c.x + 8.0f * u, c.y + 12.0f * u);
-    dl->AddRect(ka, kb, col, 3.0f * u, 0, 1.8f * u);
-    for (int row = 0; row < 2; ++row) {
-        for (int k = 0; k < 4; ++k) {
-            const float kx = ka.x + (4.5f + static_cast<float>(k) * 4.9f) * u;
-            const float ky = ka.y + (4.5f + static_cast<float>(row) * 4.4f) * u;
-            dl->AddRectFilled(ImVec2(kx, ky), ImVec2(kx + 2.8f * u, ky + 2.4f * u), col, 0.6f * u);
+// Wraps text to maxWidth and draws every line centred on cx. Returns the Y
+// coordinate below the last line.
+float DrawCenteredWrapped(ImDrawList* dl, ImFont* font, const std::string& text, float cx, float y, float size,
+                          ImU32 col, float maxWidth, float lineGap = 0.0f) {
+    if (text.empty()) return y;
+    const float lineH = size * 1.38f + lineGap;
+    float curY = y;
+    size_t pos = 0;
+    while (pos <= text.size()) {
+        const size_t nl = text.find('\n', pos);
+        const std::string para = text.substr(pos, nl == std::string::npos ? std::string::npos : nl - pos);
+        size_t p = 0;
+        while (p <= para.size()) {
+            std::string line;
+            while (p < para.size()) {
+                const size_t sp = para.find(' ', p);
+                const std::string word = para.substr(p, sp == std::string::npos ? std::string::npos : sp - p);
+                const size_t next = (sp == std::string::npos) ? para.size() : sp + 1;
+                if (word.empty()) {
+                    p = next;
+                    continue;
+                }
+                const std::string candidate = line.empty() ? word : line + " " + word;
+                if (!line.empty() && TxtWidth(candidate, font, size) > maxWidth) break;
+                line = candidate;
+                p = next;
+            }
+            if (!line.empty()) {
+                const float lw = TxtWidth(line, font, size);
+                dl->AddText(font, size, ImVec2(std::floor(cx - lw * 0.5f), std::floor(curY)), col, line.c_str());
+            }
+            curY += lineH;
+            if (p >= para.size()) break;
         }
+        if (nl == std::string::npos) break;
+        pos = nl + 1;
     }
-    dl->AddLine(ImVec2(ka.x + 5.0f * u, kb.y - 4.0f * u), ImVec2(kb.x - 5.0f * u, kb.y - 4.0f * u), col, 1.6f * u);
-    const ImVec2 ma(c.x + 14.0f * u, c.y - 10.0f * u);
-    const ImVec2 mb(c.x + 24.0f * u, c.y + 12.0f * u);
-    dl->AddRect(ma, mb, col, 4.5f * u, 0, 1.8f * u);
-    dl->AddLine(ImVec2(c.x + 19.0f * u, ma.y + 2.0f * u), ImVec2(c.x + 19.0f * u, ma.y + 7.0f * u), col, 1.4f * u);
+    return curY;
 }
 
-// Gamepad icon for the device and pad type cards.
-void DrawGamepadIcon(ImDrawList* dl, const ImVec2& c, float u, ImU32 col) {
-    const ImVec2 a(c.x - 22.0f * u, c.y - 11.0f * u);
-    const ImVec2 b(c.x + 22.0f * u, c.y + 8.0f * u);
-    dl->AddRect(a, b, col, 9.0f * u, 0, 1.8f * u);
-    dl->AddCircle(ImVec2(c.x - 15.0f * u, c.y + 7.0f * u), 6.0f * u, col, 12, 1.8f * u);
-    dl->AddCircle(ImVec2(c.x + 15.0f * u, c.y + 7.0f * u), 6.0f * u, col, 12, 1.8f * u);
-    dl->AddLine(ImVec2(c.x - 12.0f * u, c.y - 4.0f * u), ImVec2(c.x - 12.0f * u, c.y + 2.0f * u), col, 2.2f * u);
-    dl->AddLine(ImVec2(c.x - 15.0f * u, c.y - 1.0f * u), ImVec2(c.x - 9.0f * u, c.y - 1.0f * u), col, 2.2f * u);
-    dl->AddCircleFilled(ImVec2(c.x + 12.0f * u, c.y - 4.0f * u), 1.8f * u, col);
-    dl->AddCircleFilled(ImVec2(c.x + 12.0f * u, c.y + 2.0f * u), 1.8f * u, col);
-    dl->AddCircleFilled(ImVec2(c.x + 9.0f * u, c.y - 1.0f * u), 1.8f * u, col);
-    dl->AddCircleFilled(ImVec2(c.x + 15.0f * u, c.y - 1.0f * u), 1.8f * u, col);
-}
-
-// Small green circle with a tick.
-void DrawTick(ImDrawList* dl, const ImVec2& centre, float r, float alpha) {
-    dl->AddCircleFilled(centre, r, ColA(ImVec4(0.42f, 0.82f, 0.50f, 1.0f), alpha));
-    const ImU32 tick = ColA(ImVec4(0.05f, 0.10f, 0.06f, 1.0f), alpha);
-    dl->AddLine(ImVec2(centre.x - r * 0.45f, centre.y + 0.06f * r), ImVec2(centre.x - r * 0.12f, centre.y + 0.40f * r),
-                tick, r * 0.24f);
-    dl->AddLine(ImVec2(centre.x - r * 0.12f, centre.y + 0.40f * r), ImVec2(centre.x + r * 0.48f, centre.y - 0.36f * r),
-                tick, r * 0.24f);
-}
+const ImVec4 kGreen(0.46f, 0.84f, 0.55f, 1.0f);
+const ImVec4 kAmber(0.98f, 0.74f, 0.40f, 1.0f);
+const ImVec4 kInk(0.045f, 0.075f, 0.055f, 1.0f);
 } // namespace
 
 // Tutorial card. Every step is its own message:
@@ -112,21 +117,35 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     PollRecorder(cfg, in);
     images_.Ensure();
     const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const ImVec2 c0 = ImGui::GetCursorScreenPos();
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, kSurface);
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 12.0f * scale_);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * scale_, 16.0f * scale_));
+    const float pad = 22.0f * scale_;
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 16.0f * scale_);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, pad));
     ImGui::BeginChild("##setupcard", avail, ImGuiChildFlags_AlwaysUseWindowPadding,
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRect(c0, ImVec2(c0.x + avail.x, c0.y + avail.y), ImGui::GetColorU32(kBorder), 12.0f * scale_, 0, 1.0f);
+    const ImVec2 winPos = ImGui::GetWindowPos();
+    const ImVec2 winSize = ImGui::GetWindowSize();
+    const float w = winSize.x;
+    const float h = winSize.y;
+    const float rounding = 16.0f * scale_;
+
+    // Card: soft graphite panel with a hairline border and a faint accent
+    // ring decoration in the top-right corner (stays clear of the corners).
+    const ImVec4 cardFill(0.066f, 0.072f, 0.088f, 1.0f);
+    dl->AddRectFilled(winPos, ImVec2(winPos.x + w, winPos.y + h), ColA(cardFill, 1.0f), rounding);
+    dl->AddRect(winPos, ImVec2(winPos.x + w, winPos.y + h), ColA(kBorder, 1.0f), rounding, 0, 1.0f);
+    const ImVec2 deco(winPos.x + w - 58.0f * scale_, winPos.y + 196.0f * scale_);
+    dl->AddCircle(deco, 40.0f * scale_, ColA(kAccent, 0.05f), 48, 1.5f * scale_);
+    dl->AddCircle(deco, 62.0f * scale_, ColA(kAccent, 0.03f), 64, 1.5f * scale_);
 
     // The whole Tutorial card is draggable like a normal window. The drag area
     // is submitted first, so the Skip link and the option cards win the mouse
     // over their own rects.
-    const ImVec2 winPos = ImGui::GetWindowPos();
-    const ImVec2 winSize = ImGui::GetWindowSize();
     const ImVec2 innerStart = ImGui::GetCursorScreenPos();
+    const float innerX = innerStart.x;
+    const float topY = innerStart.y;
+    const float innerW = std::max(1.0f, w - pad * 2.0f);
     ImGui::SetCursorScreenPos(winPos);
     ImGui::SetNextItemAllowOverlap();
     ImGui::InvisibleButton("##setupdrag", winSize);
@@ -137,115 +156,160 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     ImFont* const font = ImGui::GetFont();
     const float fs = ImGui::GetFontSize();
     const float baseFs = ImGui::GetStyle().FontSizeBase;
-    const float innerW = std::max(1.0f, winSize.x - 32.0f * scale_);
-    const float pad = 16.0f * scale_;
+    const float dt = std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f);
     bool buttonHovered = false;
     const int step = std::clamp(in.setupStep, 0, kTutorialSteps - 1);
     const double now = ImGui::GetTime();
-    const float dt = static_cast<float>(std::clamp(now - setupLastTime_, 0.0, 0.1));
-    setupLastTime_ = now;
     if (step != setupShownStep_) {
         setupShownStep_ = step;
         setupStepStart_ = now;
+        setupBar_ = 0.0f;
     }
-    const float appear =
-        static_cast<float>(std::clamp((now - setupStepStart_) / static_cast<double>(kTutorialStepSeconds), 0.0, 1.0));
+    const float appearRaw =
+        static_cast<float>(std::clamp((now - setupStepStart_) / 0.34, 0.0, 1.0));
+    // Ease-out cubic for a soft slide-up of the page content.
+    const float ease = 1.0f - (1.0f - appearRaw) * (1.0f - appearRaw) * (1.0f - appearRaw);
+    const float alpha = appearRaw;
 
-    // Header: "Tutorial" on the left, one "Skip tutorial" link on the right.
-    const float headerH = 24.0f * scale_;
-    const float titleFs = baseFs * 1.34f;
+    // Header: icon badge and title on the left, one Skip tutorial link right.
+    const float headerH = 28.0f * scale_;
     {
-        const std::string title = CutText(T(S_REPLAY_TUTORIAL), innerW * 0.5f, font, fs * 1.06f);
-        dl->AddText(font, fs * 1.06f, ImVec2(innerStart.x, innerStart.y + (headerH - fs * 1.06f) * 0.5f),
+        const float badge = 26.0f * scale_;
+        const ImVec2 b0(innerX, topY + (headerH - badge) * 0.5f);
+        const ImVec2 b1(b0.x + badge, b0.y + badge);
+        dl->AddRectFilled(b0, b1, ColA(kAccentBg, 1.0f), 8.0f * scale_);
+        dl->AddRect(b0, b1, ColA(kAccentDim, 1.0f), 8.0f * scale_, 0, 1.0f);
+        icons::DrawCentered(dl, icons::kCap, ImVec2((b0.x + b1.x) * 0.5f, (b0.y + b1.y) * 0.5f), 15.0f * scale_,
+                            ColA(kAccent, 1.0f));
+        const float titleFs = fs * 1.08f;
+        const std::string title = CutText(T(S_REPLAY_TUTORIAL), innerW * 0.5f, font, titleFs);
+        dl->AddText(font, titleFs, ImVec2(std::floor(b1.x + 9.0f * scale_), std::floor(b0.y + (badge - titleFs) * 0.5f)),
                     ColA(kTextBright, 1.0f), title.c_str());
 
-        const float skipFs = fs * 0.94f;
-        const std::string skipFull = T(S_TUT_SKIP);
-        const std::string skip = CutText(skipFull, innerW * 0.48f, font, skipFs);
-        const float skipW = TxtWidth(skip, font, skipFs) + 14.0f * scale_;
-        const float skipH = 22.0f * scale_;
-        const ImVec2 sp(innerStart.x + innerW - skipW, innerStart.y);
-        ImGui::SetCursorScreenPos(sp);
-        ImGui::PushID("##setup_skip");
-        ImGui::InvisibleButton("##skip", ImVec2(skipW, skipH));
-        const bool skipHovered = ImGui::IsItemHovered();
-        const bool skipClicked = ImGui::IsItemClicked();
-        ImGui::PopID();
-        if (skipHovered) buttonHovered = true;
-        const float sw = TxtWidth(skip, font, skipFs);
-        dl->AddText(font, skipFs, ImVec2(sp.x + (skipW - sw) * 0.5f, sp.y + (skipH - skipFs) * 0.5f),
-                    ColA(skipHovered ? kTextBright : kMuted, 1.0f), skip.c_str());
-        if (skipClicked) {
+        const std::string skipLabel = T(S_TUT_SKIP);
+        const std::string skipShown = CutText(skipLabel, innerW * 0.36f, font, fs);
+        const float skipTextW = TxtWidth(skipShown, font, fs);
+        // Width the shared button needs: padding, leading icon + gap, label.
+        const float skipW = std::min(innerW * 0.62f, skipTextW + 16.0f * scale_ + 7.0f * scale_ + 24.0f * scale_ + 8.0f * scale_);
+        const float skipH = 26.0f * scale_;
+        ImGui::SetCursorScreenPos(ImVec2(innerX + innerW - skipW, topY + (headerH - skipH) * 0.5f));
+        bool skipHovered = false;
+        if (AnimButton("##setup_skip", skipShown.c_str(), icons::kX, nullptr, ImVec2(skipW, skipH), 2, dt, false,
+                       nullptr, &skipHovered)) {
             out.setupSkip = true;
             out.setupClick = true;
         }
-        if (skip != skipFull && skipHovered) ImGui::SetTooltip("%s", skipFull.c_str());
+        if (skipHovered) buttonHovered = true;
+        ImGui::SetCursorScreenPos(innerStart);
     }
 
-    // Slim one-piece progress bar directly under the header: no segments, no
-    // mismatched counters. It fills from the left as the tutorial moves on.
-    const float barY = innerStart.y + headerH + 8.0f * scale_;
+    // Step line, then one slim progress bar that fills smoothly from the left.
+    const float stepFs = fs * 0.86f;
+    const float stepY = topY + headerH + 10.0f * scale_;
+    {
+        const std::string stepText = FmtInt2(S_STEP_OF, step + 1, kTutorialSteps);
+        dl->AddText(font, stepFs, ImVec2(std::floor(innerX), std::floor(stepY)), ColA(kMuted, 1.0f), stepText.c_str());
+    }
+    const float barY = stepY + stepFs + 6.0f * scale_;
     const float barH = 6.0f * scale_;
     {
-        dl->AddRectFilled(ImVec2(innerStart.x, barY), ImVec2(innerStart.x + innerW, barY + barH),
-                          ImGui::GetColorU32(ImVec4(0.205f, 0.225f, 0.265f, 1.0f)), barH * 0.5f);
+        dl->AddRectFilled(ImVec2(innerX, barY), ImVec2(innerX + innerW, barY + barH),
+                          ImGui::GetColorU32(ImVec4(0.190f, 0.210f, 0.250f, 1.0f)), barH * 0.5f);
         const float target =
             static_cast<float>(step == kTutorialDone ? kTutorialSteps : step + 1) / static_cast<float>(kTutorialSteps);
-        setupBar_ = AnimApproach(setupBar_, target, dt, 0.25f);
+        setupBar_ = AnimApproach(setupBar_, target, dt, 0.28f);
         const float fillW = innerW * std::clamp(setupBar_, 0.0f, 1.0f);
-        if (fillW > barH) {
-            dl->AddRectFilled(ImVec2(innerStart.x, barY), ImVec2(innerStart.x + fillW, barY + barH),
-                              ImGui::GetColorU32(kAccent), barH * 0.5f);
+        if (fillW > 1.0f) {
+            const float rr = std::min(barH * 0.5f, fillW * 0.5f);
+            dl->AddRectFilled(ImVec2(innerX, barY), ImVec2(innerX + fillW, barY + barH),
+                              ImGui::GetColorU32(kAccent), rr);
+            dl->AddCircleFilled(ImVec2(innerX + std::min(innerW - barH * 0.5f, fillW), barY + barH * 0.5f),
+                                barH * 0.55f, ColA(kTextBright, 0.80f), 16);
         }
     }
 
-    const float contentTop = barY + barH + 12.0f * scale_;
-    const float hintFs = fs * 0.94f;
-    const float hintH = hintFs + 4.0f * scale_;
-    const float hintY = winPos.y + winSize.y - pad - hintH;
-    const float contentBottom = hintY - 10.0f * scale_;
-    ImGui::SetCursorScreenPos(ImVec2(innerStart.x, contentTop));
+    const float contentTop = barY + barH + 16.0f * scale_;
+    const float hintH = 32.0f * scale_;
+    const float hintY = winPos.y + h - pad - hintH;
+    const float contentBottom = hintY - 12.0f * scale_;
+    const float contentH = std::max(40.0f * scale_, contentBottom - contentTop);
+    const float slide = (1.0f - ease) * 12.0f * scale_;
+    const float cx = innerX + innerW * 0.5f;
 
-    // Footer hint: Enter continues; on the scan pages R scans again.
+    // Footer hint: a soft pill with a leading icon. Enter continues; on a
+    // failed scan R scans again.
     {
+        const char* hintIcon = nullptr;
         std::string hint;
         if (TutorialIsScanStep(step)) {
-            if (in.setupStatus == 0 || in.setupStatus == 3) hint = T(S_TUT_RESCAN_KEY);
+            if (in.setupStatus == 3) {
+                hint = T(S_TUT_RESCAN_KEY);
+                hintIcon = icons::kReset;
+            }
         } else if (step != kTutorialDone) {
             hint = T(cfg.tutorialDevice == 1 ? S_TUT_NEXT_PAD : S_TUT_NEXT_KB);
+            hintIcon = cfg.tutorialDevice == 1 ? icons::kGamepad : icons::kEnter;
         }
         if (!hint.empty()) {
-            const std::string shown = CutText(hint, innerW, font, hintFs);
-            const float hw = TxtWidth(shown, font, hintFs);
-            dl->AddText(font, hintFs, ImVec2(innerStart.x + (innerW - hw) * 0.5f, hintY), ColA(kMuted, 0.95f),
-                        shown.c_str());
+            const float iconSize = 15.0f * scale_;
+            const float textFs = fs * 0.93f;
+            const std::string shown = CutText(hint, innerW - 64.0f * scale_, font, textFs);
+            const float tw = TxtWidth(shown, font, textFs);
+            const float iw = icons::Measure(hintIcon, iconSize).x;
+            const float pillW = std::min(innerW, iw + 7.0f * scale_ + tw + 32.0f * scale_);
+            const float px = cx - pillW * 0.5f;
+            dl->AddRectFilled(ImVec2(px, hintY), ImVec2(px + pillW, hintY + hintH), ColA(kSurfaceHi, 1.0f),
+                              hintH * 0.5f);
+            dl->AddRect(ImVec2(px, hintY), ImVec2(px + pillW, hintY + hintH), ColA(kBorder, 1.0f), hintH * 0.5f,
+                        0, 1.0f);
+            const float contentW = iw + 7.0f * scale_ + tw;
+            const float sx = cx - contentW * 0.5f;
+            const float cy = hintY + hintH * 0.5f;
+            icons::DrawCentered(dl, hintIcon, ImVec2(sx + iw * 0.5f, cy), iconSize, ColA(kAccent, 1.0f));
+            dl->AddText(font, textFs, ImVec2(std::floor(sx + iw + 7.0f * scale_), std::floor(cy - textFs * 0.55f)),
+                        ColA(kMuted, 1.0f), shown.c_str());
         }
     }
 
-    const float alpha = std::clamp(appear, 0.0f, 1.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, alpha);
-
-    auto drawTitleAndBody = [&](Str titleId, Str bodyId, bool hasBody) {
-        const ImVec2 p = ImGui::GetCursorScreenPos();
+    const float titleFs = baseFs * 1.42f;
+    auto drawPageTitle = [&](Str titleId, Str bodyId, bool hasBody) -> float {
+        const ImVec2 p(innerX, contentTop + slide);
         const std::string title = CutText(T(titleId), innerW, font, titleFs);
-        dl->AddText(font, titleFs, p, ColA(kTextBright, alpha), title.c_str());
-        ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + titleFs + 6.0f * scale_));
+        dl->AddText(font, titleFs, ImVec2(std::floor(p.x), std::floor(p.y)), ColA(kTextBright, alpha), title.c_str());
+        float y = p.y + titleFs + 5.0f * scale_;
         if (hasBody) {
-            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + innerW);
-            ImGui::PushStyleColor(ImGuiCol_Text, kMuted);
+            ImGui::SetCursorScreenPos(ImVec2(innerX, y));
+            ImGui::PushTextWrapPos(innerX + innerW);
+            ImGui::PushStyleColor(ImGuiCol_Text, ColA(kMuted, 1.0f));
             ImGui::TextUnformatted(T(bodyId));
             ImGui::PopStyleColor();
             ImGui::PopTextWrapPos();
+            y = ImGui::GetItemRectMax().y + ImGui::GetStyle().ItemSpacing.y;
         }
+        return y;
     };
 
+    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, alpha);
+
     if (step == kTutorialIntro) {
-        drawTitleAndBody(S_TUT_CONGRATS_TITLE, S_TUT_CONGRATS_BODY, true);
-        // Congratulations card: green check mark and the key time left.
-        ImGui::Dummy(ImVec2(0.0f, 14.0f * scale_));
-        const ImVec2 cp = ImGui::GetCursorScreenPos();
-        const float r = 22.0f * scale_;
-        DrawTick(dl, ImVec2(cp.x + r, cp.y + r), r, alpha);
+        // Centred hero: accent circle with a party icon, title, body, key chip.
+        const float baseCy = contentTop + slide + contentH * 0.36f;
+        const float r = 38.0f * scale_;
+        dl->AddCircleFilled(ImVec2(cx, baseCy), r, ColA(kAccent, 0.12f * alpha), 48);
+        dl->AddCircle(ImVec2(cx, baseCy), r, ColA(kAccent, 0.55f * alpha), 48, 1.6f * scale_);
+        icons::DrawCentered(dl, icons::kParty, ImVec2(cx, baseCy), 34.0f * scale_, ColA(kAccent, alpha));
+
+        const float cTitleFs = baseFs * 1.62f;
+        const std::string cTitle = CutText(T(S_TUT_CONGRATS_TITLE), innerW, font, cTitleFs);
+        const float tw = TxtWidth(cTitle, font, cTitleFs);
+        float y = baseCy + r + 20.0f * scale_;
+        dl->AddText(font, cTitleFs, ImVec2(std::floor(cx - tw * 0.5f), std::floor(y)), ColA(kTextBright, alpha),
+                    cTitle.c_str());
+        y += cTitleFs + 8.0f * scale_;
+        y = DrawCenteredWrapped(dl, font, T(S_TUT_CONGRATS_BODY), cx, y, fs, ColA(kMuted, alpha), innerW * 0.88f);
+        y += 6.0f * scale_;
+
+        // Key chip: key icon and the time left (or lifetime access).
         std::string timeText;
         if (in.licenseSeconds < 0.0) {
             timeText = T(S_TUT_CONGRATS_LIFETIME);
@@ -256,75 +320,93 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
                           static_cast<int>((total % 86400) / 3600), static_cast<int>((total % 3600) / 60));
             timeText = buf;
         }
-        const float bigFs = baseFs * 1.45f;
-        const float tx = cp.x + r * 2.0f + 14.0f * scale_;
-        const std::string bigShown = CutText(timeText, std::max(1.0f, innerW - (tx - cp.x)), font, bigFs);
-        dl->AddText(font, bigFs, ImVec2(tx, cp.y + r - bigFs * 0.5f), ColA(kText, alpha), bigShown.c_str());
-        ImGui::SetCursorScreenPos(ImVec2(cp.x, cp.y + r * 2.0f + 12.0f * scale_));
-        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + innerW);
-        ImGui::PushStyleColor(ImGuiCol_Text, kMuted);
-        ImGui::TextUnformatted(T(S_TUTORIAL_INTRO_BODY));
-        ImGui::PopStyleColor();
-        ImGui::PopTextWrapPos();
+        const float chipFs = baseFs * 1.16f;
+        const float chipIcon = 18.0f * scale_;
+        const std::string chipShown = CutText(timeText, innerW - 80.0f * scale_, font, chipFs);
+        const float chipTextW = TxtWidth(chipShown, font, chipFs);
+        const float chipIconW = icons::Measure(icons::kKey, chipIcon).x;
+        const float chipW = std::min(innerW, chipIconW + 9.0f * scale_ + chipTextW + 44.0f * scale_);
+        const float chipH = 44.0f * scale_;
+        const ImVec2 q0(cx - chipW * 0.5f, y);
+        const ImVec2 q1(q0.x + chipW, q0.y + chipH);
+        dl->AddRectFilled(q0, q1, ColA(kAccentBg, alpha), chipH * 0.5f);
+        dl->AddRect(q0, q1, ColA(kAccentDim, alpha), chipH * 0.5f, 0, 1.0f);
+        const float qCy = (q0.y + q1.y) * 0.5f;
+        const float qx = cx - (chipIconW + 9.0f * scale_ + chipTextW) * 0.5f;
+        icons::DrawCentered(dl, icons::kKey, ImVec2(qx + chipIconW * 0.5f, qCy), chipIcon, ColA(kAccent, alpha));
+        dl->AddText(font, chipFs, ImVec2(std::floor(qx + chipIconW + 9.0f * scale_), std::floor(qCy - chipFs * 0.55f)),
+                    ColA(kTextBright, alpha), chipShown.c_str());
+        y = q1.y + 18.0f * scale_;
+        DrawCenteredWrapped(dl, font, T(S_TUTORIAL_INTRO_BODY), cx, y, fs * 0.95f, ColA(kMuted, alpha),
+                            innerW * 0.9f);
+        ImGui::SetCursorScreenPos(innerStart);
     } else if (step == kTutorialLanguage) {
-        drawTitleAndBody(S_TUTORIAL_LANG_TITLE, S_TUTORIAL_LANG_TITLE, false);
-        ImGui::Dummy(ImVec2(0.0f, 8.0f * scale_));
-        const float gap = 8.0f * scale_;
+        drawPageTitle(S_TUTORIAL_LANG_TITLE, S_TUTORIAL_LANG_TITLE, false);
+        const float gap = 10.0f * scale_;
         const float btnW = std::max(1.0f, (innerW - gap) * 0.5f);
-        const float btnH = 40.0f * scale_;
+        const float btnH = 44.0f * scale_;
+        float y = contentTop + slide + titleFs + 16.0f * scale_;
         const int langCount = static_cast<int>(Lang::Count);
         for (int i = 0; i < langCount; ++i) {
-            if (i % 2 == 1) ImGui::SameLine(0.0f, gap);
+            const int row = i / 2;
+            const int col = i % 2;
+            const float bx = innerX + static_cast<float>(col) * (btnW + gap);
+            const float by = y + static_cast<float>(row) * (btnH + gap);
+            ImGui::SetCursorScreenPos(ImVec2(bx, by));
             const Lang lang = static_cast<Lang>(i);
             const bool selected = cfg.language == lang;
             const std::string full = LanguageName(lang);
-            const std::string shown = CutText(full, std::max(1.0f, btnW - 16.0f * scale_), font, fs);
-            ImGui::PushID(i);
-            if (selected) PushAccentButton();
-            if (ImGui::Button(shown.c_str(), ImVec2(btnW, btnH))) {
+            const std::string shown = CutText(full, btnW - 44.0f * scale_, font, fs);
+            char id[24]{};
+            std::snprintf(id, sizeof(id), "##lang%d", i);
+            bool hov = false;
+            if (AnimButton(id, shown.c_str(), nullptr, selected ? icons::kCheck : nullptr, ImVec2(btnW, btnH),
+                           selected ? 3 : 0, dt, false, full.c_str(), &hov)) {
                 cfg.language = lang;
                 SetLanguage(cfg.language);
                 out.setupClick = true;
             }
-            if (selected) PopAccentButton();
-            ImGui::PopID();
-            if (ImGui::IsItemHovered()) buttonHovered = true;
-            if (shown != full && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", full.c_str());
+            if (hov) buttonHovered = true;
         }
+        ImGui::SetCursorScreenPos(innerStart);
     } else if (step == kTutorialKeybinds) {
-        drawTitleAndBody(S_TUTORIAL_KEYS_TITLE, cfg.tutorialDevice == 1 ? S_TUT_KEYS_PAD_BODY : S_TUTORIAL_KEYS_BODY, true);
-        // Device cards with an icon: keyboard and mouse, or controller.
-        ImGui::Dummy(ImVec2(0.0f, 6.0f * scale_));
-        const float gap = 8.0f * scale_;
+        float y = drawPageTitle(S_TUTORIAL_KEYS_TITLE,
+                                cfg.tutorialDevice == 1 ? S_TUT_KEYS_PAD_BODY : S_TUTORIAL_KEYS_BODY, true);
+        y += 4.0f * scale_;
+        // Device cards: keyboard and mouse, or controller.
+        const float gap = 10.0f * scale_;
         const float cardW = std::max(1.0f, (innerW - gap) * 0.5f);
-        const float cardH = 88.0f * scale_;
+        const float cardH = 92.0f * scale_;
         for (int i = 0; i < 2; ++i) {
-            if (i == 1) ImGui::SameLine(0.0f, gap);
-            const ImVec2 p = ImGui::GetCursorScreenPos();
+            const ImVec2 p(innerX + static_cast<float>(i) * (cardW + gap), y);
+            ImGui::SetCursorScreenPos(p);
             ImGui::PushID(300 + i);
-            ImGui::SetNextItemAllowOverlap();
-            ImGui::InvisibleButton("##devicecard", ImVec2(cardW, cardH));
+            const ImGuiID hid = ImGui::GetID("##dev");
+            ImGui::InvisibleButton("##dev", ImVec2(cardW, cardH));
             const bool hovered = ImGui::IsItemHovered();
             const bool clicked = ImGui::IsItemClicked();
             ImGui::PopID();
+            const float hov = HoverT(hid, hovered, dt);
             if (hovered) buttonHovered = true;
             const bool selected = cfg.tutorialDevice == i;
             const ImVec2 p2(p.x + cardW, p.y + cardH);
-            dl->AddRectFilled(p, p2, ColA(selected ? kAccentBg : (hovered ? kSurfaceHover : kSurfaceHi), alpha), 10.0f * scale_);
-            dl->AddRect(p, p2, ColA(selected ? kAccent : (hovered ? kBorderHi : kBorder), alpha), 10.0f * scale_, 0,
+            const ImVec4 fill = selected ? MixCol(kAccentBg, kAccentBgHi, hov) : MixCol(kSurfaceHi, kSurfaceHover, hov);
+            const ImVec4 border = selected ? kAccent : MixCol(kBorder, kBorderHi, hov);
+            dl->AddRectFilled(p, p2, ColA(fill, alpha), 12.0f * scale_);
+            dl->AddRect(p, p2, ColA(border, alpha), 12.0f * scale_, 0,
                         selected ? 1.6f * scale_ : 1.0f * scale_);
-            const ImVec2 ic(p.x + cardW * 0.5f, p.y + 33.0f * scale_);
-            const ImU32 iconCol = ColA(selected ? kTextBright : kText, alpha);
-            if (i == 0) DrawKbMouseIcon(dl, ic, scale_, iconCol);
-            else DrawGamepadIcon(dl, ic, scale_, iconCol);
+            const ImVec2 ic(p.x + cardW * 0.5f, p.y + 36.0f * scale_);
+            icons::DrawCentered(dl, i == 0 ? icons::kKeyboard : icons::kGamepad, ic, 28.0f * scale_,
+                                ColA(selected ? kTextBright : MixCol(kMuted, kText, hov), alpha));
             const std::string full = T(i == 0 ? S_DEVICE_KB : S_DEVICE_PAD);
-            const std::string shown = CutText(full, std::max(1.0f, cardW - 12.0f * scale_), font, fs * 0.94f);
-            const float tw = TxtWidth(shown, font, fs * 0.94f);
-            dl->AddText(font, fs * 0.94f, ImVec2(p.x + (cardW - tw) * 0.5f, p.y + cardH - 24.0f * scale_),
+            const std::string shown = CutText(full, cardW - 16.0f * scale_, font, fs * 0.95f);
+            const float tw = TxtWidth(shown, font, fs * 0.95f);
+            dl->AddText(font, fs * 0.95f, ImVec2(std::floor(p.x + (cardW - tw) * 0.5f), std::floor(p.y + cardH - 27.0f * scale_)),
                         ColA(selected ? kTextBright : kText, alpha), shown.c_str());
             if (selected) {
-                const ImVec2 tc(p2.x - 13.0f * scale_, p.y + 13.0f * scale_);
-                DrawTick(dl, tc, 8.0f * scale_, alpha);
+                const ImVec2 tc(p2.x - 14.0f * scale_, p.y + 14.0f * scale_);
+                dl->AddCircleFilled(tc, 9.0f * scale_, ColA(kAccent, alpha), 24);
+                icons::DrawCentered(dl, icons::kCheck, tc, 11.0f * scale_, ColA(ImVec4(0.05f, 0.08f, 0.11f, 1.0f), alpha));
             }
             if (clicked) {
                 cfg.tutorialDevice = i;
@@ -333,52 +415,47 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             }
             if (shown != full && hovered) ImGui::SetTooltip("%s", full.c_str());
         }
-        ImGui::Dummy(ImVec2(0.0f, 4.0f * scale_));
+        y += cardH + 10.0f * scale_;
         if (cfg.tutorialDevice == 1) {
-            // Pad type: PS5 or Xbox. Two compact cards with the pad icon.
-            const float padH = 38.0f * scale_;
+            // Pad type: PS5 or Xbox cards.
+            const float padH = 40.0f * scale_;
             for (int i = 0; i < 2; ++i) {
-                if (i == 1) ImGui::SameLine(0.0f, gap);
                 const int profile = i == 0 ? 1 : 2;
                 const bool selected = cfg.activeBindProfile == profile;
-                const ImVec2 p = ImGui::GetCursorScreenPos();
-                ImGui::PushID(400 + i);
-                ImGui::SetNextItemAllowOverlap();
-                ImGui::InvisibleButton("##padcard", ImVec2(cardW, padH));
-                const bool hovered = ImGui::IsItemHovered();
-                const bool clicked = ImGui::IsItemClicked();
-                ImGui::PopID();
-                if (hovered) buttonHovered = true;
-                const ImVec2 p2(p.x + cardW, p.y + padH);
-                dl->AddRectFilled(p, p2, ColA(selected ? kAccentBg : (hovered ? kSurfaceHover : kSurfaceHi), alpha), 8.0f * scale_);
-                dl->AddRect(p, p2, ColA(selected ? kAccent : (hovered ? kBorderHi : kBorder), alpha), 8.0f * scale_, 0,
-                            selected ? 1.5f * scale_ : 1.0f * scale_);
-                DrawGamepadIcon(dl, ImVec2(p.x + 26.0f * scale_, p.y + padH * 0.5f), 0.72f * scale_, ColA(kText, alpha));
+                const float bx = innerX + static_cast<float>(i) * (cardW + gap);
+                ImGui::SetCursorScreenPos(ImVec2(bx, y));
+                char id[24]{};
+                std::snprintf(id, sizeof(id), "##pad%d", i);
                 const std::string full = T(i == 0 ? S_PRESET_PS5 : S_PRESET_XBOX);
-                const std::string shown =
-                    CutText(full, std::max(1.0f, cardW - 58.0f * scale_), font, fs * 0.94f);
-                dl->AddText(font, fs * 0.94f, ImVec2(p.x + 46.0f * scale_, p.y + (padH - fs * 0.94f) * 0.5f),
-                            ColA(selected ? kTextBright : kText, alpha), shown.c_str());
-                if (clicked) {
+                const std::string shown = CutText(full, cardW - 66.0f * scale_, font, fs * 0.95f);
+                bool hov = false;
+                if (AnimButton(id, shown.c_str(), icons::kGamepad, selected ? icons::kCheck : nullptr,
+                               ImVec2(cardW, padH), selected ? 3 : 0, dt, false, full.c_str(), &hov)) {
                     cfg.padLayout = i == 0 ? 0 : 1;
                     SwitchBindProfile(cfg, profile);
                     out.setupClick = true;
                 }
-                if (shown != full && hovered) ImGui::SetTooltip("%s", full.c_str());
+                if (hov) buttonHovered = true;
             }
-            ImGui::Dummy(ImVec2(0.0f, 4.0f * scale_));
+            y += padH + 10.0f * scale_;
             VigemEnsurePlugged();
             const bool driverReady = VigemDriverPresent();
-            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + innerW);
+            const float iconSize = 17.0f * scale_;
+            icons::DrawCentered(dl, driverReady ? icons::kCircleCheck : icons::kCircleAlert,
+                                ImVec2(innerX + iconSize * 0.5f, y + fs * 0.7f), iconSize,
+                                ColA(driverReady ? kGreen : kAmber, alpha));
+            ImGui::SetCursorScreenPos(ImVec2(innerX + iconSize + 8.0f * scale_, y));
+            ImGui::PushTextWrapPos(innerX + innerW);
             if (driverReady) {
-                ImGui::TextColored(ImVec4(0.42f, 0.82f, 0.50f, 1.0f), "%s", T(S_VIGEM_OK));
+                ImGui::TextColored(kGreen, "%s", T(S_VIGEM_OK));
             } else {
-                ImGui::TextColored(kWarn, "%s", T(S_TUT_DRIVER_PROMPT));
+                ImGui::TextColored(kAmber, "%s", T(S_TUT_DRIVER_PROMPT));
                 ImGui::TextColored(kMuted, "%s", T(S_VIGEM_MISSING));
             }
             ImGui::PopTextWrapPos();
-            ImGui::Dummy(ImVec2(0.0f, 2.0f * scale_));
+            y = ImGui::GetItemRectMax().y + 8.0f * scale_;
         }
+        ImGui::SetCursorScreenPos(ImVec2(innerX, y));
         DrawKeybindRow(cfg, T(S_SHOOT_KEY), cfg.shootKey, 0, false, in);
         DrawKeybindRow(cfg, T(S_WALL_KEY), cfg.wallKey, 1, false, in);
         DrawKeybindRow(cfg, T(S_PLACE_KEY), cfg.placeKey, 2, false, in);
@@ -396,76 +473,106 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             bodyId = S_TUT_HALF_BODY;
             picIndex = kPicStep3;
         }
-        drawTitleAndBody(titleId, bodyId, true);
-        ImGui::Dummy(ImVec2(0.0f, 4.0f * scale_));
-        const ImVec2 cp = ImGui::GetCursorScreenPos();
-        const float maxPicH = std::max(60.0f * scale_, contentBottom - cp.y);
+        const float afterBody = drawPageTitle(titleId, bodyId, true);
+        const float frameTop = afterBody + 8.0f * scale_;
+        const float frameBottom = contentBottom;
+        const float frameH = std::max(60.0f * scale_, frameBottom - frameTop);
+        // The picture fits the free space and an even frame wraps it closely,
+        // centred in the remaining area.
         const int srcW = images_.Width(picIndex);
         const int srcH = images_.Height(picIndex);
         if (srcW > 0 && srcH > 0) {
             const float aspect = static_cast<float>(srcW) / static_cast<float>(srcH);
-            float pw = innerW;
+            const float margin = 8.0f * scale_;
+            const float maxW = innerW - margin * 2.0f;
+            const float maxH = frameH - margin * 2.0f;
+            float pw = maxW;
             float ph = pw / aspect;
-            if (ph > maxPicH) {
-                ph = maxPicH;
+            if (ph > maxH) {
+                ph = maxH;
                 pw = ph * aspect;
             }
-            const float px = innerStart.x + (innerW - pw) * 0.5f;
-            const ImVec2 drawn = images_.Draw(dl, picIndex, ImVec2(px, cp.y), ImVec2(innerW, maxPicH), 8.0f * scale_);
+            const float rim = 6.0f * scale_;
+            const float fw = pw + rim * 2.0f;
+            const float fh = ph + rim * 2.0f;
+            const float fx = innerX + (innerW - fw) * 0.5f;
+            const float fy = frameTop + (frameH - fh) * 0.5f;
+            dl->AddRectFilled(ImVec2(fx, fy + slide), ImVec2(fx + fw, fy + slide + fh),
+                              ColA(ImVec4(0.040f, 0.044f, 0.053f, 1.0f), alpha), 13.0f * scale_);
+            dl->AddRect(ImVec2(fx, fy + slide), ImVec2(fx + fw, fy + slide + fh), ColA(kBorder, alpha), 13.0f * scale_,
+                        0, 1.0f);
+            const ImVec2 drawn = images_.Draw(dl, picIndex, ImVec2(fx + rim, fy + slide + rim), ImVec2(pw, ph),
+                                              8.0f * scale_);
             if (drawn.x > 1.0f && drawn.y > 1.0f) {
-                dl->AddRect(ImVec2(px, cp.y), ImVec2(px + drawn.x, cp.y + drawn.y), ColA(kBorder, alpha), 8.0f * scale_,
-                            0, 1.0f);
+                dl->AddRect(ImVec2(fx + rim, fy + slide + rim),
+                            ImVec2(fx + rim + drawn.x, fy + slide + rim + drawn.y), ColA(kBorderHi, alpha),
+                            8.0f * scale_, 0, 1.0f);
             }
         }
+        ImGui::SetCursorScreenPos(innerStart);
     } else if (TutorialIsScanStep(step)) {
-        drawTitleAndBody(S_TUT_SCAN_TITLE, S_TUT_SCAN_BODY, true);
-        // Big centred status line: press key, analyzing, not found, done.
-        const float midY = contentTop + (contentBottom - contentTop) * 0.52f;
-        const float bigFs = baseFs * 1.5f;
-        const float tickR = 16.0f * scale_;
-        std::string text;
-        ImVec4 colour = kTextBright;
-        bool tick = false;
-        if (in.setupStatus == 1) {
-            text = T(S_TUT_ANALYZING);
-            colour = kAccent;
-        } else if (in.setupStatus == 2) {
-            text = T(step == kTutorialFullScan ? S_TUT_HALFWAY : S_TUT_ALL_SET);
-            colour = ImVec4(0.42f, 0.82f, 0.50f, 1.0f);
-            tick = true;
-        } else if (in.setupStatus == 3) {
-            text = T(S_TUT_NOT_FOUND);
-            colour = kWarn;
+        const float afterBody = drawPageTitle(S_TUT_SCAN_TITLE, S_TUT_SCAN_BODY, true);
+        const float areaTop = afterBody + 4.0f * scale_;
+        const float areaBottom = contentBottom;
+        const float midY = areaTop + (areaBottom - areaTop) * 0.46f + slide;
+        const float ringR = 30.0f * scale_;
+        const ImVec2 ic(cx, midY - 26.0f * scale_);
+        const float bigFs = baseFs * 1.34f;
+        const int st = in.setupStatus;
+        if (st == 1) {
+            // Spinning arc spinner with "Analyzing..." underneath.
+            const ImU32 track = ImGui::GetColorU32(ImVec4(0.190f, 0.210f, 0.250f, 1.0f));
+            dl->AddCircle(ic, ringR, track, 40, 3.0f * scale_);
+            const float spin = static_cast<float>(now) * 4.2f;
+            dl->PathArcTo(ic, ringR, spin, spin + 4.1f, 24);
+            dl->PathStroke(ColA(kAccent, alpha), 0, 3.2f * scale_);
+            icons::DrawCentered(dl, icons::kScan, ic, 22.0f * scale_, ColA(kAccent, 0.75f * alpha));
+            const std::string text = T(S_TUT_ANALYZING);
+            const float shownFs = std::min(bigFs, fs * 1.15f);
+            const std::string shown = CutText(text, innerW, font, shownFs);
+            const float tw = TxtWidth(shown, font, shownFs);
+            dl->AddText(font, shownFs, ImVec2(std::floor(cx - tw * 0.5f), std::floor(ic.y + ringR + 22.0f * scale_)),
+                        ColA(kAccent, alpha), shown.c_str());
         } else {
-            text = T(cfg.tutorialDevice == 1 ? S_TUT_SCAN_KEY_PAD : S_TUT_SCAN_KEY_KB);
-            colour = kAccent;
+            const bool ok = st == 2;
+            const bool bad = st == 3;
+            const ImVec4 tone = ok ? kGreen : (bad ? kAmber : kAccent);
+            dl->AddCircleFilled(ic, ringR, ColA(tone, 0.12f * alpha), 48);
+            dl->AddCircle(ic, ringR, ColA(tone, 0.60f * alpha), 48, 1.6f * scale_);
+            icons::DrawCentered(dl, ok ? icons::kCheck : (bad ? icons::kCircleAlert : icons::kScan), ic,
+                                28.0f * scale_, ColA(tone, alpha));
+            if (ok || !bad) {
+                const std::string text = ok ? T(step == kTutorialFullScan ? S_TUT_HALFWAY : S_TUT_ALL_SET)
+                                            : T(cfg.tutorialDevice == 1 ? S_TUT_SCAN_KEY_PAD : S_TUT_SCAN_KEY_KB);
+                const float shownFs = std::min(bigFs, std::max(fs, bigFs * (innerW / std::max(1.0f, TxtWidth(text, font, bigFs)))));
+                const std::string shown = CutText(text, innerW, font, shownFs);
+                const float tw = TxtWidth(shown, font, shownFs);
+                dl->AddText(font, shownFs, ImVec2(std::floor(cx - tw * 0.5f), std::floor(ic.y + ringR + 20.0f * scale_)),
+                            ColA(ok ? kTextBright : kAccent, alpha), shown.c_str());
+            } else {
+                DrawCenteredWrapped(dl, font, T(S_TUT_NOT_FOUND), cx, ic.y + ringR + 16.0f * scale_, bigFs * 0.86f,
+                                    ColA(kAmber, alpha), innerW * 0.92f);
+            }
         }
-        const float availTextW = innerW - (tick ? tickR * 2.0f + 12.0f * scale_ : 0.0f);
-        const float shownFs = std::min(bigFs, std::max(fs, bigFs * (availTextW / std::max(1.0f, TxtWidth(text, font, bigFs)))));
-        const std::string shown = CutText(text, availTextW, font, shownFs);
-        const float tw = TxtWidth(shown, font, shownFs);
-        const float groupW = (tick ? tickR * 2.0f + 12.0f * scale_ : 0.0f) + tw;
-        const float gx = innerStart.x + (innerW - groupW) * 0.5f;
-        const float ty = midY - shownFs * 0.5f;
-        if (tick) DrawTick(dl, ImVec2(gx + tickR, midY), tickR, alpha);
-        dl->AddText(font, shownFs, ImVec2(gx + (tick ? tickR * 2.0f + 12.0f * scale_ : 0.0f), ty), ColA(colour, alpha),
-                    shown.c_str());
+        ImGui::SetCursorScreenPos(innerStart);
     } else {
-        // Done page: big green tick, "All set!" and the short summary. The app
-        // applies the settings and closes this card by itself.
-        const float checkR = 24.0f * scale_;
-        DrawTick(dl, ImVec2(innerStart.x + innerW * 0.5f, contentTop + 44.0f * scale_), checkR, alpha);
-        const float doneFs = baseFs * 1.6f;
+        // Done page: big green check that pops in, "All set!" and the summary.
+        const float pop = 0.72f + 0.28f * ease;
+        const float r = 46.0f * scale_ * pop;
+        const float baseCy = contentTop + slide + contentH * 0.40f;
+        dl->AddCircleFilled(ImVec2(cx, baseCy), r + 9.0f * scale_, ColA(kGreen, 0.10f * alpha), 48);
+        dl->AddCircleFilled(ImVec2(cx, baseCy), r, ColA(kGreen, 0.18f * alpha), 48);
+        dl->AddCircle(ImVec2(cx, baseCy), r, ColA(kGreen, 0.65f * alpha), 48, 2.0f * scale_);
+        icons::DrawCentered(dl, icons::kCheck, ImVec2(cx, baseCy), 40.0f * scale_ * pop, ColA(kGreen, alpha));
+        const float doneFs = baseFs * 1.75f;
         const std::string doneTitle = CutText(T(S_TUT_DONE_TITLE), innerW, font, doneFs);
         const float dw = TxtWidth(doneTitle, font, doneFs);
-        dl->AddText(font, doneFs, ImVec2(innerStart.x + (innerW - dw) * 0.5f, contentTop + 78.0f * scale_),
-                    ColA(kTextBright, alpha), doneTitle.c_str());
-        ImGui::SetCursorScreenPos(ImVec2(innerStart.x, contentTop + 78.0f * scale_ + doneFs + 14.0f * scale_));
-        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + innerW);
-        ImGui::PushStyleColor(ImGuiCol_Text, kMuted);
-        ImGui::TextUnformatted(T(S_TUT_DONE_BODY));
-        ImGui::PopStyleColor();
-        ImGui::PopTextWrapPos();
+        float y = baseCy + r + 24.0f * scale_;
+        dl->AddText(font, doneFs, ImVec2(std::floor(cx - dw * 0.5f), std::floor(y)), ColA(kTextBright, alpha),
+                    doneTitle.c_str());
+        y += doneFs + 10.0f * scale_;
+        DrawCenteredWrapped(dl, font, T(S_TUT_DONE_BODY), cx, y, fs, ColA(kMuted, alpha), innerW * 0.88f);
+        ImGui::SetCursorScreenPos(innerStart);
     }
     ImGui::PopStyleVar(); // Alpha
 

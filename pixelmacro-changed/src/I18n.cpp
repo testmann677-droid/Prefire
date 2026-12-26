@@ -276,7 +276,8 @@ const char* kEn[] = {
     "Scan the wall",
     "Press Enter to scan. Keep the game in front. The window hides for a moment.",
     "All set!",
-    "Your wall colours are set and the best settings are applied."
+    "Your wall colours are set and the best settings are applied.",
+    "Sound volume"
 };
 
 const char* kFr[] = {
@@ -543,7 +544,8 @@ const char* kFr[] = {
     "Scanner le mur",
     "Appuyez sur Entrée pour scanner. Gardez le jeu au premier plan. La fenêtre se cache un instant.",
     "Tout est prêt !",
-    "Vos couleurs de mur sont réglées et les meilleurs réglages sont appliqués."
+    "Vos couleurs de mur sont réglées et les meilleurs réglages sont appliqués.",
+    "Volume des sons"
 };
 
 const char* kDe[] = {
@@ -810,7 +812,8 @@ const char* kDe[] = {
     "Wand scannen",
     "Drücke Enter zum Scannen. Halte das Spiel im Vordergrund. Das Fenster verschwindet kurz.",
     "Alles bereit!",
-    "Deine Wandfarben sind gesetzt und die besten Einstellungen sind angewendet."
+    "Deine Wandfarben sind gesetzt und die besten Einstellungen sind angewendet.",
+    "Lautstärke"
 };
 
 const char* kRu[] = {
@@ -1077,7 +1080,8 @@ const char* kRu[] = {
     "Сканировать стену",
     "Нажмите Enter для сканирования. Держите игру на переднем плане. Окно исчезнет на миг.",
     "Всё готово!",
-    "Цвета вашей стены заданы, лучшие настройки применены."
+    "Цвета вашей стены заданы, лучшие настройки применены.",
+    "Громкость звуков"
 };
 
 template <typename T, size_t N>
@@ -1156,7 +1160,8 @@ const LangTable kPl = Overrides({
     {S_TUT_SCAN_TITLE, "Skanuj ścianę"},
     {S_TUT_SCAN_BODY, "Naciśnij Enter, aby skanować. Trzymaj grę na pierwszym planie. Okno na chwilę się schowa."},
     {S_TUT_DONE_TITLE, "Wszystko gotowe!"},
-    {S_TUT_DONE_BODY, "Kolory ścian są ustawione, a najlepsze ustawienia zastosowane."}
+    {S_TUT_DONE_BODY, "Kolory ścian są ustawione, a najlepsze ustawienia zastosowane."},
+    {S_UI_VOLUME, "Głośność dźwięków"}
 });
 
 const LangTable kEs = Overrides({
@@ -1210,7 +1215,8 @@ const LangTable kEs = Overrides({
     {S_TUT_SCAN_TITLE, "Escanear la pared"},
     {S_TUT_SCAN_BODY, "Pulsa Intro para escanear. Mantén el juego delante. La ventana se oculta un momento."},
     {S_TUT_DONE_TITLE, "¡Todo listo!"},
-    {S_TUT_DONE_BODY, "Tus colores de pared están listos y se han aplicado los mejores ajustes."}
+    {S_TUT_DONE_BODY, "Tus colores de pared están listos y se han aplicado los mejores ajustes."},
+    {S_UI_VOLUME, "Volumen de sonido"}
 });
 
 const LangTable kIt = Overrides({
@@ -1264,7 +1270,8 @@ const LangTable kIt = Overrides({
     {S_TUT_SCAN_TITLE, "Scansiona il muro"},
     {S_TUT_SCAN_BODY, "Premi Invio per scansionare. Tieni il gioco in primo piano. La finestra si nasconde per un attimo."},
     {S_TUT_DONE_TITLE, "Tutto pronto!"},
-    {S_TUT_DONE_BODY, "I colori dei muri sono impostati e le impostazioni migliori sono applicate."}
+    {S_TUT_DONE_BODY, "I colori dei muri sono impostati e le impostazioni migliori sono applicate."},
+    {S_UI_VOLUME, "Volume dei suoni"}
 });
 
 } // namespace

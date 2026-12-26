@@ -222,6 +222,7 @@ bool ConfigManager::Load(AppConfig& cfg) const {
     // TrackerRounding key: start it from BoxRoundness so their look is kept.
     loaded.windowRounding = ReadInt(L"Ui", L"WindowRounding", kDefaultWindowRounding, path_);
     loaded.trackerRounding = ReadInt(L"Ui", L"TrackerRounding", loaded.boxRoundness, path_);
+    loaded.uiVolume = ReadInt(L"Ui", L"UiVolume", kDefaultUiVolume, path_);
     loaded.hudX = ReadInt(L"Ui", L"HudX", -1, path_);
     loaded.hudY = ReadInt(L"Ui", L"HudY", -1, path_);
     loaded.setupX = ReadInt(L"Ui", L"SetupX", -1, path_);
@@ -377,6 +378,7 @@ bool ConfigManager::Save(const AppConfig& cfg, std::string& error) const {
     writeInt(L"Ui", L"BoxRoundness", state.boxRoundness);
     writeInt(L"Ui", L"WindowRounding", state.windowRounding);
     writeInt(L"Ui", L"TrackerRounding", state.trackerRounding);
+    writeInt(L"Ui", L"UiVolume", state.uiVolume);
     writeInt(L"Ui", L"HudX", state.hudX);
     writeInt(L"Ui", L"HudY", state.hudY);
     writeInt(L"Ui", L"SetupX", state.setupX);

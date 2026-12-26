@@ -72,6 +72,8 @@ constexpr int kMinHudH = 184;
 
 // Tighter scan loop for lower latency (was a fixed 16 ms).
 constexpr int kDefaultScanIntervalMs = 2; // 500 Hz
+// UI sound volume in percent. The built-in chimes are quiet by default.
+constexpr int kDefaultUiVolume = 20;
 constexpr int kMinScanIntervalMs = 1;
 constexpr int kMaxScanIntervalMs = 16;
 constexpr UINT kAcquireTimeoutMs = 1; // was 4 ms
@@ -203,6 +205,7 @@ struct AppConfig {
     int boxRoundness = 0; // 0 = sharp corners, 100 = full circle
     int windowRounding = kDefaultWindowRounding;   // main window corner radius in px
     int trackerRounding = kDefaultTrackerRounding; // closed-menu tracker (0..100 %)
+    int uiVolume = kDefaultUiVolume;               // UI sound volume in percent (0..100)
 
     int scanIntervalMs = kDefaultScanIntervalMs;
 
@@ -469,6 +472,7 @@ inline void ClampConfig(AppConfig& c) {
     c.boxThickness = std::clamp(c.boxThickness, 1, 16);
     c.boxRoundness = std::clamp(c.boxRoundness, 0, 100);
     c.windowRounding = std::clamp(c.windowRounding, kMinWindowRounding, kMaxWindowRounding);
+    c.uiVolume = std::clamp(c.uiVolume, 0, 100);
     c.trackerRounding = std::clamp(c.trackerRounding, 0, 100);
     c.language = static_cast<Lang>(std::clamp(static_cast<int>(c.language), 0, 6));
 
@@ -596,6 +600,7 @@ inline bool SameSettings(const AppConfig& a, const AppConfig& b) {
            a.boxActiveR == b.boxActiveR && a.boxActiveG == b.boxActiveG && a.boxActiveB == b.boxActiveB &&
            a.boxThickness == b.boxThickness && a.boxRoundness == b.boxRoundness &&
            a.windowRounding == b.windowRounding && a.trackerRounding == b.trackerRounding &&
+           a.uiVolume == b.uiVolume &&
            a.scanIntervalMs == b.scanIntervalMs &&
            a.hudX == b.hudX && a.hudY == b.hudY && a.hudLocked == b.hudLocked &&
            a.panelW == b.panelW && a.panelH == b.panelH && a.hudW == b.hudW && a.hudH == b.hudH &&

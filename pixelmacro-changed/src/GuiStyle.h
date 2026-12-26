@@ -163,7 +163,7 @@ inline void MutedLabel(const char* text) { ImGui::TextColored(kMuted, "%s", text
 // panel. Returns true when the value changed.
 inline bool LabeledSlider(const char* label, const char* id, int* value, int minValue, int maxValue,
                           const std::string& valueText, const ImVec4& labelColor = kMuted,
-                          float scale = 1.0f) {
+                          float scale = 1.0f, bool* activeOut = nullptr) {
     const float availW = std::max(1.0f, ImGui::GetContentRegionAvail().x);
     const float valueW = ImGui::CalcTextSize(valueText.c_str()).x;
     const std::string labelShown = ElideText(label, std::max(1.0f, availW - valueW - 8.0f * scale));
@@ -180,6 +180,7 @@ inline bool LabeledSlider(const char* label, const char* id, int* value, int min
     const bool hovered = ImGui::IsItemHovered();
     const bool active = ImGui::IsItemActive();
     ImGui::PopID();
+    if (activeOut != nullptr) *activeOut = active;
     bool changed = false;
     if (active && maxValue > minValue) {
         const float mx = ImGui::GetIO().MousePos.x;

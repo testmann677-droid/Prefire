@@ -13,6 +13,7 @@
 #include <iterator>
 #include <cwchar>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -153,7 +154,7 @@ bool HttpGet(const std::string& url, std::string* body, const std::wstring& file
             total = _wcstoui64(lengthText, nullptr, 10);
         }
         if (body == nullptr) {
-            file.open(filePath, std::ios::binary | std::ios::trunc);
+            file.open(std::filesystem::path(filePath), std::ios::binary | std::ios::trunc);
             if (!file) {
                 error = "Cannot write file";
                 break;
@@ -395,7 +396,7 @@ bool ApplySameFolderUpdate(const std::wstring& newExePath, std::string& error) {
     const DWORD tempLen = GetTempPathW(static_cast<DWORD>(std::size(tempDir)), tempDir);
     std::wstring script = (tempLen > 0 ? std::wstring(tempDir) : std::wstring(L".")) + L"pm-update.cmd";
     {
-        std::ofstream out(script, std::ios::binary | std::ios::trunc);
+        std::ofstream out(std::filesystem::path(script), std::ios::binary | std::ios::trunc);
         if (!out) {
             error = "Cannot write the restart script";
             return false;

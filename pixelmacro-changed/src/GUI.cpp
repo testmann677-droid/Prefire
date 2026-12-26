@@ -1,5 +1,6 @@
 #include "GUI.h"
 
+#include "Icons.h"
 #include "ViGEmOut.h"
 #include "GuiStyle.h"
 #include "I18n.h"
@@ -26,7 +27,6 @@ constexpr float kSectionScrollSeconds = 0.30f;
 // horizontal padding), so wrapped text is never taller when drawn than when
 // measured. Cached heights are discarded when the width, language or caller
 // revision changes (e.g. a colour gets picked or a warning line appears).
-// Small monochrome icon for each section header (drawn with plain shapes).
 int SectionIconKind(const char* bodyId) {
     if (std::strcmp(bodyId, "##body_colours") == 0) return 1;
     if (std::strcmp(bodyId, "##body_detection") == 0) return 2;
@@ -40,75 +40,31 @@ int SectionIconKind(const char* bodyId) {
     return 0;
 }
 
-void DrawSectionIcon(ImDrawList* dl, int kind, const ImVec2& c, float u, ImU32 col) {
-    const float th = 1.5f * u;
+// Lucide icon for each section header.
+const char* SectionIcon(int kind) {
     switch (kind) {
-    case 1: // droplet: wall colours
-        dl->AddCircleFilled(ImVec2(c.x, c.y + 1.5f * u), 4.2f * u, col);
-        dl->AddTriangleFilled(ImVec2(c.x, c.y - 6.5f * u), ImVec2(c.x - 3.6f * u, c.y + 1.0f * u),
-                              ImVec2(c.x + 3.6f * u, c.y + 1.0f * u), col);
-        break;
-    case 2: // target: detection
-        dl->AddCircle(c, 4.8f * u, col, 20, th);
-        dl->AddCircleFilled(c, 1.7f * u, col);
-        dl->AddLine(ImVec2(c.x, c.y - 7.5f * u), ImVec2(c.x, c.y - 5.6f * u), col, th);
-        dl->AddLine(ImVec2(c.x, c.y + 5.6f * u), ImVec2(c.x, c.y + 7.5f * u), col, th);
-        dl->AddLine(ImVec2(c.x - 7.5f * u, c.y), ImVec2(c.x - 5.6f * u, c.y), col, th);
-        dl->AddLine(ImVec2(c.x + 5.6f * u, c.y), ImVec2(c.x + 7.5f * u, c.y), col, th);
-        break;
-    case 3: // frame: scan box
-        dl->AddRect(ImVec2(c.x - 6.5f * u, c.y - 5.2f * u), ImVec2(c.x + 6.5f * u, c.y + 5.2f * u), col, 1.6f * u,
-                    0, th);
-        dl->AddLine(ImVec2(c.x - 6.5f * u, c.y), ImVec2(c.x - 7.8f * u, c.y), col, th);
-        dl->AddLine(ImVec2(c.x + 6.5f * u, c.y), ImVec2(c.x + 7.8f * u, c.y), col, th);
-        break;
-    case 4: // sliders: advanced settings
-        dl->AddLine(ImVec2(c.x - 6.5f * u, c.y - 4.0f * u), ImVec2(c.x + 6.5f * u, c.y - 4.0f * u), col, th);
-        dl->AddLine(ImVec2(c.x - 6.5f * u, c.y), ImVec2(c.x + 6.5f * u, c.y), col, th);
-        dl->AddLine(ImVec2(c.x - 6.5f * u, c.y + 4.0f * u), ImVec2(c.x + 6.5f * u, c.y + 4.0f * u), col, th);
-        dl->AddCircleFilled(ImVec2(c.x - 2.0f * u, c.y - 4.0f * u), 2.0f * u, col);
-        dl->AddCircleFilled(ImVec2(c.x + 3.0f * u, c.y), 2.0f * u, col);
-        dl->AddCircleFilled(ImVec2(c.x - 4.0f * u, c.y + 4.0f * u), 2.0f * u, col);
-        break;
-    case 5: // keyboard: hotkeys
-        dl->AddRect(ImVec2(c.x - 7.2f * u, c.y - 4.8f * u), ImVec2(c.x + 7.2f * u, c.y + 4.8f * u), col, 2.0f * u,
-                    0, th);
-        for (int k = 0; k < 4; ++k) {
-            const float kx = c.x + (-4.4f + static_cast<float>(k) * 2.9f) * u;
-            dl->AddCircleFilled(ImVec2(kx, c.y - 1.6f * u), 0.95f * u, col);
-        }
-        dl->AddLine(ImVec2(c.x - 3.6f * u, c.y + 2.2f * u), ImVec2(c.x + 3.6f * u, c.y + 2.2f * u), col, th);
-        break;
-    case 6: // key: keybinds
-        dl->AddCircle(ImVec2(c.x - 4.4f * u, c.y), 3.2f * u, col, 16, th);
-        dl->AddLine(ImVec2(c.x - 1.2f * u, c.y), ImVec2(c.x + 7.4f * u, c.y), col, th);
-        dl->AddLine(ImVec2(c.x + 4.0f * u, c.y), ImVec2(c.x + 4.0f * u, c.y + 3.2f * u), col, th);
-        dl->AddLine(ImVec2(c.x + 7.4f * u, c.y), ImVec2(c.x + 7.4f * u, c.y + 3.2f * u), col, th);
-        break;
-    case 7: // flask: experimental
-        dl->AddLine(ImVec2(c.x - 2.2f * u, c.y - 6.5f * u), ImVec2(c.x + 2.2f * u, c.y - 6.5f * u), col, th);
-        dl->AddLine(ImVec2(c.x - 2.2f * u, c.y - 6.5f * u), ImVec2(c.x - 2.2f * u, c.y - 2.0f * u), col, th);
-        dl->AddLine(ImVec2(c.x + 2.2f * u, c.y - 6.5f * u), ImVec2(c.x + 2.2f * u, c.y - 2.0f * u), col, th);
-        dl->AddLine(ImVec2(c.x - 2.2f * u, c.y - 2.0f * u), ImVec2(c.x - 6.2f * u, c.y + 6.0f * u), col, th);
-        dl->AddLine(ImVec2(c.x + 2.2f * u, c.y - 2.0f * u), ImVec2(c.x + 6.2f * u, c.y + 6.0f * u), col, th);
-        dl->AddLine(ImVec2(c.x - 6.2f * u, c.y + 6.0f * u), ImVec2(c.x + 6.2f * u, c.y + 6.0f * u), col, th);
-        break;
-    case 8: // monitor: window
-        dl->AddRect(ImVec2(c.x - 6.8f * u, c.y - 5.6f * u), ImVec2(c.x + 6.8f * u, c.y + 3.4f * u), col, 1.5f * u,
-                    0, th);
-        dl->AddLine(ImVec2(c.x, c.y + 3.4f * u), ImVec2(c.x, c.y + 6.2f * u), col, th);
-        dl->AddLine(ImVec2(c.x - 4.0f * u, c.y + 6.2f * u), ImVec2(c.x + 4.0f * u, c.y + 6.2f * u), col, th);
-        break;
-    case 9: // download arrow: updates
-        dl->AddLine(ImVec2(c.x, c.y - 6.4f * u), ImVec2(c.x, c.y + 2.6f * u), col, th);
-        dl->AddLine(ImVec2(c.x - 3.4f * u, c.y - 0.6f * u), ImVec2(c.x, c.y + 2.8f * u), col, th);
-        dl->AddLine(ImVec2(c.x + 3.4f * u, c.y - 0.6f * u), ImVec2(c.x, c.y + 2.8f * u), col, th);
-        dl->AddLine(ImVec2(c.x - 6.2f * u, c.y + 6.0f * u), ImVec2(c.x + 6.2f * u, c.y + 6.0f * u), col, th);
-        break;
-    default:
-        break;
+    case 1: return icons::kDroplet;
+    case 2: return icons::kCrosshair;
+    case 3: return icons::kScan;
+    case 4: return icons::kSliders;
+    case 5: return icons::kCommand;
+    case 6: return icons::kKeyboard;
+    case 7: return icons::kFlask;
+    case 8: return icons::kAppWindow;
+    case 9: return icons::kRefresh;
+    default: return nullptr;
     }
 }
+
+ImVec4 MixCol(const ImVec4& a, const ImVec4& b, float t) {
+    return ImVec4(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t);
+}
+
+ImU32 ColU32(const ImVec4& c, float alpha = 1.0f) {
+    return ImGui::GetColorU32(ImVec4(c.x, c.y, c.z, c.w * alpha));
+}
+
+float FrameDelta() { return std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f); }
 
 template <typename F>
 void DrawSection(SectionUi& s, const char* bodyId, const char* title, bool& open, float scale, F&& draw,
@@ -122,10 +78,12 @@ void DrawSection(SectionUi& s, const char* bodyId, const char* title, bool& open
         s.height = 0.0f;
         s.width = -1.0f;
         s.lang = -1;
+        s.hover = 0.0f;
     }
+    const float dt = FrameDelta();
     const float padX = 12.0f * scale;
-    const float padY = 10.0f * scale;
-    const float rowH = 30.0f * scale;
+    const float padY = 11.0f * scale;
+    const float rowH = 36.0f * scale;
     const float rowW = ImGui::GetContentRegionAvail().x;
     if (s.lang != static_cast<int>(CurrentLanguage()) || std::fabs(s.width - rowW) > 0.5f ||
         s.revision != revision) {
@@ -152,38 +110,48 @@ void DrawSection(SectionUi& s, const char* bodyId, const char* title, bool& open
     s.headerContentY = (p.y - ImGui::GetWindowPos().y) + ImGui::GetScrollY();
     s.title = title;
 
+    // Hover colour fades in and out, so a section header lights up softly.
+    s.hover = AnimApproach(s.hover, hovered ? 1.0f : 0.0f, dt, 0.09f);
+
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float rounding = 8.0f * scale;
-    // Every section header has the same height and rounding. The open tab
-    // gets a clearly lighter fill, a brighter border, an accent bar on its left
-    // edge and brighter text, so the active tab is obvious at a glance.
-    const ImVec4 fill = open ? kTabActive : (hovered ? ImVec4(0.078f, 0.084f, 0.099f, 1.0f) : kSurface);
-    const ImVec4 line = open ? kAccentDim : kBorder;
-    dl->AddRectFilled(p, ImVec2(p.x + rowW, p.y + rowH), ImGui::GetColorU32(fill), rounding);
-    dl->AddRect(p, ImVec2(p.x + rowW, p.y + rowH), ImGui::GetColorU32(line), rounding, 0, open ? 1.4f : 1.0f);
+    const float rounding = 10.0f * scale;
+    const ImVec4 closedFill = MixCol(kSurface, ImVec4(0.085f, 0.092f, 0.110f, 1.0f), s.hover);
+    const ImVec4 fill = open ? MixCol(kTabActive, kAccentBg, 0.35f * s.hover) : closedFill;
+    const ImVec4 line = open ? MixCol(kAccentDim, kAccent, 0.7f * s.hover) : MixCol(kBorder, kBorderHi, s.hover);
+    dl->AddRectFilled(p, ImVec2(p.x + rowW, p.y + rowH), ColU32(fill), rounding);
+    dl->AddRect(p, ImVec2(p.x + rowW, p.y + rowH), ColU32(line), rounding, 0, open ? 1.4f : 1.0f);
+    if (open) {
+        // Accent bar on the left edge fades in with the slide animation.
+        const float barA = std::clamp(s.anim, 0.0f, 1.0f);
+        dl->AddRectFilled(ImVec2(p.x + 3.0f * scale, p.y + 8.0f * scale),
+                          ImVec2(p.x + 5.0f * scale, p.y + rowH - 8.0f * scale), ColU32(kAccent, barA), 1.0f * scale);
+    }
 
     const float fontH = ImGui::GetFontSize();
-    const ImU32 titleCol = ImGui::GetColorU32(open ? kTextBright : kText);
-    const int iconKind = SectionIconKind(bodyId);
-    if (iconKind > 0) {
-        DrawSectionIcon(dl, iconKind, ImVec2(p.x + 17.0f * scale, p.y + rowH * 0.5f), scale,
-                        ImGui::GetColorU32(open ? kAccent : kMuted));
+    const ImVec4 titleCol = open ? kTextBright : MixCol(kText, kTextBright, s.hover);
+    const char* const icon = SectionIcon(SectionIconKind(bodyId));
+    const ImVec4 iconCol = open ? kAccent : MixCol(kMuted, kText, s.hover);
+    if (icon != nullptr) {
+        icons::DrawCentered(dl, icon, ImVec2(p.x + 20.0f * scale, p.y + rowH * 0.5f), 17.0f * scale,
+                            ColU32(iconCol));
     }
-    const std::string titleShown = ElideText(title, std::max(1.0f, rowW - 52.0f * scale));
-    dl->AddText(ImVec2(p.x + 30.0f * scale, p.y + (rowH - fontH) * 0.5f), titleCol, titleShown.c_str());
+    const std::string titleShown = ElideText(title, std::max(1.0f, rowW - 58.0f * scale));
+    dl->AddText(ImVec2(p.x + 35.0f * scale, std::floor(p.y + (rowH - fontH) * 0.5f)), ColU32(titleCol),
+                titleShown.c_str());
 
-    // Chevron on the right.
-    const float cx = p.x + rowW - 15.0f * scale;
+    // Chevron on the right: rotates smoothly from ">" to "v" with the section.
+    const float cx = p.x + rowW - 16.0f * scale;
     const float cy = p.y + rowH * 0.5f;
-    const float a = 3.5f * scale;
-    const ImU32 chev = ImGui::GetColorU32(kMuted);
-    if (open) {
-        dl->AddLine(ImVec2(cx - a, cy + a * 0.5f), ImVec2(cx, cy - a * 0.5f), chev, 1.4f);
-        dl->AddLine(ImVec2(cx, cy - a * 0.5f), ImVec2(cx + a, cy + a * 0.5f), chev, 1.4f);
-    } else {
-        dl->AddLine(ImVec2(cx - a * 0.5f, cy - a), ImVec2(cx + a * 0.5f, cy), chev, 1.4f);
-        dl->AddLine(ImVec2(cx + a * 0.5f, cy), ImVec2(cx - a * 0.5f, cy + a), chev, 1.4f);
-    }
+    const float a = 3.6f * scale;
+    const float ang = std::clamp(s.anim, 0.0f, 1.0f) * 1.5707963f;
+    const float ca = std::cos(ang);
+    const float sa = std::sin(ang);
+    const ImU32 chev = ColU32(MixCol(kMuted, kTextBright, std::max(s.hover, open ? 1.0f : 0.0f)));
+    const ImVec2 c0(cx + (-a * 0.5f) * ca - (-a) * sa, cy + (-a * 0.5f) * sa + (-a) * ca);
+    const ImVec2 c1(cx + (a * 0.5f) * ca - 0.0f * sa, cy + (a * 0.5f) * sa + 0.0f * ca);
+    const ImVec2 c2(cx + (-a * 0.5f) * ca - (a)*sa, cy + (-a * 0.5f) * sa + (a)*ca);
+    dl->AddLine(c0, c1, chev, 1.5f * std::max(1.0f, scale * 0.75f));
+    dl->AddLine(c1, c2, chev, 1.5f * std::max(1.0f, scale * 0.75f));
 
     // Time-based tween with a smoothstep curve: the same duration and curve
     // for every section. A click mid-animation starts a new tween from the
@@ -339,6 +307,102 @@ void ScanColourBlock(const char* label, std::uint8_t& r, std::uint8_t& g, std::u
 
 void GUI::Initialize(float scale) { scale_ = scale > 0.0f ? scale : 1.0f; }
 
+// Smooth hover value 0..1 for a widget. Stored per ImGui ID so the fade keeps
+// running while the pointer moves on or leaves.
+float GUI::HoverT(ImGuiID id, bool hovered, float dt, float speed) {
+    float& value = hoverAnims_[id];
+    value = AnimApproach(value, hovered ? 1.0f : 0.0f, std::clamp(dt, 0.0f, 0.1f), speed);
+    if (value < 0.002f && !hovered) value = 0.0f;
+    return value;
+}
+
+// One button style for the whole app: rounded card with an optional leading
+// and trailing Lucide icon, a soft accent glow on primary buttons and an
+// animated hover fade.
+// kind: 0 neutral card, 1 accent primary, 2 ghost (quiet link button),
+// 3 accent-tinted selected option.
+bool GUI::AnimButton(const char* id, const char* label, const char* icon, const char* trailingIcon,
+                     const ImVec2& size, int kind, float dt, bool disabled, const char* tooltip,
+                     bool* hoveredOut) {
+    ImGui::PushID(id);
+    const ImGuiID hid = ImGui::GetID("##ab");
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    if (disabled) ImGui::BeginDisabled();
+    ImGui::InvisibleButton("##ab", size);
+    const bool hovered = ImGui::IsItemHovered();
+    const bool held = ImGui::IsItemActive();
+    const bool clicked = ImGui::IsItemClicked();
+    if (disabled) ImGui::EndDisabled();
+    ImGui::PopID();
+
+    if (hoveredOut != nullptr) *hoveredOut = hovered && !disabled;
+    const float hover = HoverT(hid, hovered && !disabled, dt);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImFont* font = ImGui::GetFont();
+    const float fs = ImGui::GetFontSize();
+    ImVec4 fill, border, text, iconCol;
+    switch (kind) {
+    case 1:
+        fill = MixCol(kAccentBg, kAccentBgHi, hover);
+        border = MixCol(kAccentDim, kAccent, hover);
+        text = kTextBright;
+        iconCol = MixCol(kAccent, kTextBright, hover);
+        break;
+    case 2:
+        fill = ImVec4(kSurfaceHover.x, kSurfaceHover.y, kSurfaceHover.z, hover * 0.85f);
+        border = ImVec4(kBorderHi.x, kBorderHi.y, kBorderHi.z, hover);
+        text = MixCol(kMuted, kTextBright, hover);
+        iconCol = text;
+        break;
+    case 3:
+        fill = MixCol(kAccentBg, kAccentBgHi, hover);
+        border = kAccent;
+        text = kTextBright;
+        iconCol = kAccent;
+        break;
+    default:
+        fill = MixCol(kSurfaceHi, kSurfaceHover, hover);
+        border = MixCol(kBorder, kBorderHi, hover);
+        text = MixCol(kText, kTextBright, hover);
+        iconCol = MixCol(kMuted, kText, hover);
+        break;
+    }
+    if (held) fill = ImVec4(fill.x * 0.86f, fill.y * 0.86f, fill.z * 0.86f, fill.w);
+    const float alpha = disabled ? 0.45f : 1.0f;
+    const float rounding = 8.0f * scale_;
+    if (kind == 1 && hover > 0.01f && !disabled) {
+        dl->AddRectFilled(ImVec2(p.x - 2.0f * scale_, p.y - 2.0f * scale_),
+                          ImVec2(p.x + size.x + 2.0f * scale_, p.y + size.y + 2.0f * scale_),
+                          ColU32(kAccent, 0.10f * hover), rounding + 2.0f * scale_);
+    }
+    dl->AddRectFilled(p, ImVec2(p.x + size.x, p.y + size.y), ColU32(fill, alpha), rounding);
+    dl->AddRect(p, ImVec2(p.x + size.x, p.y + size.y), ColU32(border, alpha), rounding, 0,
+                kind == 1 ? 1.3f * scale_ : 1.0f);
+
+    const float iconSize = 16.0f * scale_;
+    const float padX = 12.0f * scale_;
+    const float gap = 7.0f * scale_;
+    const float leadW = icon ? icons::Measure(icon, iconSize).x + gap : 0.0f;
+    const float trailW = trailingIcon ? gap + icons::Measure(trailingIcon, iconSize).x : 0.0f;
+    const float maxText = std::max(1.0f, size.x - padX * 2.0f - leadW - trailW);
+    const std::string shown = ElideText(label, maxText);
+    const float tw = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, shown.c_str()).x;
+    const float totalW = leadW + tw + trailW;
+    float x = p.x + std::max(padX, (size.x - totalW) * 0.5f);
+    const float cy = p.y + size.y * 0.5f;
+    if (icon) {
+        icons::DrawCentered(dl, icon, ImVec2(x + iconSize * 0.5f, cy), iconSize, ColU32(iconCol, alpha));
+        x += leadW;
+    }
+    dl->AddText(font, fs, ImVec2(std::floor(x), std::floor(cy - fs * 0.55f)), ColU32(text, alpha), shown.c_str());
+    if (trailingIcon) {
+        icons::DrawCentered(dl, trailingIcon, ImVec2(x + tw + gap + iconSize * 0.5f, cy), iconSize,
+                            ColU32(iconCol, alpha));
+    }
+    if (hovered && tooltip != nullptr && tooltip[0]) ImGui::SetTooltip("%s", tooltip);
+    return clicked && !disabled;
+}
+
 void GUI::ResetGate() {
     keyInput_[0] = '\0';
     keyFocus_ = true;
@@ -396,27 +460,45 @@ void GUI::DragWindow(const GuiInputs& in, bool activated, int* savedX, int* save
 }
 
 void GUI::DrawHeader(const GuiInputs& in, GuiOutputs& out) {
-    const float height = 28.0f * scale_;
+    const float dt = FrameDelta();
+    const float height = 32.0f * scale_;
     const float spacing = ImGui::GetStyle().ItemSpacing.x;
     const float available = ImGui::GetContentRegionAvail().x;
     const std::string hudLabel = T(S_HUD_BUTTON);
     const std::string exitLabel = T(S_EXIT);
-    // Buttons grow with their translated label so text is never clipped.
-    const float hudWidth = std::max(84.0f * scale_, ImGui::CalcTextSize(hudLabel.c_str()).x + 20.0f * scale_);
-    const float exitWidth = std::max(64.0f * scale_, ImGui::CalcTextSize(exitLabel.c_str()).x + 20.0f * scale_);
+    const float iconW = 16.0f * scale_ + 7.0f * scale_;
+    const float hudWidth = std::max(84.0f * scale_, ImGui::CalcTextSize(hudLabel.c_str()).x + iconW + 24.0f * scale_);
+    const float exitWidth = std::max(64.0f * scale_, ImGui::CalcTextSize(exitLabel.c_str()).x + iconW + 24.0f * scale_);
     const float dragWidth = std::max(80.0f * scale_, available - exitWidth - hudWidth - spacing * 2.0f);
 
     const ImVec2 p = ImGui::GetCursorScreenPos();
     ImGui::InvisibleButton("##drag", ImVec2(dragWidth, height));
     DragWindow(in, ImGui::IsItemActivated());
-    const std::string titleShown = ElideText(T(S_APP_TITLE), std::max(1.0f, dragWidth - 4.0f * scale_));
-    ImGui::GetWindowDrawList()->AddText(ImVec2(p.x, p.y + (height - ImGui::GetFontSize()) * 0.5f),
-                                        ImGui::GetColorU32(kText), titleShown.c_str());
+
+    // Brand mark: the scan icon in a small accent tile, then the app title.
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float mark = 24.0f * scale_;
+    const ImVec2 m0(p.x, p.y + (height - mark) * 0.5f);
+    const ImVec2 m1(m0.x + mark, m0.y + mark);
+    dl->AddRectFilled(m0, m1, ColU32(kAccentBg), 7.0f * scale_);
+    dl->AddRect(m0, m1, ColU32(kAccentDim), 7.0f * scale_, 0, 1.0f);
+    icons::DrawCentered(dl, icons::kScan, ImVec2((m0.x + m1.x) * 0.5f, (m0.y + m1.y) * 0.5f), 15.0f * scale_,
+                        ColU32(kAccent));
+    const float titleFs = ImGui::GetFontSize() * 1.05f;
+    const std::string titleShown =
+        ElideText(T(S_APP_TITLE), std::max(1.0f, dragWidth - mark - 9.0f * scale_));
+    dl->AddText(ImGui::GetFont(), titleFs,
+                ImVec2(std::floor(m1.x + 9.0f * scale_), std::floor(p.y + (height - titleFs) * 0.5f)),
+                ColU32(kTextBright), titleShown.c_str());
 
     ImGui::SameLine();
-    if (ImGui::Button(hudLabel.c_str(), ImVec2(hudWidth, height))) out.toggleHud = true;
+    if (AnimButton("##hudbtn", hudLabel.c_str(), icons::kDashboard, nullptr, ImVec2(hudWidth, height), 0, dt)) {
+        out.toggleHud = true;
+    }
     ImGui::SameLine();
-    if (ImGui::Button(exitLabel.c_str(), ImVec2(exitWidth, height))) out.requestExit = true;
+    if (AnimButton("##exitbtn", exitLabel.c_str(), icons::kX, nullptr, ImVec2(exitWidth, height), 0, dt)) {
+        out.requestExit = true;
+    }
 }
 
 void GUI::DrawColourSlot(AppConfig& cfg, int slot, float width, GuiOutputs& out, bool showTitle) {
@@ -719,8 +801,9 @@ void GUI::DrawTriggerBox(AppConfig& cfg, const char* label, UINT& key, int slot,
     }
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float rounding = 8.0f * scale_;
-    const ImU32 bg = ImGui::GetColorU32(recording ? kAccentBg : (hovered ? kSurfaceHover : kSurfaceHi));
-    const ImU32 border = ImGui::GetColorU32(recording ? kAccentDim : (hovered ? kBorderHi : kBorder));
+    const float hover = HoverT(ImGui::GetID("##trigger_box"), hovered, FrameDelta());
+    const ImU32 bg = ColU32(recording ? kAccentBg : MixCol(kSurfaceHi, kSurfaceHover, hover));
+    const ImU32 border = ColU32(recording ? kAccentDim : MixCol(kBorder, kBorderHi, hover));
     dl->AddRectFilled(p, ImVec2(p.x + w, p.y + boxH), bg, rounding);
     dl->AddRect(p, ImVec2(p.x + w, p.y + boxH), border, rounding, 0, 1.0f);
     ImFont* font = ImGui::GetFont();
@@ -802,41 +885,54 @@ void GUI::DrawStatusCard(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     const EngineStatus status = in.status ? *in.status : EngineStatus{};
     const bool scanning = in.status && status.scanning;
     const bool armed = in.enabled;
+    const float dt = FrameDelta();
 
     const float padX = 12.0f * scale_;
-    const float padY = 10.0f * scale_;
-    const float statusH = 20.0f * scale_;
-    const float armH = 32.0f * scale_;
-    const float triggerBoxH = 44.0f * scale_;
-    const float replayH = 28.0f * scale_;
+    const float padY = 12.0f * scale_;
+    const float statusH = 22.0f * scale_;
+    const float armH = 36.0f * scale_;
+    const float triggerBoxH = 46.0f * scale_;
+    const float replayH = 32.0f * scale_;
     const float gap = 8.0f * scale_;
     const float spacingY = ImGui::GetStyle().ItemSpacing.y;
     const float extra = std::max(0.0f, gap - spacingY);
-    // Height follows the exact content stack: status line, Arm button, the
-    // two trigger boxes on one row, and Replay tutorial. Both the item spacing
-    // after every row and the spacer dummies are counted, so the last button
-    // always ends above the card's bottom padding.
     const float cardH = padY * 2.0f + statusH + armH + triggerBoxH + replayH + extra * 3.0f +
                         spacingY * 6.0f + 2.0f * scale_;
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, kSurface);
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 10.0f * scale_);
+    const float cardW = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+    const ImVec2 cp = ImGui::GetCursorScreenPos();
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 12.0f * scale_);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(padX, padY));
     ImGui::BeginChild("##status_card", ImVec2(0.0f, cardH), ImGuiChildFlags_AlwaysUseWindowPadding,
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    ImDrawList* cdl = ImGui::GetWindowDrawList();
+    // Slightly lighter card with a soft top sheen and a hairline border.
+    const ImVec4 cardTop(0.076f, 0.083f, 0.100f, 1.0f);
+    const ImVec4 cardBot(0.050f, 0.055f, 0.066f, 1.0f);
+    cdl->AddRectFilledMultiColor(cp, ImVec2(cp.x + cardW, cp.y + cardH), ColU32(cardTop), ColU32(cardTop),
+                                 ColU32(cardBot), ColU32(cardBot));
+    cdl->AddRect(cp, ImVec2(cp.x + cardW, cp.y + cardH), ColU32(kBorder), 12.0f * scale_, 0, 1.0f);
 
-    // Row 1: status dot, status word, quiet meta on the right. The meta is
-    // elided so it can never overlap the status word at narrow widths.
+    // Row 1: status pill with icon, last-trigger meta on the right.
     {
         const ImVec2 p = ImGui::GetCursorScreenPos();
         const float availW = ImGui::GetContentRegionAvail().x;
         const float fontH = ImGui::GetFontSize();
-        const float textY = p.y + (statusH - fontH) * 0.5f;
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        dl->AddCircleFilled(ImVec2(p.x + 5.0f * scale_, p.y + statusH * 0.5f), 3.5f * scale_,
-                            ImGui::GetColorU32(armed ? kAccent : kDim));
+        const float textY = std::floor(p.y + (statusH - fontH) * 0.5f);
+        const float dotR = 9.0f * scale_;
+        const ImVec2 dc(p.x + dotR, p.y + statusH * 0.5f);
+        cdl->AddCircleFilled(dc, dotR, ColU32(armed ? kAccent : kSurfaceHi));
+        if (armed) {
+            cdl->AddCircle(dc, dotR + 3.0f * scale_, ColU32(kAccent, 0.25f), 24, 1.2f * scale_);
+            cdl->AddCircleFilled(dc, 3.6f * scale_, ColU32(ImVec4(0.055f, 0.085f, 0.115f, 1.0f)));
+        } else {
+            cdl->AddCircle(dc, dotR, ColU32(kBorderHi), 24, 1.0f * scale_);
+            cdl->AddCircleFilled(dc, 3.2f * scale_, ColU32(kDim));
+        }
         const std::string stateWord = T(armed ? S_ST_ARMED : S_ST_IDLE);
-        dl->AddText(ImVec2(p.x + 16.0f * scale_, textY), ImGui::GetColorU32(armed ? kAccent : kMuted),
-                    stateWord.c_str());
+        const float wordFs = fontH * 1.02f;
+        cdl->AddText(ImGui::GetFont(), wordFs, ImVec2(p.x + dotR * 2.0f + 9.0f * scale_, std::floor(p.y + (statusH - wordFs) * 0.5f)),
+                     ColU32(armed ? kAccent : kMuted), stateWord.c_str());
 
         std::string trigger = T(S_NEVER);
         if (status.secondsSinceLastTrigger >= 0.0) trigger = Fmt1(S_AGO, Ago(status.secondsSinceLastTrigger));
@@ -846,24 +942,26 @@ void GUI::DrawStatusCard(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             std::snprintf(hz, sizeof(hz), "  ·  %.0f Hz", status.scanHz);
             meta += hz;
         }
-        const float stateRight = p.x + 16.0f * scale_ + ImGui::CalcTextSize(stateWord.c_str()).x;
-        const std::string metaShown = ElideText(meta.c_str(), std::max(0.0f, p.x + availW - stateRight - 12.0f * scale_));
+        const float stateRight = p.x + dotR * 2.0f + 9.0f * scale_ + ImGui::CalcTextSize(stateWord.c_str()).x;
+        const std::string metaShown = ElideText(meta.c_str(), std::max(0.0f, p.x + availW - stateRight - 10.0f * scale_));
         if (!metaShown.empty()) {
             const float mw = ImGui::CalcTextSize(metaShown.c_str()).x;
-            dl->AddText(ImVec2(p.x + availW - mw, textY), ImGui::GetColorU32(kMuted), metaShown.c_str());
+            cdl->AddText(ImVec2(p.x + availW - mw, textY), ColU32(kMuted), metaShown.c_str());
         }
         ImGui::Dummy(ImVec2(availW, statusH));
         ImGui::Dummy(ImVec2(0.0f, extra));
     }
 
-    // Row 2: arm / disarm.
-    const std::string armLabel = armed ? Fmt1(S_ARM_ARMED, KeyName(cfg.hkArm)) : Fmt1(S_ARM_IDLE, KeyName(cfg.hkArm));
-    const std::string armShown = ElideText(armLabel.c_str(), std::max(1.0f, ImGui::GetContentRegionAvail().x - 16.0f * scale_));
-    if (armed) PushAccentButton();
-    if (ImGui::Button(armShown.c_str(), ImVec2(-FLT_MIN, armH))) out.toggleEnabled = true;
-    if (armed) PopAccentButton();
-    if (armShown != armLabel && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", armLabel.c_str());
-    ImGui::Dummy(ImVec2(0.0f, extra));
+    // Row 2: big Arm / Stop button with a play or stop icon.
+    {
+        const std::string armLabel = armed ? Fmt1(S_ARM_ARMED, KeyName(cfg.hkArm)) : Fmt1(S_ARM_IDLE, KeyName(cfg.hkArm));
+        const float availW = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+        if (AnimButton("##armbtn", armLabel.c_str(), armed ? icons::kStop : icons::kPlay, nullptr,
+                       ImVec2(availW, armH), 1, dt)) {
+            out.toggleEnabled = true;
+        }
+        ImGui::Dummy(ImVec2(0.0f, extra));
+    }
 
     // Two equal trigger key boxes side by side directly below Arm / Stop.
     {
@@ -875,14 +973,14 @@ void GUI::DrawStatusCard(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     }
     ImGui::Dummy(ImVec2(0.0f, extra));
 
-    // Row 3: Replay tutorial. Invis lives once, inside the Window section.
-    const std::string replayFull = T(S_REPLAY_TUTORIAL);
-    const std::string replayShown =
-        ElideText(replayFull.c_str(), std::max(1.0f, ImGui::GetContentRegionAvail().x - 16.0f * scale_));
-    if (ImGui::Button(replayShown.c_str(), ImVec2(-FLT_MIN, replayH))) {
-        tutorialRequest_ = true;
+    // Row 3: Replay tutorial as a neutral card button with the cap icon.
+    {
+        const float availW = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+        if (AnimButton("##replaybtn", T(S_REPLAY_TUTORIAL), icons::kCap, nullptr, ImVec2(availW, replayH), 0, dt)) {
+            tutorialRequest_ = true;
+            PlayUiSound(0);
+        }
     }
-    if (replayShown != replayFull && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", replayFull.c_str());
 
     ImGui::EndChild();
     ImGui::PopStyleVar(2);
@@ -1003,8 +1101,6 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     // A notice line takes room above the Key row. Its height is subtracted
     // from the window height below, so the window height does not jump when a
     // notice appears or clears (the section list scrolls instead).
-    const float noticeH =
-        notice.empty() ? 0.0f : (ImGui::GetTextLineHeight() + ImGui::GetStyle().ItemSpacing.y);
     if (!notice.empty()) {
         ImGui::PushTextWrapPos(ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x);
         ImGui::PushStyleColor(ImGuiCol_Text, noticeCol);
@@ -1059,40 +1155,25 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         ImGui::PopStyleVar(3);
     }
 
-    // The top bar and licence rows stay fixed. The section list fills the
-    // remaining height so the Reset link stays anchored at the bottom, and
-    // only the list scrolls when sections are open.
-    const float resetH = 20.0f * scale_;
+    // Section list: fills the space above the Reset button and scrolls with a
+    // slim scrollbar. Sections slide open and closed in place; nothing is
+    // re-paged, so the layout never jumps or shows a cut row.
+    const float resetH = 30.0f * scale_;
     const float spacingY = ImGui::GetStyle().ItemSpacing.y;
-    const float listTop = ImGui::GetCursorScreenPos().y - ImGui::GetWindowPos().y;
-    const float availForChild = std::max(
-        40.0f * scale_, ImGui::GetContentRegionAvail().y - resetH - spacingY - 2.0f * scale_);
-    const float scrollH = availForChild;
+    const float scrollH = std::max(60.0f * scale_, ImGui::GetContentRegionAvail().y - resetH - spacingY);
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, ImVec4(0.235f, 0.255f, 0.300f, 0.90f));
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, ImVec4(0.320f, 0.350f, 0.410f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, ImVec4(0.470f, 0.630f, 0.790f, 1.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 0.0f);
-    ImGui::BeginChild("##menu_scroll", ImVec2(0.0f, scrollH), ImGuiChildFlags_None,
-                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-    const float scrollWinH = ImGui::GetWindowHeight();
-    // Paged list: one wheel step moves from one section header to the next.
-    // The list always rests with a section header at the top edge, so a
-    // scrolled page never starts with a cut row and no header is hidden.
-    if (listStopCount_ > 1 && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows |
-                                                       ImGuiHoveredFlags_AllowWhenBlockedByPopup)) {
-        const float wheel = ImGui::GetIO().MouseWheel;
-        if (wheel != 0.0f) {
-            int next = listSnapIndex_ + (wheel < 0.0f ? 1 : -1);
-            next = std::clamp(next, 0, listStopCount_ - 1);
-            if (next != listSnapIndex_) {
-                listSnapIndex_ = next;
-                listScrollFrom_ = ImGui::GetScrollY();
-                listScrollTo_ = listStops_[next];
-                listScrollStart_ = ImGui::GetTime();
-                listScrollAnim_ = true;
-            }
-        }
-    }
+    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 6.0f * scale_);
+    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarRounding, 3.0f * scale_);
+    ImGui::BeginChild("##menu_scroll", ImVec2(0.0f, scrollH), ImGuiChildFlags_None, ImGuiWindowFlags_None);
+    // Wheel input cancels the smooth scroll that follows a section opening.
+    if (listScrollAnim_ && ImGui::GetIO().MouseWheel != 0.0f) listScrollAnim_ = false;
     if (listScrollAnim_) {
         const float t = std::clamp(static_cast<float>((ImGui::GetTime() - listScrollStart_) / kSectionScrollSeconds),
                                    0.0f, 1.0f);
@@ -1104,15 +1185,9 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         }
     }
 
-    // Page breaks: a gap before a section pushes it to a fresh page so no page
-    // ends on a cut row.
-    auto SectionSpacer = [&](int k) {
-        if (spacers_[k] > 0.01f) ImGui::Dummy(ImVec2(0.0f, spacers_[k]));
-    };
     // 1) Colours: Auto Pick is the main way to set the wall colours. Only the
     //    set / not set state is shown here; the colour value and swatch live
     //    in Advanced Settings with the manual picker.
-    SectionSpacer(0);
     DrawSection(sections_[0], "##body_colours", T(S_SEC_COLOURS), cfg.secColours, scale_, [&]() {
         const float availW = std::max(1.0f, ImGui::GetContentRegionAvail().x);
         const float rowH = 24.0f * scale_;
@@ -1141,7 +1216,6 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
 
     // 2) Detection. Height can change when the Arm hotkey label changes the
     // single-shot radio option length.
-    SectionSpacer(1);
     DrawSection(sections_[1], "##body_detection", T(S_SEC_DETECTION), cfg.secDetection, scale_, [&]() {
         int scanIndex = ScanIndexForMs(cfg.scanIntervalMs);
         const int scanMs = ScanMsForIndex(scanIndex);
@@ -1193,7 +1267,6 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
 
     // 3) Scan box. Height can change when the Box hotkey label makes the Reset
     // button move to its own line.
-    SectionSpacer(2);
     DrawSection(sections_[2], "##body_scanbox", T(S_SEC_SCANBOX), cfg.secScanBox, scale_, [&]() {
         int x = static_cast<int>(cfg.box.left);
         int y = static_cast<int>(cfg.box.top);
@@ -1307,7 +1380,6 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
 
     // 4) Hotkeys.
     // 5) Hotkeys.
-    SectionSpacer(4);
     DrawSection(sections_[4], "##body_hotkeys", T(S_SEC_HOTKEYS), cfg.secHotkeys, scale_, [&]() {
         DrawHotkeyRow(cfg, T(S_HK_ARM), cfg.hkArm, 10, in);
         DrawHotkeyRow(cfg, T(S_HK_MENU), cfg.hkMenu, 11, in);
@@ -1322,7 +1394,6 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
 
     // 6) Keybinds. The warning row keeps its height in both cases so the
     //    section never changes height when the same-key warning appears.
-    SectionSpacer(5);
     DrawSection(sections_[5], "##body_keybinds", T(S_SEC_KEYBINDS), cfg.secKeybinds, scale_, [&]() {
         // Device profiles keep KBM, PS5 and Xbox bind sets independent.
         // Returning to a profile restores every edited bind slot.
@@ -1380,7 +1451,6 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
 
     // 6b) Experimental: memorized builds. Enable toggle plus the Stair, Cone
     //     and Floor keybinds (same binds as the Keybinds tab).
-    SectionSpacer(10);
     DrawSection(sections_[10], "##body_experimental", T(S_SEC_EXPERIMENTAL), cfg.secExperimental, scale_, [&]() {
         CheckboxFit(T(S_EXPERIMENTAL_ENABLE), &cfg.experimentalBuilds);
         ImGui::Dummy(ImVec2(0.0f, 4.0f * scale_));
@@ -1390,7 +1460,6 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     });
 
     // 7) Window: Invis state and Invis hotkey. PixelMacro has no open/close animation.
-    SectionSpacer(6);
     DrawSection(sections_[6], "##body_window", T(S_SEC_WINDOW), cfg.secWindow, scale_, [&]() {
         const std::string state = Fmt2(S_INVIS, T(in.invis ? S_ON : S_OFF), KeyName(cfg.hkInvis));
         ImGui::TextColored(kMuted, "%s", state.c_str());
@@ -1417,12 +1486,28 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             if (LabeledSlider(T(S_TRACKER_ROUNDING), "##trackerRounding", &value, 0, 100, text, kMuted, scale_))
                 cfg.trackerRounding = value;
         }
+        ImGui::Dummy(ImVec2(0.0f, 4.0f * scale_));
+        {
+            // Sound volume: quiet by default; a short ding previews it on release.
+            int value = cfg.uiVolume;
+            char text[32]{};
+            std::snprintf(text, sizeof(text), "%d %%", value);
+            bool activeNow = false;
+            if (LabeledSlider(T(S_UI_VOLUME), "##uiVolume", &value, 0, 100, text, kMuted, scale_, &activeNow)) {
+                cfg.uiVolume = std::clamp(value, 0, 100);
+                volumeDirty_ = true;
+            }
+            if (volumeDirty_ && !activeNow) {
+                volumeDirty_ = false;
+                g_uiSoundVolume.store(cfg.uiVolume);
+                PlayUiSound(1);
+            }
+        }
     });
 
     // 7b) Advanced Settings: manual colour picker (3x3 pixels, 3 right and 3
     //     down), colour tolerance and miss threshold. Same behaviour and same
     //     saved values as before; the tutorial still applies its best settings.
-    SectionSpacer(3);
     DrawSection(sections_[3], "##body_advanced", T(S_SEC_ADVANCED), cfg.secAdvanced, scale_, [&]() {
         const float advW = std::max(1.0f, ImGui::GetContentRegionAvail().x);
         ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + advW);
@@ -1469,7 +1554,6 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     });
 
     // 9) Updates: check for updates, choose where to save, download and restart.
-    SectionSpacer(8);
     DrawSection(sections_[8], "##body_updates", T(S_SEC_UPDATES), cfg.secUpdates, scale_, [&]() {
         std::string status;
         ImVec4 statusCol = kMuted;
@@ -1547,152 +1631,40 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         if (ImGui::Button(T(S_CONTENT_OPEN_HIDDEN), ImVec2(-FLT_MIN, 30.0f * scale_))) out.openHidden = true;
     }, static_cast<unsigned int>(in.updateState) + 16u * static_cast<unsigned int>(in.hiddenState));
 
-    // 8 px bottom padding inside the scroll list so the last row never touches the edge.
     ImGui::Dummy(ImVec2(0.0f, 8.0f * scale_));
     listContentH_ = std::max(0.0f, ImGui::GetCursorPosY() - spacingY);
-    // Paged list: whole sections are packed into pages. A section that would
-    // be cut at the bottom edge is pushed to the next page by a gap, so the
-    // page bottom always lands between sections, and every page starts on a
-    // section header.
-    float stopsTmp[12];
-    int stopN = 0;
-    stopsTmp[stopN++] = 0.0f;
-    float newGap[11] = {};
-    float pageTop = 0.0f;
-    int openSections = 0;
-    {
-        struct SecRef {
-            int idx;
-            float y;
-            float end;
-        };
-        SecRef refs[11];
-        int rn = 0;
-        for (int k = 0; k < 11; ++k) {
-            const SectionUi& sec = sections_[k];
-            if (sec.initialized && !sec.title.empty()) refs[rn++] = {k, sec.headerContentY, 0.0f};
-        }
-        for (int x = 1; x < rn; ++x) {
-            SecRef t = refs[x];
-            int j = x - 1;
-            while (j >= 0 && refs[j].y > t.y) {
-                refs[j + 1] = refs[j];
-                --j;
-            }
-            refs[j + 1] = t;
-        }
-        // Work in base coordinates (without the page-break gaps) so the gaps
-        // are the same on every frame and the layout never oscillates.
-        float cumOld = 0.0f;
-        for (int x = 0; x < rn; ++x) {
-            refs[x].y -= cumOld;
-            cumOld += spacers_[refs[x].idx];
-        }
-        const float listEnd = ImGui::GetCursorPosY() - spacingY - cumOld;
-        for (int x = 0; x < rn; ++x) refs[x].end = (x + 1 < rn) ? (refs[x + 1].y - spacingY) : listEnd;
-        float cumNew = 0.0f;
-        for (int x = 0; x < rn; ++x) {
-            if (sections_[refs[x].idx].lastOpen) ++openSections;
-            if (refs[x].end > pageTop + scrollWinH - 1.0f && refs[x].y > pageTop + 0.5f) {
-                newGap[refs[x].idx] = std::max(0.0f, pageTop + scrollWinH + 1.0f - refs[x].y);
-                pageTop = pageTop + scrollWinH + 1.0f;
-                stopsTmp[stopN++] = pageTop + cumNew;
-            }
-            cumNew += newGap[refs[x].idx];
-        }
-    }
-    // Bottom room so the last page stop can rest at the top of the view.
-    float sumOld = 0.0f;
-    float sumNew = 0.0f;
-    for (int k = 0; k < 11; ++k) {
-        sumOld += spacers_[k];
-        sumNew += newGap[k];
-    }
-    const float padBottom =
-        std::max(1.0f, stopsTmp[stopN - 1] + scrollWinH - (ImGui::GetCursorPosY() - sumOld + sumNew));
-    ImGui::Dummy(ImVec2(0.0f, padBottom));
-    for (int k = 0; k < 11; ++k) spacers_[k] = newGap[k];
-    listStopCount_ = stopN;
-    for (int x = 0; x < stopN; ++x) listStops_[x] = stopsTmp[x];
-    // The section that was just opened (and is now fully open) asks for one
-    // shared smooth scroll that puts its header at the top of the list.
-    bool anySectionAnim = false;
-    for (const SectionUi& section : sections_) {
-        if (!section.initialized) continue;
-        const float target = section.lastOpen ? 1.0f : 0.0f;
-        if (section.anim != target || section.animTo != target) anySectionAnim = true;
-    }
+    // A section that was just opened (and is now fully open) scrolls itself to
+    // the top of the list with one smooth tween.
     for (SectionUi& section : sections_) {
         if (!section.initialized || !section.scrollPending) continue;
         if (!section.lastOpen) {
             section.scrollPending = false;
             continue;
         }
-        if (section.anim < 1.0f) continue;
+        if (section.anim < 0.999f) continue;
         section.scrollPending = false;
-        for (int i = 0; i < listStopCount_; ++i) {
-            if (std::fabs(listStops_[i] - section.headerContentY) < 0.5f) listSnapIndex_ = i;
-        }
+        const float maxScroll = std::max(0.0f, ImGui::GetScrollMaxY());
+        const float target = std::clamp(section.headerContentY - 4.0f * scale_, 0.0f, maxScroll);
         const float cur = ImGui::GetScrollY();
-        if (std::fabs(listStops_[listSnapIndex_] - cur) > 0.5f) {
+        if (std::fabs(target - cur) > 1.0f) {
             listScrollFrom_ = cur;
-            listScrollTo_ = listStops_[listSnapIndex_];
+            listScrollTo_ = target;
             listScrollStart_ = ImGui::GetTime();
             listScrollAnim_ = true;
         }
     }
-    // Rest on the current stop: keeps the header at the top after sections
-    // open, close or the list is re-laid out.
-    if (!listScrollAnim_ && !anySectionAnim && listStopCount_ > 0) {
-        int idx = std::clamp(listSnapIndex_, 0, listStopCount_ - 1);
-        const float maxScroll = ImGui::GetScrollMaxY();
-        if (maxScroll <= 0.5f || openSections == 0) {
-            idx = 0; // short or fully collapsed content: always rest at the top
-        } else {
-            while (idx > 0 && listStops_[idx] > maxScroll + 0.5f) --idx;
-        }
-        listSnapIndex_ = idx;
-        const float want = listStops_[idx];
-        if (std::fabs(ImGui::GetScrollY() - want) > 0.5f) ImGui::SetScrollY(want);
-    }
-    // Opaque bottom band: hides a row that the page edge would cut in half.
-    {
-        const bool moreBelow = ImGui::GetScrollY() < ImGui::GetScrollMaxY() - 0.5f;
-        if (moreBelow) {
-            ImDrawList* fadeDl = ImGui::GetWindowDrawList();
-            const ImVec2 wp = ImGui::GetWindowPos();
-            const ImVec2 ws = ImGui::GetWindowSize();
-            ImVec4 bgc = ImGui::GetStyleColorVec4(ImGuiCol_WindowBg);
-            bgc.w = 1.0f;
-            const float bandH = 34.0f * scale_;
-            fadeDl->AddRectFilled(ImVec2(wp.x, wp.y + ws.y - bandH), ImVec2(wp.x + ws.x, wp.y + ws.y),
-                                  ImGui::GetColorU32(bgc));
-        }
-    }
     ImGui::EndChild();
-    ImGui::PopStyleVar(3);
-    ImGui::PopStyleColor();
+    ImGui::PopStyleVar(5);
+    ImGui::PopStyleColor(5);
 
-    // Reset follows the list as a quiet text link (asks before clearing settings).
-    // Leave the bottom-right corner free so the resize grip never covers it.
+    // Reset: a quiet ghost button centred at the bottom, left of the resize grip.
     {
-        const float availLinkW = ImGui::GetContentRegionAvail().x;
-        const float linkW = std::max(1.0f, availLinkW - 20.0f * scale_);
-        const ImVec2 p = ImGui::GetCursorScreenPos();
-        ImGui::PushID("##reset_link");
-        ImGui::InvisibleButton("##reset", ImVec2(linkW, resetH));
-        const bool hovered = ImGui::IsItemHovered();
-        const bool clicked = ImGui::IsItemClicked();
-        ImGui::PopID();
-        const char* text = T(S_RESET);
-        const float tw = ImGui::CalcTextSize(text).x;
-        ImGui::GetWindowDrawList()->AddText(
-            ImVec2(p.x + (linkW - tw) * 0.5f, p.y + (resetH - ImGui::GetFontSize()) * 0.5f),
-            ImGui::GetColorU32(hovered ? kText : kMuted), text);
-        if (clicked) resetPopupRequested_ = true;
+        const float linkW = std::max(1.0f, ImGui::GetContentRegionAvail().x - 18.0f * scale_);
+        if (AnimButton("##resetbtn", T(S_RESET), icons::kReset, nullptr, ImVec2(linkW, resetH), 2, FrameDelta())) {
+            resetPopupRequested_ = true;
+        }
     }
-    out.menuHeight = static_cast<int>(
-        std::lround(listTop + listContentH_ + spacingY + resetH + 16.0f * scale_ - noticeH));
+    out.menuHeight = static_cast<int>(std::lround(listContentH_ + resetH + 160.0f * scale_));
 
     DrawResetConfirm(cfg, out);
 }

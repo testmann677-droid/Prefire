@@ -238,6 +238,8 @@ void TestDefaults(Report& report) {
                      cfg.trackerRounding == 0 && !cfg.secAppearance);
     report.Check("defaults_hud_position_auto_and_unlocked", cfg.hudX == -1 && cfg.hudY == -1 && !cfg.hudLocked);
     report.Check("defaults_tray_off_and_taskbar_hidden", !cfg.hideToTray && cfg.hideFromTaskbar);
+    report.Check("defaults_ui_volume_quiet", cfg.uiVolume == kDefaultUiVolume && kDefaultUiVolume > 0 &&
+                                               kDefaultUiVolume <= 30);
 
     AppConfig bad;
     bad.tolerance = 999;
@@ -856,7 +858,7 @@ void TestUpdate(Report& report) {
     UpdateInfo bad;
     report.Check("update_parse_release_no_asset_fails",
                  !ParseLatestReleaseJson("{\"tag_name\":\"v1.7.4\",\"assets\":[]}", bad));
-    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.13",
+    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.14",
                  std::string("version=") + CurrentVersion());
     report.Check("update_asset_names", ExeAssetName() == "PixelMacro.exe" && NewExeName() == "PixelMacro.new.exe",
                  ExeAssetName() + " " + NewExeName());

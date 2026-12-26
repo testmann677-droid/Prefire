@@ -4,13 +4,16 @@
 #include "TutorialImages.h"
 #include "Types.h"
 #include <windows.h>
+#include <atomic>
 #include <cmath>
 #include <string>
+#include <unordered_map>
 
 namespace pm {
 
 struct SectionUi {
-    float anim = 0.0f; // shown progress 0..1, eased
+    float anim = 0.0f;  // shown progress 0..1, eased
+    float hover = 0.0f; // header hover fade 0..1
     float animFrom = 0.0f;
     float animTo = 0.0f;
     double animStart = 0.0;
@@ -129,8 +132,10 @@ inline bool TutorialIsPositionStep(int step) { return step == kTutorialFullPos |
 inline bool TutorialShowsBox(int step) { return TutorialIsPositionStep(step) || TutorialIsScanStep(step); }
 
 // Short built-in UI sounds (defined in main.cpp): 0 tap, 1 next ding,
-// 2 scan blip, 3 success ding, 4 not found, 5 finish jingle.
+// 2 scan blip, 3 success ding, 4 not found, 5 finish jingle. The volume is a
+// percentage copied from the settings (Window section slider).
 void PlayUiSound(int kind);
+extern std::atomic<int> g_uiSoundVolume;
 
 struct GuiOutputs {
     bool toggleEnabled = false;
@@ -190,6 +195,14 @@ public:
         return value;
     }
 
+    // Smooth hover value (0..1) for custom-drawn widgets, keyed by ImGui ID.
+    float HoverT(ImGuiID id, bool hovered, float dt, float speed = 16.0f);
+    // Shared button look: kind 0 neutral, 1 accent primary, 2 ghost link,
+    // 3 selected option.
+    bool AnimButton(const char* id, const char* label, const char* icon, const char* trailingIcon,
+                    const ImVec2& size, int kind, float dt, bool disabled = false, const char* tooltip = nullptr,
+                    bool* hoveredOut = nullptr);
+
 private:
     void DrawHeader(const GuiInputs& in, GuiOutputs& out);
     void DrawStatusCard(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out);
@@ -245,10 +258,8 @@ private:
     float listScrollFrom_ = 0.0f;
     float listScrollTo_ = 0.0f;
     double listScrollStart_ = 0.0;
-    int listStopCount_ = 0;      // paged list stops (top + each section header)
-    float listStops_[16] = {};
-    int listSnapIndex_ = 0;      // stop the list rests on
-    float spacers_[11] = {};     // page-break gap placed before each section
+    std::unordered_map<unsigned int, float> hoverAnims_;
+    bool volumeDirty_ = false;
     SectionUi sections_[11];
 };
 
