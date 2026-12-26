@@ -1,0 +1,22 @@
+name: pm-clean1715
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  clean:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Delete draft releases
+        run: |
+          {
+          IDS=$(gh api "repos/${{ github.repository }}/releases?per_page=100" --paginate --jq '.[] | select(.draft == true) | .id')
+          echo "drafts=$IDS"
+          for id in $IDS; do gh api -X DELETE "repos/${{ github.repository }}/releases/$id" && echo "deleted $id"; done
+          gh release list --repo "${{ github.repository }}" --limit 5
+          } > /tmp/c.txt 2>&1 || true
+          B64=$(base64 -w0 /tmp/c.txt)
+          gh api --method PUT "repos/${{ github.repository }}/contents/pm-clean1715.txt" -f message="Record draft cleanup" -f content="$B64" >/dev/null
