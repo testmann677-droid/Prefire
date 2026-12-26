@@ -25,6 +25,8 @@ set(PM_COMMON_SOURCES
     src/main.cpp
     src/GUI.cpp
     src/GUIPanels.cpp
+    src/TutorialPanel.cpp
+    src/TutorialImages.cpp
     src/I18n.cpp
     src/License.cpp
     src/ConfigManager.cpp

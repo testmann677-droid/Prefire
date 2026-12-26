@@ -63,8 +63,8 @@ constexpr float kMenuWidth = 540.0f;
 constexpr float kMenuHeight = 720.0f;
 constexpr float kGateWidth = 480.0f;
 constexpr float kGateHeight = 340.0f;
-constexpr float kSetupWidth = 520.0f;
-constexpr float kSetupHeight = 340.0f;
+constexpr float kSetupWidth = 560.0f;
+constexpr float kSetupHeight = 620.0f;
 constexpr float kAnalyzerWidth = 460.0f;
 constexpr float kAnalyzerHeight = 300.0f;
 // How long "Analyzing..." stays visible before the result shows (about 1 s).
@@ -340,6 +340,9 @@ private:
     int setupColor_ = 0;      // wall colour being detected in the tutorial
     bool setupPickQueued_ = false;
     long long setupStartMs_ = 0;
+    bool setupEnterPrev_ = false; // Enter key edge for the tutorial scan
+    bool setupRPrev_ = false;     // R key edge for a rescan
+    UINT setupPadMask_ = 0;       // pad buttons seen in the last tutorial tick
     bool analyzerActive_ = false;
     int analyzerStep_ = 0;   // 0 = full health, 1 = damaged
     int analyzerStatus_ = 0; // kWc* wall capture phases from GUI.h
@@ -1366,6 +1369,69 @@ void PlayCaptureSound() {
     PlaySoundW(reinterpret_cast<LPCWSTR>(data), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
 }
 
+// Tutorial step sound: a soft short chime built into the app (no external
+// file). kind 0 = scan key blip, kind 1 = step done chime.
+void PlayTutorialSound(int kind) {
+    struct Note {
+        double freq;
+        int startMs;
+        int durMs;
+        double amp;
+    };
+    static std::vector<unsigned char> wav[2];
+    if (wav[0].empty()) {
+        auto build = [](std::vector<unsigned char>& out, const std::vector<Note>& notes, int totalMs) {
+            const int rate = 22050;
+            const int count = rate * totalMs / 1000;
+            const int samples = count * 2;
+            out.assign(44 + static_cast<size_t>(samples), 0);
+            auto put16 = [](unsigned char* p, unsigned int v) {
+                p[0] = static_cast<unsigned char>(v & 0xFF);
+                p[1] = static_cast<unsigned char>((v >> 8) & 0xFF);
+            };
+            auto put32 = [](unsigned char* p, unsigned int v) {
+                p[0] = static_cast<unsigned char>(v & 0xFF);
+                p[1] = static_cast<unsigned char>((v >> 8) & 0xFF);
+                p[2] = static_cast<unsigned char>((v >> 16) & 0xFF);
+                p[3] = static_cast<unsigned char>((v >> 24) & 0xFF);
+            };
+            unsigned char* h = out.data();
+            const unsigned int dataBytes = static_cast<unsigned int>(samples * 2);
+            std::memcpy(h, "RIFF", 4);
+            put32(h + 4, 36 + dataBytes);
+            std::memcpy(h + 8, "WAVEfmt ", 8);
+            put32(h + 16, 16);
+            put16(h + 20, 1);
+            put16(h + 22, 1);
+            put32(h + 24, static_cast<unsigned int>(rate));
+            put32(h + 28, static_cast<unsigned int>(rate * 2));
+            put16(h + 32, 2);
+            put16(h + 34, 16);
+            std::memcpy(h + 36, "data", 4);
+            put32(h + 40, dataBytes);
+            unsigned char* pcm = h + 44;
+            for (int i = 0; i < count; ++i) {
+                const double ms = 1000.0 * static_cast<double>(i) / rate;
+                double v = 0.0;
+                for (const Note& n : notes) {
+                    const double t0 = static_cast<double>(n.startMs);
+                    if (ms < t0 || ms >= t0 + static_cast<double>(n.durMs)) continue;
+                    const double t = (ms - t0) / 1000.0;
+                    const double local = (ms - t0) / static_cast<double>(n.durMs);
+                    const double env = std::sin(3.14159265 * local);
+                    v += n.amp * env * std::sin(6.2831853 * n.freq * t);
+                }
+                const int sv = static_cast<int>(std::clamp(v, -1.0, 1.0) * 32767.0);
+                put16(pcm + i * 2, static_cast<unsigned int>(sv & 0xFFFF));
+            }
+        };
+        build(wav[0], {{740.0, 0, 80, 0.20}}, 90);
+        build(wav[1], {{659.25, 0, 110, 0.24}, {987.77, 70, 160, 0.24}}, 240);
+    }
+    const int idx = kind == 1 ? 1 : 0;
+    PlaySoundW(reinterpret_cast<LPCWSTR>(wav[idx].data()), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+}
+
 // Wall capture: clicking Configure (Colours section) or pressing F1 opens the
 // guided panel in the top-right corner. Step 1: place a wall, frame the box,
 // press F1. On F1 the sound plays and "Analyzing..." shows for about one
@@ -1500,18 +1566,23 @@ void App::CloseAnalyzer() {
 // detection; every other step only shows its text and controls.
 void App::StartSetupStep(int step) {
     setupStep_ = std::clamp(step, 0, kTutorialSteps - 1);
-    setupStatus_ = 0;
+    setupStatus_ = 0; // waiting for Enter
     setupFound_[0] = setupFound_[1] = false;
-    setupColor_ = 0;
+    setupColor_ = (setupStep_ == kTutorialResult) ? 1 : 0;
     setupPickQueued_ = false;
     setupStartMs_ = MsNow();
-    if (setupStep_ == kTutorialDetect) StartTutorialDetect();
+    setupEnterPrev_ = (GetAsyncKeyState(VK_RETURN) & 0x8000) != 0;
+    setupRPrev_ = (GetAsyncKeyState('R') & 0x8000) != 0;
+    setupPadMask_ = PadMask();
 }
 
+// One tutorial scan for the current picture step: picture 2 reads the full
+// health wall (slot 0), picture 3 reads the damaged wall (slot 1).
 void App::StartTutorialDetect() {
-    setupColor_ = 0;
-    setupFound_[0] = setupFound_[1] = false;
-    setupStatus_ = 0;
+    if (setupStep_ != kTutorialDetect && setupStep_ != kTutorialResult) return;
+    setupColor_ = (setupStep_ == kTutorialResult) ? 1 : 0;
+    setupFound_[setupColor_ == 0 ? 0 : 1] = false;
+    setupStatus_ = 1; // analyzing
     setupPickQueued_ = true;
     setupStartMs_ = MsNow();
 }
@@ -1556,21 +1627,33 @@ void App::RunSetupPick() {
 
 void App::UpdateSetup() {
     if (!tutorialActive_) return;
-    if (setupStep_ != kTutorialDetect) return;
+    if (setupStep_ != kTutorialDetect && setupStep_ != kTutorialResult) return;
+    // Enter (down arrow on a pad) starts a scan; R scans again.
+    const bool enterDown = (GetAsyncKeyState(VK_RETURN) & 0x8000) != 0;
+    const bool rDown = (GetAsyncKeyState('R') & 0x8000) != 0;
+    const UINT padNow = PadMask();
+    const bool padDownPressed = ((padNow & ~setupPadMask_) & PadBit(PadButton::DpadDown)) != 0;
+    setupPadMask_ = padNow;
+    const bool enterPressed = (enterDown && !setupEnterPrev_) || padDownPressed;
+    setupEnterPrev_ = enterDown;
+    const bool rPressed = rDown && !setupRPrev_;
+    setupRPrev_ = rDown;
+    if (setupStatus_ == 0 || setupStatus_ == 3) {
+        if (enterPressed || rPressed) {
+            PlayTutorialSound(0);
+            StartTutorialDetect();
+        }
+        return;
+    }
     if (setupPickQueued_) {
         setupPickQueued_ = false;
         RunSetupPick();
     }
-    if (setupStatus_ == 0 && MsNow() - setupStartMs_ >= kSetupAnalyzeMs) {
-        if (!setupFound_[setupColor_ == 0 ? 0 : 1]) {
-            setupStatus_ = 2; // not found: Detect retries
-        } else if (setupColor_ == 0) {
-            setupColor_ = 1;
-            setupPickQueued_ = true;
-            setupStartMs_ = MsNow();
-        } else {
-            setupStatus_ = 1;
-        }
+    if (setupStatus_ == 1 && MsNow() - setupStartMs_ >= kSetupAnalyzeMs) {
+        const int slot = setupColor_ == 0 ? 0 : 1;
+        const bool found = setupFound_[slot] && cfg_.target[slot].set;
+        setupStatus_ = found ? 2 : 3; // done or not found
+        if (found) PlayTutorialSound(1);
     }
 }
 
@@ -1967,7 +2050,8 @@ void App::UpdateEngineConfig() {
 // The scan box follows the DrawBox switch and Invis only. F3 (hide window)
 // leaves the scan box on screen so the macro can run with a clean desktop.
 void App::UpdateScanBox() {
-    const bool setupBox = tutorialActive_ && !invis_ && !locked_;
+    const bool setupBox = tutorialActive_ && (setupStep_ == kTutorialDetect || setupStep_ == kTutorialResult) &&
+                          !invis_ && !locked_;
     const bool analyzerOn = analyzerActive_ && !invis_ && !locked_;
     const bool show = setupBox || (!analyzerOn && cfg_.drawBox && !invis_ && !locked_);
     if (show) {
@@ -2176,11 +2260,13 @@ void App::Tick() {
         uiWarmUntil_ = frameNow + std::chrono::milliseconds(2000);
     }
     const auto renderNow = std::chrono::steady_clock::now();
+    const bool inputNow = renderNow < uiActiveUntil_;
     const bool smoothNow = tutorialActive_ || analyzerActive_ || gui_.RecordingKey() || gui_.Animating() ||
-                           renderNow < uiActiveUntil_ || triggerHeld;
-    const auto minFrame = smoothNow ? std::chrono::milliseconds(16)
-                                    : (renderNow < uiWarmUntil_ ? std::chrono::milliseconds(100)
-                                                                : std::chrono::milliseconds(5000));
+                           inputNow || triggerHeld;
+    const auto minFrame = inputNow ? std::chrono::milliseconds(11)
+                                   : (smoothNow ? std::chrono::milliseconds(16)
+                                                : (renderNow < uiWarmUntil_ ? std::chrono::milliseconds(100)
+                                                                            : std::chrono::milliseconds(5000)));
     if (lastRender_.time_since_epoch().count() != 0 && renderNow - lastRender_ < minFrame) {
         const long long remainMs =
             std::chrono::duration_cast<std::chrono::milliseconds>(minFrame - (renderNow - lastRender_)).count();

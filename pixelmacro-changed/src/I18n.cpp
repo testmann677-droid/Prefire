@@ -2,7 +2,10 @@
 
 #include "AppIdentity.h"
 
+#include <array>
 #include <cstddef>
+#include <initializer_list>
+#include <utility>
 
 namespace pm {
 namespace {
@@ -244,7 +247,29 @@ const char* kEn[] = {
     "Controller",
     "Pick the controller buttons for your in-game actions.",
     "Virtual pad ready (ViGEmBus)",
-    "Virtual pad driver missing: install ViGEmBus"
+    "Virtual pad driver missing: install ViGEmBus",
+    "Congratulations!",
+    "Your key is active. Time left:",
+    "%d days  %d hours  %d min",
+    "Lifetime access",
+    "Step 1: Build two walls",
+    "Build two walls next to each other and break the second one.",
+    "Step 2: Full health wall",
+    "Build a full health wall and keep it inside the box.",
+    "Step 3: Damaged wall",
+    "Hit the wall once with your pickaxe and keep it inside the box.",
+    "Press Enter to scan",
+    "Press the down arrow to scan",
+    "Press R to rescan",
+    "Analyzing...",
+    "Done",
+    "Halfway done",
+    "All set",
+    "Not found. Press Enter to try again.",
+    "Which controller do you use?",
+    "Controller output needs the free ViGEmBus driver. Install it for full pad support.",
+    "Virtual pad driver found.",
+    "Your best settings were applied. You can close this window."
 };
 
 const char* kFr[] = {
@@ -482,7 +507,29 @@ const char* kFr[] = {
     "Manette",
     "Choisissez les boutons de la manette pour vos actions en jeu.",
     "Manette virtuelle prête (ViGEmBus)",
-    "Pilote de manette virtuelle manquant : installez ViGEmBus"
+    "Pilote de manette virtuelle manquant : installez ViGEmBus",
+    "Félicitations !",
+    "Votre clé est active. Temps restant :",
+    "%d jours  %d heures  %d min",
+    "Accès à vie",
+    "Étape 1 : Construisez deux murs",
+    "Construisez deux murs côte à côte, puis cassez le deuxième.",
+    "Étape 2 : Mur à santé complète",
+    "Construisez un mur à santé complète et gardez-le dans le cadre.",
+    "Étape 3 : Mur endommagé",
+    "Frappez le mur une fois à la pioche et gardez-le dans le cadre.",
+    "Appuyez sur Entrée pour analyser",
+    "Appuyez sur la flèche bas pour analyser",
+    "Appuyez sur R pour relancer",
+    "Analyse...",
+    "Terminé",
+    "À moitié terminé",
+    "Tout est prêt",
+    "Non trouvé. Appuyez sur Entrée pour réessayer.",
+    "Quelle manette utilisez-vous ?",
+    "La sortie manette demande le pilote gratuit ViGEmBus. Installez-le pour une prise en charge complète.",
+    "Pilote de manette virtuelle trouvé.",
+    "Vos meilleurs réglages ont été appliqués. Vous pouvez fermer cette fenêtre."
 };
 
 const char* kDe[] = {
@@ -720,7 +767,29 @@ const char* kDe[] = {
     "Controller",
     "Wähle die Controller-Tasten für deine Aktionen im Spiel.",
     "Virtueller Controller bereit (ViGEmBus)",
-    "Treiber für virtuellen Controller fehlt: ViGEmBus installieren"
+    "Treiber für virtuellen Controller fehlt: ViGEmBus installieren",
+    "Herzlichen Glückwunsch!",
+    "Dein Schlüssel ist aktiv. Restzeit:",
+    "%d Tage  %d Stunden  %d Min",
+    "Zugang auf Lebenszeit",
+    "Schritt 1: Baue zwei Wände",
+    "Baue zwei Wände nebeneinander und zerstöre die zweite.",
+    "Schritt 2: Wand mit voller Gesundheit",
+    "Baue eine Wand mit voller Gesundheit und halte sie im Rahmen.",
+    "Schritt 3: Beschädigte Wand",
+    "Schlage einmal mit der Spitzhacke auf die Wand und halte sie im Rahmen.",
+    "Drücke Enter zum Scannen",
+    "Drücke die Pfeiltaste nach unten zum Scannen",
+    "Drücke R zum erneuten Scannen",
+    "Analyse...",
+    "Fertig",
+    "Zur Hälfte fertig",
+    "Alles bereit",
+    "Nicht gefunden. Drücke Enter für einen neuen Versuch.",
+    "Welchen Controller benutzt du?",
+    "Controller-Ausgabe braucht den kostenlosen ViGEmBus-Treiber. Installiere ihn für volle Unterstützung.",
+    "Treiber für virtuellen Controller gefunden.",
+    "Deine besten Einstellungen wurden angewendet. Du kannst dieses Fenster schließen."
 };
 
 const char* kRu[] = {
@@ -958,7 +1027,29 @@ const char* kRu[] = {
     "Геймпад",
     "Выберите кнопки геймпада для действий в игре.",
     "Виртуальный геймпад готов (ViGEmBus)",
-    "Нет драйвера виртуального геймпада: установите ViGEmBus"
+    "Нет драйвера виртуального геймпада: установите ViGEmBus",
+    "Поздравляем!",
+    "Ваш ключ активен. Осталось времени:",
+    "%d дн.  %d ч.  %d мин",
+    "Доступ навсегда",
+    "Шаг 1: Постройте две стены",
+    "Постройте две стены рядом и разрушьте вторую.",
+    "Шаг 2: Стена с полным здоровьем",
+    "Постройте стену с полным здоровьем и держите её в рамке.",
+    "Шаг 3: Повреждённая стена",
+    "Ударьте стену киркой один раз и держите её в рамке.",
+    "Нажмите Enter для сканирования",
+    "Нажмите стрелку вниз для сканирования",
+    "Нажмите R для повторного сканирования",
+    "Анализ...",
+    "Готово",
+    "Половина пройдена",
+    "Всё готово",
+    "Не найдено. Нажмите Enter, чтобы повторить.",
+    "Какой у вас контроллер?",
+    "Для вывода на контроллер нужен бесплатный драйвер ViGEmBus. Установите его для полной поддержки.",
+    "Драйвер виртуального контроллера найден.",
+    "Лучшие настройки применены. Окно можно закрыть."
 };
 
 template <typename T, size_t N>
@@ -969,6 +1060,164 @@ static_assert(CountOf(kFr) == S_COUNT, "French table is out of sync");
 static_assert(CountOf(kDe) == S_COUNT, "German table is out of sync");
 static_assert(CountOf(kRu) == S_COUNT, "Russian table is out of sync");
 
+// Polish, Spanish and Italian start from the English table and replace the
+// visible menu and tutorial strings. Every index is always present.
+using LangTable = std::array<const char*, static_cast<std::size_t>(S_COUNT)>;
+
+LangTable Overrides(std::initializer_list<std::pair<Str, const char*>> list) {
+    LangTable table{};
+    for (int i = 0; i < static_cast<int>(S_COUNT); ++i) {
+        table[static_cast<std::size_t>(i)] = kEn[static_cast<std::size_t>(i)];
+    }
+    for (const auto& item : list) {
+        const int idx = static_cast<int>(item.first);
+        if (idx >= 0 && idx < static_cast<int>(S_COUNT)) table[static_cast<std::size_t>(idx)] = item.second;
+    }
+    return table;
+}
+
+const LangTable kPl = Overrides({
+    {S_REPLAY_TUTORIAL, "Samouczek"},
+    {S_YES, "TAK"}, {S_NO, "NIE"},
+    {S_SET, "Ustawiono"}, {S_NOT_SET_KEY, "Nie ustawiono"},
+    {S_CANCEL, "Anuluj"}, {S_SAVE, "Zapisz"}, {S_CLOSE, "Zamknij"}, {S_EXIT, "Wyjdź"},
+    {S_RESET, "Przywróć wartości domyślne"},
+    {S_SETUP_NEXT, "Dalej"}, {S_SETUP_SKIP, "Pomiń"}, {S_TUTORIAL_BACK, "Wstecz"},
+    {S_TUTORIAL_REPLAY, "Powtórz samouczek"}, {S_TUTORIAL_FINISH, "Zakończ"},
+    {S_SEC_COLOURS, "Kolory ścian"}, {S_SEC_DETECTION, "Wykrywanie"},
+    {S_SEC_SCANBOX, "Ramka skanowania"}, {S_SEC_ADVANCED, "Ustawienia zaawansowane"},
+    {S_SEC_HOTKEYS, "Klawisze skrótów"}, {S_SEC_KEYBINDS, "Przypisania klawiszy"},
+    {S_SEC_EXPERIMENTAL, "Eksperymentalne"}, {S_SEC_WINDOW, "Okno"}, {S_SEC_UPDATES, "Aktualizacje"},
+    {S_SEC_CONTENT, "Zawartość"}, {S_SEC_APPEARANCE, "Wygląd"},
+    {S_LANGUAGE, "Język"}, {S_FULL_HP, "Pełne zdrowie"}, {S_HALF_HP, "Uszkodzona"},
+    {S_TOLERANCE, "Tolerancja koloru"}, {S_ENABLE_MISS, "Włącz próg chybień"},
+    {S_MISS_FRAMES, "Próg chybień"},
+    {S_SETUP_FULL_TITLE, "Kolor ściany, pełne zdrowie"},
+    {S_SETUP_FULL_HINT, "Postaw ścianę"},
+    {S_SETUP_DAMAGED_TITLE, "Kolor ściany, uszkodzona"},
+    {S_SETUP_DAMAGED_HINT, "Uderz ścianę raz kilofem"},
+    {S_SETUP_ANALYZING, "Analiza"}, {S_SETUP_APPLIED, "Zastosowano"}, {S_SETUP_NOT_FOUND, "Nie znaleziono."},
+    {S_TUT_DEVICE_Q, "Czym grasz?"}, {S_DEVICE_KB, "Klawiatura i mysz"}, {S_DEVICE_PAD, "Kontroler"},
+    {S_PRESET_PS5, "Pad PS5"}, {S_PRESET_XBOX, "Pad Xbox"},
+    {S_TUT_KEYS_PAD_BODY, "Wybierz przyciski kontrolera dla działań w grze."},
+    {S_VIGEM_OK, "Wirtualny pad gotowy (ViGEmBus)"},
+    {S_VIGEM_MISSING, "Brak sterownika wirtualnego pada: zainstaluj ViGEmBus"},
+    {S_TUT_CONGRATS_TITLE, "Gratulacje!"},
+    {S_TUT_CONGRATS_BODY, "Twój klucz jest aktywny. Pozostały czas:"},
+    {S_TUT_CONGRATS_TIME, "%d dni  %d godz.  %d min"},
+    {S_TUT_CONGRATS_LIFETIME, "Dostęp bezterminowy"},
+    {S_TUT_BUILD_TITLE, "Krok 1: Zbuduj dwie ściany"},
+    {S_TUT_BUILD_BODY, "Zbuduj dwie ściany obok siebie i zniszcz drugą."},
+    {S_TUT_FULL_TITLE, "Krok 2: Ściana z pełnym zdrowiem"},
+    {S_TUT_FULL_BODY, "Zbuduj ścianę z pełnym zdrowiem i trzymaj ją w ramce."},
+    {S_TUT_HALF_TITLE, "Krok 3: Uszkodzona ściana"},
+    {S_TUT_HALF_BODY, "Uderz ścianę kilofem raz i trzymaj ją w ramce."},
+    {S_TUT_SCAN_KEY_KB, "Naciśnij Enter, aby skanować"},
+    {S_TUT_SCAN_KEY_PAD, "Naciśnij strzałkę w dół, aby skanować"},
+    {S_TUT_RESCAN_KEY, "Naciśnij R, aby skanować ponownie"},
+    {S_TUT_ANALYZING, "Analiza..."}, {S_TUT_FOUND, "Gotowe"}, {S_TUT_HALFWAY, "Połowa gotowa"},
+    {S_TUT_ALL_SET, "Wszystko gotowe"},
+    {S_TUT_NOT_FOUND, "Nie znaleziono. Naciśnij Enter, aby spróbować ponownie."},
+    {S_TUT_PAD_Q, "Którego kontrolera używasz?"},
+    {S_TUT_DRIVER_PROMPT, "Wyjście na kontroler wymaga darmowego sterownika ViGEmBus. Zainstaluj go, aby mieć pełne wsparcie."},
+    {S_TUT_DRIVER_READY, "Znaleziono sterownik wirtualnego pada."},
+    {S_TUT_SETTINGS_APPLIED, "Zastosowano najlepsze ustawienia. Możesz zamknąć to okno."}
+});
+
+const LangTable kEs = Overrides({
+    {S_REPLAY_TUTORIAL, "Tutorial"},
+    {S_YES, "SÍ"}, {S_NO, "NO"}, {S_SET, "Listo"}, {S_NOT_SET_KEY, "Sin definir"},
+    {S_CANCEL, "Cancelar"}, {S_SAVE, "Guardar"}, {S_CLOSE, "Cerrar"}, {S_EXIT, "Salir"},
+    {S_RESET, "Restaurar valores predeterminados"},
+    {S_SETUP_NEXT, "Siguiente"}, {S_SETUP_SKIP, "Omitir"}, {S_TUTORIAL_BACK, "Atrás"},
+    {S_TUTORIAL_REPLAY, "Repetir tutorial"}, {S_TUTORIAL_FINISH, "Finalizar"},
+    {S_SEC_COLOURS, "Colores de pared"}, {S_SEC_DETECTION, "Detección"},
+    {S_SEC_SCANBOX, "Recuadro de escaneo"}, {S_SEC_ADVANCED, "Ajustes avanzados"},
+    {S_SEC_HOTKEYS, "Teclas de acceso rápido"}, {S_SEC_KEYBINDS, "Asignación de teclas"},
+    {S_SEC_EXPERIMENTAL, "Experimental"}, {S_SEC_WINDOW, "Ventana"}, {S_SEC_UPDATES, "Actualizaciones"},
+    {S_SEC_CONTENT, "Contenido"}, {S_SEC_APPEARANCE, "Apariencia"},
+    {S_LANGUAGE, "Idioma"}, {S_FULL_HP, "Salud completa"}, {S_HALF_HP, "Dañada"},
+    {S_TOLERANCE, "Tolerancia de color"}, {S_ENABLE_MISS, "Activar umbral de fallos"},
+    {S_MISS_FRAMES, "Umbral de fallos"},
+    {S_SETUP_FULL_TITLE, "Color de pared, salud completa"},
+    {S_SETUP_FULL_HINT, "Coloca una pared"},
+    {S_SETUP_DAMAGED_TITLE, "Color de pared, dañada"},
+    {S_SETUP_DAMAGED_HINT, "Golpea la pared una vez con el pico"},
+    {S_SETUP_ANALYZING, "Analizando"}, {S_SETUP_APPLIED, "Aplicado"}, {S_SETUP_NOT_FOUND, "No encontrado."},
+    {S_TUT_DEVICE_Q, "¿Con qué juegas?"}, {S_DEVICE_KB, "Teclado y ratón"}, {S_DEVICE_PAD, "Mando"},
+    {S_PRESET_PS5, "Mando PS5"}, {S_PRESET_XBOX, "Mando Xbox"},
+    {S_TUT_KEYS_PAD_BODY, "Elige los botones del mando para tus acciones en el juego."},
+    {S_VIGEM_OK, "Mando virtual listo (ViGEmBus)"},
+    {S_VIGEM_MISSING, "Falta el controlador del mando virtual: instala ViGEmBus"},
+    {S_TUT_CONGRATS_TITLE, "¡Enhorabuena!"},
+    {S_TUT_CONGRATS_BODY, "Tu clave está activa. Tiempo restante:"},
+    {S_TUT_CONGRATS_TIME, "%d días  %d h  %d min"},
+    {S_TUT_CONGRATS_LIFETIME, "Acceso de por vida"},
+    {S_TUT_BUILD_TITLE, "Paso 1: Construye dos paredes"},
+    {S_TUT_BUILD_BODY, "Construye dos paredes juntas y rompe la segunda."},
+    {S_TUT_FULL_TITLE, "Paso 2: Pared con salud completa"},
+    {S_TUT_FULL_BODY, "Construye una pared con salud completa y mantenla dentro del recuadro."},
+    {S_TUT_HALF_TITLE, "Paso 3: Pared dañada"},
+    {S_TUT_HALF_BODY, "Golpea la pared una vez con el pico y mantenla dentro del recuadro."},
+    {S_TUT_SCAN_KEY_KB, "Pulsa Intro para escanear"},
+    {S_TUT_SCAN_KEY_PAD, "Pulsa la flecha abajo para escanear"},
+    {S_TUT_RESCAN_KEY, "Pulsa R para volver a escanear"},
+    {S_TUT_ANALYZING, "Analizando..."}, {S_TUT_FOUND, "Listo"}, {S_TUT_HALFWAY, "Mitad hecha"},
+    {S_TUT_ALL_SET, "Todo listo"},
+    {S_TUT_NOT_FOUND, "No encontrado. Pulsa Intro para intentarlo otra vez."},
+    {S_TUT_PAD_Q, "¿Qué mando usas?"},
+    {S_TUT_DRIVER_PROMPT, "La salida de mando necesita el controlador gratuito ViGEmBus. Instálalo para tener soporte completo."},
+    {S_TUT_DRIVER_READY, "Controlador de mando virtual encontrado."},
+    {S_TUT_SETTINGS_APPLIED, "Se aplicaron tus mejores ajustes. Puedes cerrar esta ventana."}
+});
+
+const LangTable kIt = Overrides({
+    {S_REPLAY_TUTORIAL, "Tutorial"},
+    {S_YES, "SÌ"}, {S_NO, "NO"}, {S_SET, "Impostato"}, {S_NOT_SET_KEY, "Non impostato"},
+    {S_CANCEL, "Annulla"}, {S_SAVE, "Salva"}, {S_CLOSE, "Chiudi"}, {S_EXIT, "Esci"},
+    {S_RESET, "Ripristina i valori predefiniti"},
+    {S_SETUP_NEXT, "Avanti"}, {S_SETUP_SKIP, "Salta"}, {S_TUTORIAL_BACK, "Indietro"},
+    {S_TUTORIAL_REPLAY, "Ripeti il tutorial"}, {S_TUTORIAL_FINISH, "Fine"},
+    {S_SEC_COLOURS, "Colori dei muri"}, {S_SEC_DETECTION, "Rilevamento"},
+    {S_SEC_SCANBOX, "Riquadro di scansione"}, {S_SEC_ADVANCED, "Impostazioni avanzate"},
+    {S_SEC_HOTKEYS, "Tasti di scelta rapida"}, {S_SEC_KEYBINDS, "Assegnazione tasti"},
+    {S_SEC_EXPERIMENTAL, "Sperimentale"}, {S_SEC_WINDOW, "Finestra"}, {S_SEC_UPDATES, "Aggiornamenti"},
+    {S_SEC_CONTENT, "Contenuto"}, {S_SEC_APPEARANCE, "Aspetto"},
+    {S_LANGUAGE, "Lingua"}, {S_FULL_HP, "Salute piena"}, {S_HALF_HP, "Danneggiato"},
+    {S_TOLERANCE, "Tolleranza del colore"}, {S_ENABLE_MISS, "Attiva soglia di mancati"},
+    {S_MISS_FRAMES, "Soglia di mancati"},
+    {S_SETUP_FULL_TITLE, "Colore muro, salute piena"},
+    {S_SETUP_FULL_HINT, "Posiziona un muro"},
+    {S_SETUP_DAMAGED_TITLE, "Colore muro, danneggiato"},
+    {S_SETUP_DAMAGED_HINT, "Colpisci il muro una volta con il piccone"},
+    {S_SETUP_ANALYZING, "Analisi"}, {S_SETUP_APPLIED, "Applicato"}, {S_SETUP_NOT_FOUND, "Non trovato."},
+    {S_TUT_DEVICE_Q, "Con cosa giochi?"}, {S_DEVICE_KB, "Tastiera e mouse"}, {S_DEVICE_PAD, "Controller"},
+    {S_PRESET_PS5, "Controller PS5"}, {S_PRESET_XBOX, "Controller Xbox"},
+    {S_TUT_KEYS_PAD_BODY, "Scegli i tasti del controller per le azioni in gioco."},
+    {S_VIGEM_OK, "Controller virtuale pronto (ViGEmBus)"},
+    {S_VIGEM_MISSING, "Manca il driver del controller virtuale: installa ViGEmBus"},
+    {S_TUT_CONGRATS_TITLE, "Complimenti!"},
+    {S_TUT_CONGRATS_BODY, "La tua chiave è attiva. Tempo rimasto:"},
+    {S_TUT_CONGRATS_TIME, "%d giorni  %d ore  %d min"},
+    {S_TUT_CONGRATS_LIFETIME, "Accesso a vita"},
+    {S_TUT_BUILD_TITLE, "Passo 1: Costruisci due muri"},
+    {S_TUT_BUILD_BODY, "Costruisci due muri uno accanto all'altro e rompi il secondo."},
+    {S_TUT_FULL_TITLE, "Passo 2: Muro con salute piena"},
+    {S_TUT_FULL_BODY, "Costruisci un muro con salute piena e tienilo dentro il riquadro."},
+    {S_TUT_HALF_TITLE, "Passo 3: Muro danneggiato"},
+    {S_TUT_HALF_BODY, "Colpisci il muro una volta con il piccone e tienilo dentro il riquadro."},
+    {S_TUT_SCAN_KEY_KB, "Premi Invio per scansionare"},
+    {S_TUT_SCAN_KEY_PAD, "Premi la freccia giù per scansionare"},
+    {S_TUT_RESCAN_KEY, "Premi R per scansionare di nuovo"},
+    {S_TUT_ANALYZING, "Analisi..."}, {S_TUT_FOUND, "Fatto"}, {S_TUT_HALFWAY, "Metà fatta"},
+    {S_TUT_ALL_SET, "Tutto pronto"},
+    {S_TUT_NOT_FOUND, "Non trovato. Premi Invio per riprovare."},
+    {S_TUT_PAD_Q, "Quale controller usi?"},
+    {S_TUT_DRIVER_PROMPT, "L'uscita controller richiede il driver gratuito ViGEmBus. Installalo per il supporto completo."},
+    {S_TUT_DRIVER_READY, "Driver del controller virtuale trovato."},
+    {S_TUT_SETTINGS_APPLIED, "Le tue impostazioni migliori sono state applicate. Puoi chiudere questa finestra."}
+});
+
 } // namespace
 
 const char* Tr(Lang lang, Str id) {
@@ -978,6 +1227,9 @@ const char* Tr(Lang lang, Str id) {
     case Lang::FR: return kFr[index];
     case Lang::DE: return kDe[index];
     case Lang::RU: return kRu[index];
+    case Lang::PL: return kPl[static_cast<std::size_t>(index)];
+    case Lang::ES: return kEs[static_cast<std::size_t>(index)];
+    case Lang::IT: return kIt[static_cast<std::size_t>(index)];
     default: return kEn[index];
     }
 }
@@ -993,6 +1245,9 @@ const char* LanguageName(Lang lang) {
     case Lang::FR: return "Français";
     case Lang::DE: return "Deutsch";
     case Lang::RU: return "Русский";
+    case Lang::PL: return "Polski";
+    case Lang::ES: return "Español";
+    case Lang::IT: return "Italiano";
     default: return "English";
     }
 }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "KeyUtils.h"
+#include "TutorialImages.h"
 #include "Types.h"
 #include <windows.h>
 #include <cmath>
@@ -19,6 +20,8 @@ struct SectionUi {
     int lang = -1;
     bool initialized = false;
     bool lastOpen = false;
+    bool scrollPending = false; // opened by click: scroll the list to it once fully open
+    float headerContentY = 0.0f; // header Y in the list's content space
     std::string title; // translated section title (drawn in the sticky header)
 };
 
@@ -35,8 +38,8 @@ struct GuiInputs {
     bool tutorialActive = false;
     bool invis = false;
     bool hudMode = false;
-    int setupStep = 0;   // tutorial step 0..4 (see kTutorial* constants)
-    int setupStatus = 0; // 0 = working / analyzing, 1 = done / found, 2 = failed / not found
+    int setupStep = 0;   // tutorial step 0..5 (see kTutorial* constants)
+    int setupStatus = 0; // 0 = waiting for Enter, 1 = analyzing, 2 = done, 3 = not found
     bool analyzerActive = false;
     int analyzerStatus = 0; // kWc* wall capture phases below
     // Updater and Content tab state.
@@ -99,12 +102,20 @@ inline bool AnalyzerContinue(int& status) {
 inline bool AnalyzerCanContinue(int status) { return status == kWcDetected; }
 
 // Tutorial steps.
+//  Intro:     congratulations card with the key time left.
+//  Language:  seven languages.
+//  Keybinds:  device question, pad type, driver prompt and the keys.
+//  Build:     picture 1, build two walls and break the second one.
+//  Detect:    picture 2, box on a full health wall, Enter scans -> halfway.
+//  Result:    picture 3, damaged wall, Enter scans -> all set.
+// setupStatus: 0 = waiting for Enter, 1 = analyzing, 2 = done, 3 = not found.
 constexpr int kTutorialIntro = 0;
 constexpr int kTutorialLanguage = 1;
 constexpr int kTutorialKeybinds = 2;
-constexpr int kTutorialDetect = 3;
-constexpr int kTutorialResult = 4;
-constexpr int kTutorialSteps = 5;
+constexpr int kTutorialBuild = 3;
+constexpr int kTutorialDetect = 4;
+constexpr int kTutorialResult = 5;
+constexpr int kTutorialSteps = 6;
 
 struct GuiOutputs {
     bool toggleEnabled = false;
@@ -149,6 +160,7 @@ public:
     // Captures a key or mouse button while recording and blocks it from the UI.
     bool HandleRecordingMessage(UINT message, WPARAM wParam);
     bool Animating() const {
+        if (listScrollAnim_) return true;
         for (const SectionUi& s : sections_) {
             if (!s.initialized) continue;
             const float target = s.lastOpen ? 1.0f : 0.0f;
@@ -204,6 +216,23 @@ private:
     bool resetPopupRequested_ = false;
     bool tutorialRequest_ = false;
     float listContentH_ = 0.0f;
+    // Tutorial card state: the three embedded pictures, the smooth progress
+    // bar and the short slide/fade when the step changes.
+    TutorialImages images_;
+    float setupBar_ = 0.0f;
+    int setupShownStep_ = -1;
+    double setupStepStart_ = 0.0;
+    double setupLastTime_ = 0.0;
+    // One shared smooth scroll for the section list: every section opens with
+    // the same scroll timing, and only the section just opened asks for it.
+    bool listScrollAnim_ = false;
+    float listScrollFrom_ = 0.0f;
+    float listScrollTo_ = 0.0f;
+    double listScrollStart_ = 0.0;
+    int listStopCount_ = 0;      // paged list stops (top + each section header)
+    float listStops_[16] = {};
+    int listSnapIndex_ = 0;      // stop the list rests on
+    float spacers_[11] = {};     // page-break gap placed before each section
     SectionUi sections_[11];
 };
 

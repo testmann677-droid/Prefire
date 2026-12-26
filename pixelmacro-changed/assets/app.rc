@@ -2,6 +2,9 @@
 
 1 ICON "app.ico"
 101 RCDATA "ViGEmClient.dll"
+201 RCDATA "tut1.bin"
+202 RCDATA "tut2.bin"
+203 RCDATA "tut3.bin"
 
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION 2,0,0,0

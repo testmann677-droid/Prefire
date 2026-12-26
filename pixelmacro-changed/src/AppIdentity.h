@@ -1,8 +1,8 @@
 #pragma once
 
 // App version and the repository used by the built-in updater.
-#define PM_APP_VERSION_W L"1.7.11"
-#define PM_APP_VERSION_ASCII "1.7.11"
+#define PM_APP_VERSION_W L"1.7.12"
+#define PM_APP_VERSION_ASCII "1.7.12"
 #define PM_UPDATE_REPO L"testmann677-droid/Prefire"
 #define PM_UPDATE_REPO_ASCII "testmann677-droid/Prefire"
 

@@ -2,7 +2,7 @@
 
 namespace pm {
 
-enum class Lang : int { EN = 0, FR = 1, DE = 2, RU = 3 };
+enum class Lang : int { EN = 0, FR = 1, DE = 2, RU = 3, PL = 4, ES = 5, IT = 6, Count = 7 };
 
 enum Str : int {
     S_APP_TITLE,
@@ -241,6 +241,29 @@ enum Str : int {
     S_TUT_KEYS_PAD_BODY,
     S_VIGEM_OK,
     S_VIGEM_MISSING,
+    // Tutorial v1.7.12: congratulations card, picture steps and progress
+    S_TUT_CONGRATS_TITLE,
+    S_TUT_CONGRATS_BODY,
+    S_TUT_CONGRATS_TIME,
+    S_TUT_CONGRATS_LIFETIME,
+    S_TUT_BUILD_TITLE,
+    S_TUT_BUILD_BODY,
+    S_TUT_FULL_TITLE,
+    S_TUT_FULL_BODY,
+    S_TUT_HALF_TITLE,
+    S_TUT_HALF_BODY,
+    S_TUT_SCAN_KEY_KB,
+    S_TUT_SCAN_KEY_PAD,
+    S_TUT_RESCAN_KEY,
+    S_TUT_ANALYZING,
+    S_TUT_FOUND,
+    S_TUT_HALFWAY,
+    S_TUT_ALL_SET,
+    S_TUT_NOT_FOUND,
+    S_TUT_PAD_Q,
+    S_TUT_DRIVER_PROMPT,
+    S_TUT_DRIVER_READY,
+    S_TUT_SETTINGS_APPLIED,
 S_COUNT
 };
 

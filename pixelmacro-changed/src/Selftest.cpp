@@ -674,10 +674,12 @@ void TestSetupStrings(Report& report) {
                          std::string::npos &&
                      std::string(Tr(Lang::EN, S_TUTORIAL_BACK)) == "Back" &&
                      std::string(Tr(Lang::EN, S_TUTORIAL_FINISH)) == "Finish");
-    // The tutorial step list: intro, language, keybinds, auto detect, result.
+    // The tutorial step list: congratulations, language, keybinds, build two
+    // walls, full health wall (picture 2), damaged wall (picture 3).
     report.Check("tutorial_step_order",
                  kTutorialIntro == 0 && kTutorialLanguage == 1 && kTutorialKeybinds == 2 &&
-                     kTutorialDetect == 3 && kTutorialResult == 4 && kTutorialSteps == 5);
+                     kTutorialBuild == 3 && kTutorialDetect == 4 && kTutorialResult == 5 &&
+                     kTutorialSteps == 6);
     report.Check("autopick_feedback_is_applied_word_only",
                  std::string(Tr(Lang::EN, S_SETUP_APPLIED)) == "Applied" &&
                      std::string(Tr(Lang::EN, S_NOTICE_AUTO_NO_BAR)).find("health") == std::string::npos &&

@@ -470,7 +470,7 @@ inline void ClampConfig(AppConfig& c) {
     c.boxRoundness = std::clamp(c.boxRoundness, 0, 100);
     c.windowRounding = std::clamp(c.windowRounding, kMinWindowRounding, kMaxWindowRounding);
     c.trackerRounding = std::clamp(c.trackerRounding, 0, 100);
-    c.language = static_cast<Lang>(std::clamp(static_cast<int>(c.language), 0, 3));
+    c.language = static_cast<Lang>(std::clamp(static_cast<int>(c.language), 0, 6));
 
     // Trigger keybinds: any recordable keyboard/mouse key or controller
     // button. Empty or invalid values fall back to the old working defaults
