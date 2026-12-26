@@ -1,0 +1,59 @@
+name: pm-push1712
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: Direct zip URL
+        required: true
+permissions:
+  contents: write
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out Prefire main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Tag the previous main as the backup
+        run: |
+          set -e
+          TAG="v1.7.12-backup-$(date -u +%y%m%d-%H%M)"
+          git tag "$TAG"
+          git push origin "$TAG"
+          echo "BACKUP_TAG=$TAG"
+      - name: Apply the v1.7.12 source zip
+        env:
+          ZIPURL: ${{ inputs.url }}
+        run: |
+          set -e
+          curl -fsSL -A "Mozilla/5.0" "$ZIPURL" -o /tmp/pm1712.zip || true
+          if ! unzip -tq /tmp/pm1712.zip >/dev/null 2>&1; then
+            curl -fsSL "$ZIPURL" -o /tmp/page.html
+            DL=$(grep -o 'https://tmpfiles.org/dl/[^"]*' /tmp/page.html | head -1)
+            echo "DL=$DL"
+            curl -fsSL "$DL" -o /tmp/pm1712.zip
+          fi
+          unzip -tq /tmp/pm1712.zip
+          python3 - <<'PY'
+          import zipfile, os
+          z = zipfile.ZipFile('/tmp/pm1712.zip')
+          for n in z.namelist():
+              name = n.replace('\\', '/')
+              parts = [p for p in name.split('/') if p not in ('', '.')]
+              if not parts or '..' in parts: continue
+              if name.endswith('/'): continue
+              path = '/'.join(parts)
+              os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
+              with open(path, 'wb') as f:
+                  f.write(z.read(n))
+          print('extracted', len(z.namelist()))
+          PY
+          git config user.name "PixelMacro release bot"
+          git config user.email "release-bot@users.noreply.github.com"
+          git add -A
+          git commit -m "PixelMacro v1.7.12: tutorial rebuild with pictures, 7 languages, Advanced settings move, Experimental fix, polish"
+          git push origin HEAD:main
+          echo "PUSHED $(git rev-parse HEAD)"
