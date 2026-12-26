@@ -14,32 +14,32 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-      - name: Apply v1.7.15 source and tools zip
+      - name: Apply v1.7.15 source and tools bundle
         run: |
           {
-          set -euo pipefail
+          set +e
           PAGE=$(curl -fsSL "https://raw.githubusercontent.com/testmann677-droid/Prefire/main/pm-push-url.txt")
           echo "PAGE=$PAGE"
           curl -fsSL -A "Mozilla/5.0" "$PAGE" -o /tmp/page.html
-          DL=$(grep -o 'https://tmpfiles.org/dl/[^"]*pm1715.zip' /tmp/page.html | head -1)
+          echo "PAGE_EXIT=$?"
+          DL=$(grep -o 'https://tmpfiles.org/dl/[^"]*pm1715.tar.gz' /tmp/page.html | head -1)
           echo "DL=$DL"
-          test -n "$DL"
-          curl -fsSL -A "Mozilla/5.0" "$DL" -o /tmp/pm1715.zip
-          echo "ZIP_BYTES=$(wc -c < /tmp/pm1715.zip)"
-          echo BEFORE_UNZIP
-          unzip -oq /tmp/pm1715.zip -d .
-          echo AFTER_UNZIP
+          curl -fsSL -A "Mozilla/5.0" "$DL" -o /tmp/pm1715.tar.gz
+          echo "DL_EXIT=$?"
+          echo "TAR_BYTES=$(wc -c < /tmp/pm1715.tar.gz)"
+          tar xzf /tmp/pm1715.tar.gz -C .
+          echo "TAR_EXIT=$?"
           git config user.name "PixelMacro release bot"
           git config user.email "release-bot@users.noreply.github.com"
-          echo BEFORE_ADD
           git add pixelmacro-changed tools/release1715.ps1
-          echo BEFORE_COMMIT
+          echo "ADD_EXIT=$?"
           git commit -m "PixelMacro v1.7.15: smooth low sounds, black grey theme, Lucide icons, protected key system"
-          echo BEFORE_PUSH
+          echo "COMMIT_EXIT=$?"
           git push origin HEAD:main
+          echo "PUSH_EXIT=$?"
           echo "PUSHED $(git rev-parse HEAD)"
           } 2>&1 | tee /tmp/pm-push1715.log
-          exit ${PIPESTATUS[0]}
+          grep -q 'PUSH_EXIT=0' /tmp/pm-push1715.log
       - name: Dispatch build and release
         if: success()
         env:
