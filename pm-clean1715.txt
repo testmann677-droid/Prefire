@@ -1,6 +1,0 @@
-drafts=
-PixelMacro v1.7.15	Latest	v1.7.15	2026-12-26T22:05:25Z
-PixelMacro v1.7.14		v1.7.14	2026-12-26T20:45:29Z
-PixelMacro v1.7.13		v1.7.13	2026-12-26T17:19:22Z
-PixelMacro v1.7.12		v1.7.12	2026-12-26T16:43:11Z
-PixelMacro v1.7.11		v1.7.11	2026-12-25T12:56:49Z
