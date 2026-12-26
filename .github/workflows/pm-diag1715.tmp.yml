@@ -9,11 +9,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Read failed release logs
+      - name: Compare old release publish logs
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run view 52014064900 --repo testmann677-droid/Prefire --log-failed > /tmp/diag.txt 2>&1 || true
-          tail -c 7000 /tmp/diag.txt > /tmp/diag_small.txt
-          B64=$(base64 -w0 /tmp/diag_small.txt)
-          gh api --method PUT "repos/${{ github.repository }}/contents/pm-diag1715.txt" -f message="Record release failure log 2" -f content="$B64" >/dev/null
+          gh run view 52005804751 --repo testmann677-droid/Prefire --log > /tmp/old.txt 2>&1 || true
+          grep -i "Publish\|gh release\|HTTP \|SHA256\|403\|Resource not" /tmp/old.txt | tail -40 > /tmp/small.txt
+          echo '--- perms check ---' >> /tmp/small.txt
+          gh api -i "repos/${{ github.repository }}/releases?per_page=1" 2>&1 | grep -i "x-accepted-github-permissions\|x-oauth-scopes\|HTTP/" >> /tmp/small.txt || true
+          B64=$(base64 -w0 /tmp/small.txt)
+          SHA=$(gh api "repos/${{ github.repository }}/contents/pm-diag1715.txt" --jq .sha 2>/dev/null || true)
+          if [ -n "$SHA" ]; then
+            gh api --method PUT "repos/${{ github.repository }}/contents/pm-diag1715.txt" -f message="Compare release logs" -f content="$B64" -f sha="$SHA" >/dev/null
+          else
+            gh api --method PUT "repos/${{ github.repository }}/contents/pm-diag1715.txt" -f message="Compare release logs" -f content="$B64" >/dev/null
+          fi
