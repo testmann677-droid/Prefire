@@ -103,11 +103,14 @@ inline bool InkBox(const char* icon, float size, float& x0, float& y0, float& x1
 }
 
 // Vertical middle of the visible text at `size`, measured from the top of the
-// text line (the `pos.y` passed to AddText). The middle of the capital letters
-// is the visual middle of a label. Icons sit on this line, so an icon lines up
-// with the middle of the text and not with its baseline or line box bottom.
+// text line (the `pos.y` passed to AddText). The visual middle of a label is
+// the middle of its lowercase body (the x-height), not the middle of the
+// capital letters: lowercase letters sit lower, so using the capital middle
+// puts icons a little too high. Icons sit on this line, so the middle of the
+// text is the middle of the icon.
 inline float TextMidOffset(float size) {
     float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    if (InkBox("x", size, x0, y0, x1, y1)) return (y0 + y1) * 0.5f;
     if (InkBox("H", size, x0, y0, x1, y1)) return (y0 + y1) * 0.5f;
     ImFont* font = ImGui::GetFont();
     if (font != nullptr) {
@@ -121,15 +124,15 @@ inline float TextMidOffset(float size) {
 // diagonal tick reads slightly low-left, a cone reads high-right, arrows read
 // better a touch forward. Values are a small fraction of the icon size.
 inline void OpticalNudge(const char* icon, float& nx, float& ny) {
-    // v1.7.27: the ink box is already centred exactly on the line, so the
-    // icons need no vertical nudge. Only a few glyphs read slightly off left
-    // or right by their visual weight, and those get a tiny horizontal fix.
+    // The ink box is centred on the line. Only a few glyphs read slightly off
+    // by their visual weight: arrows sit a touch low so they match the text
+    // body, and some glyphs need a tiny horizontal fix.
     nx = 0.0f;
     ny = 0.0f;
     const int cp = FirstCodepoint(icon);
     if (cp == FirstCodepoint(kScan) || cp == FirstCodepoint(kScanLine) || cp == FirstCodepoint(kScanSearch)) { nx = -0.04f; }
-    else if (cp == FirstCodepoint(kArrowRight)) { nx = 0.02f; }
-    else if (cp == FirstCodepoint(kArrowLeft)) { nx = -0.02f; }
+    else if (cp == FirstCodepoint(kArrowRight)) { nx = 0.02f; ny = 0.035f; }
+    else if (cp == FirstCodepoint(kArrowLeft)) { nx = -0.02f; ny = 0.035f; }
     else if (cp == FirstCodepoint(kParty)) { nx = -0.01f; }
     else if (cp == FirstCodepoint(kCheck)) { nx = 0.01f; }
 }

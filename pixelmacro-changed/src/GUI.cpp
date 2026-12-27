@@ -42,7 +42,6 @@ bool FastHover(const ImVec2& a, const ImVec2& b) {
 // tick per tab, instantly, and never after the pointer has left.
 void EdgeHoverSound(ImGuiID id, bool hovered) {
     if (id == 0) return;
-    static int s_lastSoundFrame = -1;
     const int frame = ImGui::GetFrameCount();
     HoverState& st = g_hoverWas[id];
     // A widget that was not drawn in the previous frame (a closed tab, a
@@ -52,16 +51,16 @@ void EdgeHoverSound(ImGuiID id, bool hovered) {
     st.hovered = hovered;
     st.frame = frame;
     if (!hovered || was) return;
-    if (s_lastSoundFrame == frame) return;
-    s_lastSoundFrame = frame;
+    // Every hover edge gets its own tick. The sound mixer overlaps ticks, so a
+    // fast sweep across tabs never skips one and never cuts another sound.
     PlayUiSound(6);
 }
 
 void HoverSoundHere() { EdgeHoverSound(ImGui::GetItemID(), ImGui::IsItemHovered()); }
 
 constexpr float kKeybindRowH = 34.0f; // logical pixels (taller rows)
-constexpr float kSectionAnimSeconds = 0.15f;  // smooth tab open/close
-constexpr float kSectionScrollSeconds = 0.18f; // smooth scroll with the open tab
+constexpr float kSectionAnimSeconds = 0.11f;  // quick, smooth tab open/close
+constexpr float kSectionScrollSeconds = 0.10f; // quick scroll with the open tab
 
 // Rounded, collapsible section. Height is measured once per language with an
 // invisible pass, then the body child slides open/closed to that height.
@@ -259,6 +258,8 @@ void DrawSection(SectionUi& s, const char* bodyId, const char* title, bool& open
     }
     // Full height of this row plus its open body, used for the scroll target.
     s.totalH = rowH + (s.height > 0.0f ? 6.0f * scale + (s.height + padY * 2.0f) : 0.0f) * s.anim;
+    // Each tab sits 2 logical pixels further apart from the next one.
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 2.0f * scale);
 }
 
 struct RowCardResult {
@@ -1140,6 +1141,11 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     PollRecorder(cfg, in);
 
     DrawHeader(in, out);
+    // Move the whole menu body down 8 logical pixels below the header.
+    {
+        const float gap = std::max(0.0f, 8.0f * scale_ - ImGui::GetStyle().ItemSpacing.y);
+        ImGui::Dummy(ImVec2(0.0f, gap));
+    }
     // Red banner on open when a newer version is available.
     const bool bannerNow = in.updateBanner && in.updateVersion && *in.updateVersion != '\0';
     if (bannerNow && !prevUpdateBanner_) bannerScrollPending_ = true;
@@ -1253,6 +1259,12 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
 
     // Licence information is shown in the HUD only (countdown at its top).
 
+    // Give the tabs 7 more logical pixels below the status box so the space
+    // between the box and the tab list reads better.
+    {
+        const float gap = std::max(0.0f, 7.0f * scale_ - ImGui::GetStyle().ItemSpacing.y);
+        ImGui::Dummy(ImVec2(0.0f, gap));
+    }
     // Section list: fills the space above the Reset button and scrolls with a
     // slim scrollbar. Sections slide open and closed in place; nothing is
     // re-paged, so the layout never jumps or shows a cut row.
@@ -1271,10 +1283,18 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 6.0f * scale_);
     ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarRounding, 3.0f * scale_);
     ImGui::BeginChild("##menu_scroll", ImVec2(0.0f, scrollH), ImGuiChildFlags_None, ImGuiWindowFlags_None);
-    // Wheel input cancels the smooth scroll that follows a section opening.
-    if (ImGui::GetIO().MouseWheel != 0.0f) {
-        listScrollAnim_ = false;
-        for (SectionUi& section : sections_) section.scrollPending = false;
+    // Any user scroll (wheel or scrollbar drag) cancels the follow scroll at
+    // once, so the list reacts instantly and never fights the pointer.
+    {
+        const ImGuiIO& io = ImGui::GetIO();
+        const ImVec2 wp = ImGui::GetWindowPos();
+        const bool overScrollbar = io.MousePos.x >= wp.x + ImGui::GetWindowWidth() - 10.0f * scale_ &&
+                                   io.MousePos.x <= wp.x + ImGui::GetWindowWidth() &&
+                                   io.MousePos.y >= wp.y && io.MousePos.y <= wp.y + ImGui::GetWindowHeight();
+        if (io.MouseWheel != 0.0f || (ImGui::IsMouseDown(0) && overScrollbar)) {
+            listScrollAnim_ = false;
+            for (SectionUi& section : sections_) section.scrollPending = false;
+        }
     }
     if (listScrollAnim_) {
         if (kSectionScrollSeconds <= 0.0f) {
@@ -1587,13 +1607,6 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         DrawKeybindRow(cfg, T(S_SHOOT_KEY), cfg.shootKey, 0, false, in, true, nullptr, nullptr);
         DrawKeybindRow(cfg, T(S_WALL_KEY), cfg.wallKey, 1, false, in, true, nullptr, nullptr);
         DrawKeybindRow(cfg, T(S_PLACE_KEY), cfg.placeKey, 2, false, in, true, nullptr, nullptr);
-        {
-            // Hint under the place building row: use a secondary keybind, for
-            // example 0.
-            const float hintX = ImGui::GetCursorPosX() + 24.0f * scale_;
-            ImGui::SetCursorPosX(hintX);
-            ImGui::TextColored(kMuted, "%s", T(S_PLACE_KEY_HINT));
-        }
         DrawKeybindRow(cfg, T(S_PUMP_KEY), cfg.pumpKey, 3, false, in, true, nullptr, nullptr);
         ImGui::Dummy(ImVec2(0.0f, 2.0f * scale_));
         // Memorized builds: the three build keys used by the Experimental
@@ -1601,6 +1614,13 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         DrawKeybindRow(cfg, T(S_STAIR_KEY), cfg.stairKey, 19, false, in, true, nullptr, nullptr);
         DrawKeybindRow(cfg, T(S_CONE_KEY), cfg.coneKey, 20, false, in, true, nullptr, nullptr);
         DrawKeybindRow(cfg, T(S_FLOOR_KEY), cfg.floorKey, 21, false, in, true, nullptr, nullptr);
+        {
+            // Hint at the last spot (below the last keybind row): use a
+            // secondary keybind, for example 0. It never moves the rows above.
+            const float hintX = ImGui::GetCursorPosX() + 24.0f * scale_;
+            ImGui::SetCursorPosX(hintX);
+            ImGui::TextColored(kMuted, "%s", T(S_PLACE_KEY_HINT));
+        }
         std::string warn;
         if (cfg.shootKey != 0 && cfg.shootKey == cfg.wallKey) warn = T(S_SAME_KEY);
         if (!warn.empty()) {
@@ -1863,8 +1883,7 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
                     listScrollAnim_ = true;
                 }
             }
-            const double elapsed = ImGui::GetTime() - section.scrollStart;
-            if (!listScrollAnim_ && elapsed > 0.35 && section.anim >= 0.999f) section.scrollPending = false;
+            if (!listScrollAnim_ && section.anim >= 0.999f) section.scrollPending = false;
         }
     }
     // Update notice: scroll the list down once so the user sees it.

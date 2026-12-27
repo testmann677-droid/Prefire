@@ -581,13 +581,12 @@ void GUI::Draw(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.070f, 0.070f, 0.070f, 1.0f));
     ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.115f, 0.115f, 0.115f, 1.0f));
     ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0.095f, 0.095f, 0.095f, 1.0f));
-    // Smooth reveal: the content slides up a few pixels while the dark cover
-    // eases out, for gate -> Setup, Setup -> menu and menu -> Setup. Time based
-    // (ease-out over 280 ms), so it never looks choppy.
+    // Smooth morph: the content slides up a few pixels while the dark cover
+    // eases out. The same short time-based morph is used for every move:
+    // gate -> Setup, Setup -> menu, menu -> HUD and back, menu -> Setup.
     const float fadeT = std::clamp(uiFade_, 0.0f, 1.0f);
-    const float slide = fadeT * fadeT * 12.0f * scale_;
-    // HUD and hidden mode keep the old minimal spacing and fade (only 60 ms).
-    const float fadeSeconds = in.hudMode ? 0.06f : 0.30f;
+    const float slide = fadeT * fadeT * 10.0f * scale_;
+    const float fadeSeconds = in.hudMode ? 0.12f : 0.18f;
     ImGui::SetNextWindowPos(ImVec2(0, 0));
     ImGui::SetNextWindowSize(io.DisplaySize);
     const bool hud = in.hudMode && !in.setupActive;
@@ -629,7 +628,7 @@ void GUI::Draw(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         // resize and the layout change for the first part of the move, then
         // clears smoothly. This removes the chopped Setup -> menu change.
         const float elapsed = std::clamp(static_cast<float>(ImGui::GetTime() - uiFadeStart_), 0.0f, fadeSeconds);
-        const float hold = in.hudMode ? 0.0f : 0.10f;
+        const float hold = in.hudMode ? 0.0f : 0.04f;
         float a = 1.0f;
         if (elapsed > hold) {
             const float k = std::clamp((elapsed - hold) / std::max(0.01f, fadeSeconds - hold), 0.0f, 1.0f);

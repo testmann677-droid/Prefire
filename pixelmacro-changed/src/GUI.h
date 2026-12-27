@@ -114,6 +114,7 @@ inline bool AnalyzerCanContinue(int status) { return status == kWcDetected; }
 //  Intro:     congratulations card with the key time left.
 //  Language:  seven languages.
 //  Keybinds:  device question with icons, pad type, driver prompt and keys.
+//  Vis:       where should the app be: taskbar, tray or none.
 //  Build:     picture 1, build two walls and break the second one.
 //  FullPos:   picture 2, move the red box onto the green health bar.
 //  FullScan:  press Enter to scan the full health wall.
@@ -125,12 +126,12 @@ constexpr int kSetupIntro = 0;
 constexpr int kSetupLanguage = 1;
 constexpr int kSetupDisplay = 2; // monitor resolution and refresh rate
 constexpr int kSetupKeybinds = 3;
-constexpr int kSetupBuild = 4;
-constexpr int kSetupFullPos = 5;
-constexpr int kSetupFullScan = 6;
-constexpr int kSetupHalfPos = 7;
-constexpr int kSetupHalfScan = 8;
-constexpr int kSetupVis = 9;  // where should the app be: taskbar, tray or none
+constexpr int kSetupVis = 4;  // where should the app be: taskbar, tray or none
+constexpr int kSetupBuild = 5;
+constexpr int kSetupFullPos = 6;
+constexpr int kSetupFullScan = 7;
+constexpr int kSetupHalfPos = 8;
+constexpr int kSetupHalfScan = 9;
 constexpr int kSetupDone = 10;
 constexpr int kSetupSteps = 11;
 

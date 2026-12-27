@@ -257,70 +257,88 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     }
 
     // Footer: Back on the left, Next (Finish on the last step) on the right.
-    // Redo sits in the centre only on the last scan step. The key hints sit
-    // below their buttons, so the footer reserves room for them.
-    const float btnH = 36.0f * scale_;
-    // Big key boxes for Enter and Backspace sit below their buttons.
-    const float hintFs = fs * 1.0f;
-    const float keyPadX = 10.0f * scale_;
-    const float keyBoxH = std::max(hintFs + 10.0f * scale_, 26.0f * scale_);
-    const float keyGap = 5.0f * scale_;
-    const float hintH = keyBoxH + keyGap;
-    const float footerY = winPos.y + h - pad - btnH - hintH;
+    // Both are the same accent button. The key name is typed inside the
+    // button, right under its label: "Backspace" under Back, "Enter" under
+    // Next. Redo sits in the centre only on the last scan step.
+    const float btnH = 48.0f * scale_;
+    const float footerY = winPos.y + h - pad - btnH;
     const float contentTop = barY + barH + 16.0f * scale_;
     const float contentBottom = footerY - 12.0f * scale_;
     const float contentH = std::max(40.0f * scale_, contentBottom - contentTop);
     const float slide = (1.0f - ease) * 12.0f * scale_;
     const float cx = innerX + innerW * 0.5f;
     {
-        const float backW = 104.0f * scale_;
-        const float redoW = 104.0f * scale_;
-        const float nextW = 140.0f * scale_;
-        bool hov = false;
-        ImGui::SetCursorScreenPos(ImVec2(innerX, footerY));
-        if (AnimButton("##setup_back", T(S_SETUP_BACK), icons::kArrowLeft, nullptr, ImVec2(backW, btnH), 0, dt,
-                       step == kSetupIntro, nullptr, &hov)) {
+        const float backW = 112.0f * scale_;
+        const float redoW = 112.0f * scale_;
+        const float nextW = 150.0f * scale_;
+        // One footer button look: label + icon on the first line (icon middle
+        // on the middle of the label text), key name on the second line.
+        auto drawFooterBtn = [&](const char* id, Str labelId, const char* hint, const char* icon, bool iconLeft,
+                                 const ImVec2& pos, const ImVec2& size, bool enabled, int kind) -> bool {
+            ImGui::PushID(id);
+            const ImGuiID hid = ImGui::GetID("##fb");
+            ImGui::SetCursorScreenPos(pos);
+            ImGui::InvisibleButton("##fb", size);
+            const bool hovered = ImGui::IsItemHovered();
+            const bool held = ImGui::IsItemActive();
+            const bool clicked = ImGui::IsItemClicked();
+            ImGui::PopID();
+            if (hovered) buttonHovered = true;
+            HoverTick(hid, hovered && enabled);
+            if (clicked && enabled) PlayUiSound(0);
+            const float hov = HoverT(hid, hovered && enabled, dt, 0.055f);
+            const float a = enabled ? 1.0f : 0.45f;
+            ImVec4 fill = kind == 1 ? MixCol(kAccentBg, kAccentBgHi, hov) : MixCol(kSurfaceHi, kSurfaceHover, hov);
+            ImVec4 border = kind == 1 ? MixCol(kAccentDim, kAccent, hov) : MixCol(kBorder, kBorderHi, hov);
+            if (held && enabled) fill = ImVec4(fill.x * 0.92f, fill.y * 0.92f, fill.z * 0.92f, fill.w);
+            const float rounding = 8.0f * scale_;
+            dl->AddRectFilled(pos, ImVec2(pos.x + size.x, pos.y + size.y), ColA(fill, alpha * a), rounding);
+            dl->AddRect(pos, ImVec2(pos.x + size.x, pos.y + size.y), ColA(border, alpha * a), rounding, 0, 1.0f);
+            const std::string label = CutText(T(labelId), std::max(1.0f, size.x - 20.0f * scale_), font, fs);
+            const float labelFs = fs;
+            const float hintFs = fs * 0.82f;
+            const float lineGap = 1.0f * scale_;
+            const float blockH = labelFs + lineGap + hintFs;
+            const float top = std::floor(pos.y + (size.y - blockH) * 0.5f);
+            const float labelW = TxtWidth(label, font, labelFs);
+            const float iconSize = 16.0f * scale_;
+            const float iconW = icon ? icons::Measure(icon, iconSize).x : 0.0f;
+            const float gap = icon ? 7.0f * scale_ : 0.0f;
+            const float totalW = labelW + iconW + gap;
+            const float startX = pos.x + (size.x - totalW) * 0.5f;
+            // The icon centre sits on the middle of the label text.
+            const float textMidY = top + icons::TextMidOffset(labelFs);
+            const ImVec4 textCol = kind == 1 ? kTextBright : kText;
+            const ImVec4 iconCol = kind == 1 ? MixCol(kAccent, kTextBright, hov) : MixCol(kMuted, kText, hov);
+            if (icon != nullptr && iconLeft) {
+                icons::DrawLeft(dl, icon, startX, textMidY, iconSize, ColA(iconCol, alpha * a));
+                dl->AddText(font, labelFs, ImVec2(std::floor(startX + iconW + gap), top), ColA(textCol, alpha * a),
+                            label.c_str());
+            } else {
+                dl->AddText(font, labelFs, ImVec2(std::floor(startX), top), ColA(textCol, alpha * a), label.c_str());
+                if (icon != nullptr) {
+                    icons::DrawLeft(dl, icon, startX + labelW + gap, textMidY, iconSize, ColA(iconCol, alpha * a));
+                }
+            }
+            const float hintW = TxtWidth(hint, font, hintFs);
+            dl->AddText(font, hintFs, ImVec2(std::floor(pos.x + (size.x - hintW) * 0.5f), top + labelFs + lineGap),
+                        ColA(kind == 1 ? MixCol(kMuted, kText, 0.35f) : kMuted, alpha * a), hint);
+            return clicked && enabled;
+        };
+        if (drawFooterBtn("##setup_back", S_SETUP_BACK, "Backspace", icons::kArrowLeft, true,
+                          ImVec2(innerX, footerY), ImVec2(backW, btnH), step != kSetupIntro, 1)) {
             out.setupBack = true;
         }
-        if (hov) buttonHovered = true;
-        // Redo shows only on the last step (the damaged-wall scan). Earlier
-        // steps keep just Back and Next.
         if (step == kSetupHalfScan) {
-            ImGui::SetCursorScreenPos(ImVec2(cx - redoW * 0.5f, footerY));
-            hov = false;
-            if (AnimButton("##setup_redo", T(S_SETUP_REDO), icons::kReset, nullptr, ImVec2(redoW, btnH), 0, dt, false,
-                           nullptr, &hov)) {
+            if (drawFooterBtn("##setup_redo", S_SETUP_REDO, "R", icons::kReset, true,
+                              ImVec2(cx - redoW * 0.5f, footerY), ImVec2(redoW, btnH), true, 0)) {
                 out.setupRedo = true;
             }
-            if (hov) buttonHovered = true;
         }
-        ImGui::SetCursorScreenPos(ImVec2(innerX + innerW - nextW, footerY));
-        hov = false;
-        if (AnimButton("##setup_next", step == kSetupDone ? T(S_SETUP_FINISH) : T(S_SETUP_NEXT), nullptr,
-                       icons::kArrowRight, ImVec2(nextW, btnH), 1, dt, false, nullptr, &hov)) {
+        if (drawFooterBtn("##setup_next", step == kSetupDone ? S_SETUP_FINISH : S_SETUP_NEXT, "Enter",
+                          icons::kArrowRight, false, ImVec2(innerX + innerW - nextW, footerY), ImVec2(nextW, btnH), true,
+                          1)) {
             out.setupNext = true;
-        }
-        if (hov) buttonHovered = true;
-        // Key boxes: "Enter" sits centred under Next and "Backspace" sits
-        // centred under Back. Each word is bigger and sits in a rounded box.
-        {
-            const float keyTop = footerY + btnH + keyGap;
-            auto drawKey = [&](const char* label, float centreX) {
-                const float lw = TxtWidth(label, font, hintFs);
-                const float boxW = std::max(lw + keyPadX * 2.0f, 44.0f * scale_);
-                const float x0 = std::floor(centreX - boxW * 0.5f);
-                const float y0 = std::floor(keyTop);
-                dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x0 + boxW, y0 + keyBoxH), ColA(kSurfaceHover, alpha),
-                                  7.0f * scale_);
-                dl->AddRect(ImVec2(x0, y0), ImVec2(x0 + boxW, y0 + keyBoxH), ColA(kBorderHi, alpha),
-                            7.0f * scale_, 0, 1.0f);
-                dl->AddText(font, hintFs,
-                            ImVec2(std::floor(x0 + (boxW - lw) * 0.5f),
-                                   std::floor(y0 + keyBoxH * 0.5f - icons::TextMidOffset(hintFs))),
-                            ColA(kTextBright, alpha), label);
-            };
-            drawKey("Enter", innerX + innerW - nextW * 0.5f);
-            drawKey("Backspace", innerX + backW * 0.5f);
         }
         ImGui::SetCursorScreenPos(innerStart);
     }
@@ -706,17 +724,18 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         DrawKeybindRow(cfg, T(S_SHOOT_KEY), cfg.shootKey, 0, false, in, true, nullptr, icons::kCrosshair);
         DrawKeybindRow(cfg, T(S_WALL_KEY), cfg.wallKey, 1, false, in, true, nullptr, icons::kBrickWall);
         DrawKeybindRow(cfg, T(S_PLACE_KEY), cfg.placeKey, 2, false, in, true, nullptr, icons::kPointer);
+        DrawKeybindRow(cfg, T(S_PUMP_KEY), cfg.pumpKey, 3, false, in, true, nullptr, icons::kZap);
         {
-            // Hint right under the place building row: use a secondary keybind,
-            // for example 0.
+            // Hint at the last spot (below the last keybind row): use a
+            // secondary keybind, for example 0. It never moves the rows above.
             const float hintFs2 = fs * 0.86f;
-            const ImVec2 afterPlace = ImGui::GetCursorScreenPos();
-            const float hintY = std::floor(afterPlace.y + 1.0f * scale_);
+            const ImVec2 afterRows = ImGui::GetCursorScreenPos();
+            const float hintY = std::floor(afterRows.y + 1.0f * scale_);
+            const std::string hintShown = CutText(T(S_PLACE_KEY_HINT), innerW - 24.0f * scale_, font, hintFs2);
             dl->AddText(font, hintFs2, ImVec2(std::floor(innerX + 24.0f * scale_), hintY), ColA(kMuted, alpha),
-                        T(S_PLACE_KEY_HINT));
+                        hintShown.c_str());
             ImGui::SetCursorScreenPos(ImVec2(innerX, hintY + hintFs2 + 5.0f * scale_));
         }
-        DrawKeybindRow(cfg, T(S_PUMP_KEY), cfg.pumpKey, 3, false, in, true, nullptr, icons::kZap);
     } else if (step == kSetupBuild || step == kSetupFullPos || step == kSetupHalfPos) {
         Str titleId = S_SETUP_BUILD_TITLE;
         Str bodyId = S_SETUP_BUILD_BODY;
@@ -780,10 +799,16 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             // Spinning arc spinner with "Analyzing..." underneath.
             const ImU32 track = ImGui::GetColorU32(ImVec4(0.160f, 0.160f, 0.160f, 1.0f));
             dl->AddCircle(ic, ringR, track, 40, 3.0f * scale_);
-            const float spin = static_cast<float>(now) * 4.2f;
-            dl->PathArcTo(ic, ringR, spin, spin + 4.1f, 24);
+            // The arc and its head dot keep spinning while the scan runs.
+            const float spin = static_cast<float>(now) * 5.6f;
+            dl->PathArcTo(ic, ringR, spin, spin + 4.5f, 28);
             dl->PathStroke(ColA(kAccent, alpha), 0, 3.2f * scale_);
-            icons::DrawCentered(dl, icons::kScan, ic, 22.0f * scale_, ColA(kAccent, 0.75f * alpha));
+            const ImVec2 spinHead(ic.x + std::cos(spin + 4.5f) * ringR, ic.y + std::sin(spin + 4.5f) * ringR);
+            dl->AddCircleFilled(spinHead, 2.2f * scale_, ColA(kAccent, alpha), 14);
+            // The scan icon sits a few pixels right and down so its weight
+            // reads centred inside the ring.
+            icons::DrawCentered(dl, icons::kScan, ImVec2(ic.x + 2.5f * scale_, ic.y + 2.5f * scale_),
+                                22.0f * scale_, ColA(kAccent, 0.75f * alpha));
             const std::string text = T(S_SETUP_ANALYZING);
             const float shownFs = std::min(bigFs, fs * 1.15f);
             const std::string shown = CutText(text, innerW, font, shownFs);
@@ -876,7 +901,9 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         dl->AddCircleFilled(ImVec2(cx, baseCy), r + 9.0f * scale_, ColA(kGreen, 0.10f * alpha), 48);
         dl->AddCircleFilled(ImVec2(cx, baseCy), r, ColA(kGreen, 0.18f * alpha), 48);
         dl->AddCircle(ImVec2(cx, baseCy), r, ColA(kGreen, 0.65f * alpha), 48, 2.0f * scale_);
-        icons::DrawCentered(dl, icons::kCheck, ImVec2(cx, baseCy), 40.0f * scale_ * pop, ColA(kGreen, alpha));
+        // The tick sits a little left and down in the circle to balance its weight.
+        icons::DrawCentered(dl, icons::kCheck, ImVec2(cx - 2.0f * scale_, baseCy + 2.5f * scale_),
+                            40.0f * scale_ * pop, ColA(kGreen, alpha));
         const float doneFs = baseFs * 1.75f;
         const std::string doneTitle = CutText(T(S_SETUP_DONE_TITLE), innerW, font, doneFs);
         const float dw = TxtWidth(doneTitle, font, doneFs);

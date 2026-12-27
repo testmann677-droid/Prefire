@@ -995,13 +995,14 @@ void TestSetupStrings(Report& report) {
         if (std::string(Tr(static_cast<Lang>(lang), S_REPLAY_SETUP)) != "Setup") setupNameEverywhere = false;
     }
     report.Check("setup_name_is_setup_in_every_language", setupNameEverywhere);
-    // The setup step list: congratulations, language, keybinds, build two
-    // walls, full health wall (picture 2), damaged wall (picture 3).
+    // The setup step list: congratulations, language, keybinds, where the app
+    // should be, build two walls, full health wall (picture 2), damaged wall
+    // (picture 3).
     report.Check("setup_step_order",
                  kSetupIntro == 0 && kSetupLanguage == 1 && kSetupDisplay == 2 &&
-                     kSetupKeybinds == 3 && kSetupBuild == 4 && kSetupFullPos == 5 &&
-                     kSetupFullScan == 6 && kSetupHalfPos == 7 && kSetupHalfScan == 8 &&
-                     kSetupVis == 9 && kSetupDone == 10 && kSetupSteps == 11);
+                     kSetupKeybinds == 3 && kSetupVis == 4 && kSetupBuild == 5 &&
+                     kSetupFullPos == 6 && kSetupFullScan == 7 && kSetupHalfPos == 8 &&
+                     kSetupHalfScan == 9 && kSetupDone == 10 && kSetupSteps == 11);
     report.Check("setup_visibility_step_texts",
                  std::string(Tr(Lang::EN, S_VIS_QUESTION)) == "Where should the app be?" &&
                      std::string(Tr(Lang::EN, S_VIS_TASKBAR)) == "Taskbar" &&
@@ -1186,7 +1187,7 @@ void TestUpdate(Report& report) {
     UpdateInfo bad;
     report.Check("update_parse_release_no_asset_fails",
                  !ParseLatestReleaseJson("{\"tag_name\":\"v1.7.4\",\"assets\":[]}", bad));
-    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.29",
+    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.30",
                  std::string("version=") + CurrentVersion());
     report.Check("update_asset_names", ExeAssetName() == "PixelMacro.exe" && NewExeName() == "PixelMacro.new.exe",
                  ExeAssetName() + " " + NewExeName());

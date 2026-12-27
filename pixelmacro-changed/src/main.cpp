@@ -33,6 +33,8 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
@@ -965,10 +967,10 @@ void App::ApplyWindowLayout() {
     const bool visibleNow = IsWindowVisible(hwnd_) != FALSE;
     RECT currentRect{};
     const bool haveRect = GetWindowRect(hwnd_, &currentRect) != FALSE;
-    const bool sizeMoved = !haveRect || std::abs(currentRect.left - x) > 24 ||
-                           std::abs(currentRect.top - y) > 24 ||
-                           std::abs((currentRect.right - currentRect.left) - width) > 24 ||
-                           std::abs((currentRect.bottom - currentRect.top) - height) > 24;
+    const bool sizeMoved = !haveRect || std::abs(currentRect.left - x) > 2 ||
+                           std::abs(currentRect.top - y) > 2 ||
+                           std::abs((currentRect.right - currentRect.left) - width) > 2 ||
+                           std::abs((currentRect.bottom - currentRect.top) - height) > 2;
     if (visibleNow && haveRect && sizeMoved) {
         winFrom_ = currentRect;
         winTo_ = RECT{x, y, x + width, y + height};
@@ -1634,6 +1636,180 @@ void ReloadUserSounds() {
     }
 }
 
+namespace {
+
+// Small software mixer for the UI sounds (44.1 kHz mono, 16-bit). It plays
+// several clips at once through waveOut, so a hover tick never cuts a click,
+// a next ding or the all-done jingle, and a fast sweep across tabs never
+// skips a tick. If no audio device opens, the single-sound PlaySoundW path
+// is used instead.
+struct MixVoice {
+    std::shared_ptr<const std::vector<short>> pcm;
+    size_t pos = 0;
+};
+
+std::mutex g_mixMutex;
+std::condition_variable g_mixCv;
+std::vector<MixVoice> g_mixVoices;
+std::atomic<bool> g_mixReady{false};
+HWAVEOUT g_mixOut = nullptr;
+HANDLE g_mixEvent = nullptr;
+std::once_flag g_mixOnce;
+
+// Converts any uncompressed PCM WAV (8/16/24-bit, mono or stereo, any rate)
+// to the mixer format: 44.1 kHz mono 16-bit samples.
+bool DecodeWavMono44(const std::vector<unsigned char>& wav, std::vector<short>& out) {
+    if (wav.size() < 44 || std::memcmp(wav.data(), "RIFF", 4) != 0 || std::memcmp(wav.data() + 8, "WAVE", 4) != 0)
+        return false;
+    auto u16 = [&wav](size_t at) -> unsigned int {
+        return wav[at] | (static_cast<unsigned int>(wav[at + 1]) << 8);
+    };
+    auto u32 = [&wav](size_t at) -> unsigned int {
+        return wav[at] | (static_cast<unsigned int>(wav[at + 1]) << 8) | (static_cast<unsigned int>(wav[at + 2]) << 16) |
+               (static_cast<unsigned int>(wav[at + 3]) << 24);
+    };
+    unsigned int format = 0, channels = 0, rate = 0, bits = 0;
+    size_t dataPos = 0, dataSize = 0;
+    for (size_t pos = 12; pos + 8 <= wav.size();) {
+        const unsigned int chunk = u32(pos + 4);
+        if (std::memcmp(wav.data() + pos, "fmt ", 4) == 0 && pos + 24 <= wav.size()) {
+            format = u16(pos + 8);
+            channels = u16(pos + 10);
+            rate = u32(pos + 12);
+            bits = u16(pos + 22);
+        } else if (std::memcmp(wav.data() + pos, "data", 4) == 0) {
+            dataPos = pos + 8;
+            dataSize = chunk;
+            break;
+        }
+        pos += 8 + static_cast<size_t>(chunk) + (chunk & 1u);
+    }
+    if (format != 1 || dataPos == 0 || channels < 1 || channels > 2 || rate < 8000 || rate > 192000) return false;
+    if (bits != 8 && bits != 16 && bits != 24) return false;
+    const size_t bytesPerSample = bits / 8;
+    const size_t frameBytes = bytesPerSample * channels;
+    const size_t end = std::min(wav.size(), dataPos + dataSize);
+    const size_t frames = frameBytes > 0 ? (end - dataPos) / frameBytes : 0;
+    if (frames == 0) return false;
+    auto sampleAt = [&](size_t frame) -> float {
+        float sum = 0.0f;
+        for (unsigned int c = 0; c < channels; ++c) {
+            const size_t p = dataPos + frame * frameBytes + c * bytesPerSample;
+            float v = 0.0f;
+            if (bits == 16) {
+                const short s = static_cast<short>(wav[p] | (static_cast<unsigned int>(wav[p + 1]) << 8));
+                v = static_cast<float>(s) / 32768.0f;
+            } else if (bits == 8) {
+                v = static_cast<float>(static_cast<int>(wav[p]) - 128) / 128.0f;
+            } else {
+                int s = wav[p] | (wav[p + 1] << 8) | (wav[p + 2] << 16);
+                if (s & 0x800000) s |= ~0xFFFFFF;
+                v = static_cast<float>(s) / 8388608.0f;
+            }
+            sum += v;
+        }
+        return sum / static_cast<float>(channels);
+    };
+    const auto toShort = [](float v) {
+        return static_cast<short>(std::lround(std::clamp(v, -1.0f, 1.0f) * 32767.0f));
+    };
+    if (rate == 44100) {
+        out.resize(frames);
+        for (size_t f = 0; f < frames; ++f) out[f] = toShort(sampleAt(f));
+        return true;
+    }
+    const double ratio = static_cast<double>(rate) / 44100.0;
+    const size_t outFrames = static_cast<size_t>(std::ceil(static_cast<double>(frames) / ratio));
+    out.resize(outFrames);
+    for (size_t i = 0; i < outFrames; ++i) {
+        const double src = static_cast<double>(i) * ratio;
+        size_t i0 = static_cast<size_t>(src);
+        if (i0 >= frames) i0 = frames - 1;
+        const size_t i1 = std::min(i0 + 1, frames - 1);
+        const float t = static_cast<float>(src - static_cast<double>(i0));
+        out[i] = toShort(sampleAt(i0) * (1.0f - t) + sampleAt(i1) * t);
+    }
+    return true;
+}
+
+void MixFill(short* out, int frames) {
+    for (int i = 0; i < frames; ++i) out[i] = 0;
+    std::lock_guard<std::mutex> lock(g_mixMutex);
+    for (size_t v = 0; v < g_mixVoices.size();) {
+        MixVoice& voice = g_mixVoices[v];
+        if (!voice.pcm) {
+            g_mixVoices.erase(g_mixVoices.begin() + static_cast<std::ptrdiff_t>(v));
+            continue;
+        }
+        const std::vector<short>& s = *voice.pcm;
+        int i = 0;
+        for (; i < frames && voice.pos < s.size(); ++i, ++voice.pos) {
+            const int mixed = static_cast<int>(out[i]) + static_cast<int>(s[voice.pos]);
+            out[i] = static_cast<short>(std::clamp(mixed, -32768, 32767));
+        }
+        if (voice.pos >= s.size()) g_mixVoices.erase(g_mixVoices.begin() + static_cast<std::ptrdiff_t>(v));
+        else ++v;
+    }
+}
+
+void MixThread() {
+    constexpr int kFrames = 220; // 5 ms per buffer
+    constexpr int kBufs = 3;
+    static short data[kBufs][kFrames];
+    static WAVEHDR hdr[kBufs];
+    for (int i = 0; i < kBufs; ++i) {
+        std::memset(&hdr[i], 0, sizeof(WAVEHDR));
+        hdr[i].lpData = reinterpret_cast<LPSTR>(data[i]);
+        hdr[i].dwBufferLength = kFrames * 2;
+        waveOutPrepareHeader(g_mixOut, &hdr[i], sizeof(WAVEHDR));
+    }
+    for (;;) {
+        bool active = false;
+        {
+            std::lock_guard<std::mutex> lock(g_mixMutex);
+            active = !g_mixVoices.empty();
+        }
+        if (!active) {
+            std::unique_lock<std::mutex> lock(g_mixMutex);
+            g_mixCv.wait_for(lock, std::chrono::milliseconds(100), [] { return !g_mixVoices.empty(); });
+            continue;
+        }
+        for (int i = 0; i < kBufs; ++i) {
+            if (hdr[i].dwFlags & WHDR_INQUEUE) continue;
+            MixFill(data[i], kFrames);
+            hdr[i].dwBufferLength = kFrames * 2;
+            waveOutWrite(g_mixOut, &hdr[i], sizeof(WAVEHDR));
+        }
+        WaitForSingleObject(g_mixEvent, 5);
+    }
+}
+
+// Starts the mixer once. When no audio device opens, g_mixReady stays false.
+void EnsureMixer() {
+    std::call_once(g_mixOnce, [] {
+        HANDLE ev = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        WAVEFORMATEX fmt{};
+        fmt.wFormatTag = WAVE_FORMAT_PCM;
+        fmt.nChannels = 1;
+        fmt.nSamplesPerSec = 44100;
+        fmt.wBitsPerSample = 16;
+        fmt.nBlockAlign = 2;
+        fmt.nAvgBytesPerSec = 88200;
+        HWAVEOUT ho = nullptr;
+        if (ev != nullptr &&
+            waveOutOpen(&ho, WAVE_MAPPER, &fmt, reinterpret_cast<DWORD_PTR>(ev), 0, CALLBACK_EVENT) == MMSYSERR_NOERROR) {
+            g_mixEvent = ev;
+            g_mixOut = ho;
+            g_mixReady.store(true);
+            std::thread(MixThread).detach();
+        } else if (ev != nullptr) {
+            CloseHandle(ev);
+        }
+    });
+}
+
+} // namespace
+
 // UI sounds: short, soft chimes built into the app (no external file).
 // 0 tap/click, 1 next (two-note), 2 scan blip, 3 success (C-E-G), 4 soft
 // not-found, 5 finish (C-E-G-C), 6 soft hover, 7 all-done jingle
@@ -1675,20 +1851,26 @@ void PlayUiSound(int kind) {
         float gain = -1.0f;
         unsigned long long lastUsed = 0;
         std::vector<unsigned char> wav[8];
+        std::shared_ptr<std::vector<short>> pcm[8];
     };
     static std::vector<std::unique_ptr<Bank>> banks;
     const int idx = std::clamp(kind, 0, 7);
     if (idx == 6 && !g_hoverSoundEnabled.load()) return;
     const float volume = static_cast<float>(std::clamp(g_uiSoundVolume.load(), 0, 100)) / 100.0f;
     if (volume <= 0.001f) return;
-    // Hover ticks only need a short gap (18 ms): each row edge gets its own
-    // clean tick while sweeping, and hover is no longer blocked by other
-    // sounds, so it never skips. Clicks and jingles are never throttled.
+    // Hover ticks only need a tiny gap (8 ms) to stay one clean tick per new
+    // row. The mixer plays ticks on top of other sounds, so a fast sweep never
+    // skips one and never cuts a click or jingle. The same click is never
+    // stacked twice for one press (button + option code both ask for it).
     static unsigned long long s_lastHoverMs = 0;
+    static unsigned long long s_lastClickMs = 0;
     const unsigned long long soundNowMs = GetTickCount64();
     if (idx == 6) {
-        if (soundNowMs - s_lastHoverMs < 18) return;
+        if (soundNowMs - s_lastHoverMs < 8) return;
         s_lastHoverMs = soundNowMs;
+    } else if (idx == 0) {
+        if (soundNowMs - s_lastClickMs < 25) return;
+        s_lastClickMs = soundNowMs;
     }
     const float baseGain = (idx == 0 || idx == 6) ? 0.55f : 0.80f;
     const float gain = baseGain * volume;
@@ -1778,6 +1960,11 @@ void PlayUiSound(int kind) {
                 put16(pcm + i * 2, static_cast<unsigned int>(sv & 0xFFFF));
             }
         }
+        // Mixer clips: the same samples converted to 44.1 kHz mono 16-bit.
+        for (int k = 0; k < 8; ++k) {
+            auto clip = std::make_shared<std::vector<short>>();
+            if (DecodeWavMono44(fresh->wav[k], *clip)) fresh->pcm[k] = clip;
+        }
         banks.push_back(std::move(fresh));
         bank = banks.back().get();
         // Drop old volume buffers after 2.5 s so they are never freed while a
@@ -1789,6 +1976,27 @@ void PlayUiSound(int kind) {
         }
     }
     bank->lastUsed = GetTickCount64();
+    if (bank->pcm[idx]) {
+        EnsureMixer();
+        if (g_mixReady.load()) {
+            {
+                std::lock_guard<std::mutex> lock(g_mixMutex);
+                if (idx == 6) {
+                    // A new hover tick restarts the old one instead of
+                    // stacking copies of the same tick.
+                    const auto same = bank->pcm[idx];
+                    for (size_t v = 0; v < g_mixVoices.size();) {
+                        if (g_mixVoices[v].pcm == same) g_mixVoices.erase(g_mixVoices.begin() + static_cast<std::ptrdiff_t>(v));
+                        else ++v;
+                    }
+                }
+                if (g_mixVoices.size() >= 12) g_mixVoices.erase(g_mixVoices.begin());
+                g_mixVoices.push_back(MixVoice{bank->pcm[idx], 0});
+            }
+            g_mixCv.notify_all();
+            return;
+        }
+    }
     if (bank->wav[idx].empty()) return;
     PlaySoundW(reinterpret_cast<LPCWSTR>(bank->wav[idx].data()), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
 }
@@ -2096,7 +2304,10 @@ void App::UpdateSetup() {
     }
     if (step == kSetupDone) {
         // "All set!" card stays until Next (Finish), Redo or Back.
-        if (nextReq) CloseSetup(true);
+        if (nextReq) {
+            PlayUiSound(5); // full finish jingle to the menu
+            CloseSetup(true);
+        }
         return;
     }
     if (SetupIsScanStep(step)) {
@@ -2131,8 +2342,9 @@ void App::UpdateSetup() {
             // all-done jingle ("dadadada du da").
             if (step == kSetupHalfScan) PlayUiSound(7);
             // Rescan runs its own four-page wall scan: full position, full
-            // scan, damaged position, damaged scan.
-            StartSetupStep(step == kSetupFullScan ? kSetupHalfPos : kSetupVis);
+            // scan, damaged position, damaged scan. The normal flow ends on
+            // the Done page (the visibility page comes before wall detection).
+            StartSetupStep(step == kSetupFullScan ? kSetupHalfPos : kSetupDone);
         }
         return;
     }
@@ -2587,7 +2799,7 @@ void App::UpdateScanBox() {
 }
 
 void App::UpdatePanelFromWindow() {
-    if (!hwnd_ || !IsWindow(hwnd_)) return;
+    if (!hwnd_ || !IsWindow(hwnd_) || winAnim_) return;
     if (locked_ || hidden_ || invis_ || trayHidden_) return;
     RECT rectangle{};
     if (GetWindowRect(hwnd_, &rectangle)) {
