@@ -25,10 +25,18 @@ jobs:
           $m = [regex]::Match($html, 'https://tmpfiles\.org/dl/[^"''<> ]+')
           if (-not $m.Success) { throw "No direct download link on page" }
           $direct = $m.Value -replace 'tmpfiles\.org/dl/', 'tmpfiles.org/dl/'
-          Write-Host "Download: $direct"
           Invoke-WebRequest -Uri $direct -OutFile stage.zip -UseBasicParsing
           Expand-Archive -Path stage.zip -DestinationPath . -Force
-          if (Test-Path pixelmacro-changed/src/LicenseKeys.inc) { Write-Host "warning: old LicenseKeys.inc in zip" }
       - name: Run release 1.7.17
         shell: pwsh
-        run: ./tools/release1717.ps1
+        run: |
+          $ErrorActionPreference = 'Continue'
+          ./tools/release1717.ps1 *> release.log
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            Write-Host ("RELEASE_EXIT=" + $code)
+            Get-Content release.log -Tail 25 | ForEach-Object { Write-Host ("TAIL " + $_) }
+            exit $code
+          }
+          Write-Host "RELEASE_OK"
+          Get-Content release.log -Tail 8
