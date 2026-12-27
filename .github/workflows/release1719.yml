@@ -38,7 +38,14 @@ jobs:
             ./tools/release1719.ps1 *>&1 | Tee-Object -FilePath release.log
             if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) { throw ("release script exit code " + $LASTEXITCODE) }
           } catch {
-            Write-Host ('RELEASE_ERROR ' + $_.Exception.Message)
-            Get-Content release.log -Tail 30 -ErrorAction SilentlyContinue
+            $msg = 'RELEASE_ERROR ' + $_.Exception.Message
+            Write-Host $msg
+            @($msg) + @(Get-Content release.log -Tail 80 -ErrorAction SilentlyContinue) | Set-Content -LiteralPath release-failure.txt -Encoding UTF8
+            git config user.name 'PixelMacro release bot'
+            git config user.email 'release-bot@users.noreply.github.com'
+            git checkout -b releaselog 2>$null
+            git add release-failure.txt
+            git commit -m 'release failure log' 2>$null
+            git push -f origin HEAD:refs/heads/releaselog 2>$null
             exit 1
           }
