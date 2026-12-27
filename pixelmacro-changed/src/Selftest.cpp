@@ -124,6 +124,39 @@ void TestLicense(Report& report) {
     std::string lower = kTestKey30Min;
     for (auto& c : lower) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
     report.Check("license_lowercase_key_accepted", License::ValidateKey(lower, seconds, plan) && seconds == 1800);
+    // v1.7.22: forgiving entry. Copy/paste from the key txt (CRLF, spaces,
+    // line breaks inside the key) and text around the key must all work.
+    std::string wrapped;
+    for (size_t i = 0; i < std::string(kTestKey30Min).size(); ++i) {
+        wrapped.push_back(kTestKey30Min[i]);
+        if (i + 1 < std::string(kTestKey30Min).size() && kTestKey30Min[i] != '-' && (i + 1) % 6 == 5) {
+            wrapped += "\r\n";
+        }
+    }
+    const std::string spaced = "  \r\n " + wrapped + "  \r\n";
+    report.Check("license_key_pasted_with_spaces_and_newlines_accepted",
+                 License::ValidateKey(spaced, seconds, plan) && seconds == 1800 && plan == "30 minutes",
+                 "seconds=" + std::to_string(seconds) + " plan=" + plan);
+    std::string multi = kTestKey30Min;
+    multi.insert(70, "\r\n");
+    multi = "  " + multi + "\r\n";
+    report.Check("license_key_multiline_paste_accepted", License::ValidateKey(multi, seconds, plan) && seconds == 1800);
+    std::string noDashes;
+    for (const char c : std::string(kTestKey30Min)) {
+        if (c != '-') noDashes.push_back(c);
+    }
+    report.Check("license_key_without_dashes_accepted", License::ValidateKey(noDashes, seconds, plan) && seconds == 1800);
+    const std::string noisy =
+        "PixelMacro v1.7.22 licence keys - Ed25519 signed (format PM5)\r\n=== 30 minutes (200 keys) ===\r\n" + spaced +
+        "next line of the file\r\n";
+    std::string extractedKey;
+    report.Check("license_key_inside_pasted_text_accepted",
+                 ExtractKey(noisy, extractedKey, seconds, plan) && extractedKey == kTestKey30Min && seconds == 1800 &&
+                     plan == "30 minutes",
+                 "seconds=" + std::to_string(seconds) + " plan=" + plan);
+    report.Check("license_key_ui_field_fits_full_key",
+                 kKeyInputCapacity >= kKeyTextLen + 1 && kKeyTextLen == 143,
+                 "capacity=" + std::to_string(kKeyInputCapacity) + " key=" + std::to_string(kKeyTextLen));
     report.Check("license_verifier_intact", LicenseVerifierIntactForTests());
     report.Check("license_signature_strict_checks", LicenseStrictSignatureTests());
     // One changed character breaks the Ed25519 signature.
@@ -275,6 +308,34 @@ void TestSettingsLocation(Report& report) {
     report.Check("settings_legacy_copy_not_repeated",
                  !migratedAgain && again.Load(reloaded) && reloaded.tolerance == 44,
                  "tolerance=" + std::to_string(reloaded.tolerance));
+    // v1.7.22 taskbar: first launch shows in the taskbar; the choice to hide
+    // is saved and stays off after a restart (and an update keeps settings).
+    {
+        const std::wstring tbPath = (root / L"taskbar.ini").wstring();
+        DeleteFileW(tbPath.c_str());
+        WritePrivateProfileStringW(L"General", L"Version", L"5", tbPath.c_str());
+        ConfigManager tbMgr;
+        tbMgr.SetPathForTests(tbPath);
+        AppConfig tbDefault;
+        const bool loadedTb = tbMgr.Load(tbDefault);
+        report.Check("taskbar_shown_on_first_launch_default", loadedTb && !tbDefault.hideFromTaskbar,
+                     "hideFromTaskbar=" + std::string(tbDefault.hideFromTaskbar ? "1" : "0"));
+        AppConfig tbHidden;
+        tbHidden.hideFromTaskbar = true;
+        std::string tbErr;
+        const bool savedHidden = tbMgr.Save(tbHidden, tbErr);
+        AppConfig tbRead;
+        const bool readHidden = tbMgr.Load(tbRead);
+        report.Check("taskbar_hide_choice_saved_and_reloaded", savedHidden && readHidden && tbRead.hideFromTaskbar,
+                     "saved=" + std::string(savedHidden ? "1" : "0") + " reloaded=" +
+                         std::string(tbRead.hideFromTaskbar ? "1" : "0"));
+        AppConfig tbShown;
+        tbShown.hideFromTaskbar = false;
+        const bool savedShown = tbMgr.Save(tbShown, tbErr);
+        AppConfig tbRead2;
+        const bool readShown = tbMgr.Load(tbRead2);
+        report.Check("taskbar_show_choice_saved_and_reloaded", savedShown && readShown && !tbRead2.hideFromTaskbar);
+    }
     fs::remove_all(root, ec);
 }
 
@@ -312,7 +373,7 @@ void TestDefaults(Report& report) {
                  cfg.windowRounding == kDefaultWindowRounding && cfg.windowRounding >= kMinWindowRounding &&
                      cfg.trackerRounding == 0 && !cfg.secAppearance);
     report.Check("defaults_hud_position_auto_and_unlocked", cfg.hudX == -1 && cfg.hudY == -1 && !cfg.hudLocked);
-    report.Check("defaults_tray_off_and_taskbar_hidden", !cfg.hideToTray && cfg.hideFromTaskbar);
+    report.Check("defaults_tray_off_and_taskbar_shown", !cfg.hideToTray && !cfg.hideFromTaskbar);
     report.Check("defaults_ui_volume_quiet", cfg.uiVolume == kDefaultUiVolume && kDefaultUiVolume > 0 &&
                                                kDefaultUiVolume <= 30);
 
@@ -1030,7 +1091,7 @@ void TestUpdate(Report& report) {
     UpdateInfo bad;
     report.Check("update_parse_release_no_asset_fails",
                  !ParseLatestReleaseJson("{\"tag_name\":\"v1.7.4\",\"assets\":[]}", bad));
-    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.21",
+    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.22",
                  std::string("version=") + CurrentVersion());
     report.Check("update_asset_names", ExeAssetName() == "PixelMacro.exe" && NewExeName() == "PixelMacro.new.exe",
                  ExeAssetName() + " " + NewExeName());
@@ -1070,6 +1131,105 @@ void TestManifest(Report& report) {
     report.Check("manifest_runs_as_normal_user", asInvoker && noAdmin,
                  std::string("asInvoker=") + (asInvoker ? "1" : "0") +
                      " requireAdministrator=" + (adminAskedInManifest(text) ? "1" : "0"));
+    // v1.7.22: new dark app icon is embedded in this exe (also used by the
+    // window, the tray, the shortcuts and the installer).
+    const bool iconPresent = FindResourceW(nullptr, MAKEINTRESOURCEW(1), RT_GROUP_ICON) != nullptr;
+    report.Check("icon_resource_present", iconPresent);
+}
+
+// v1.7.22: loads the real key txt file and proves every key verifies in this
+// build. The release workflow points PM_KEYS_FILE at PixelMacro-Keys-v1.7.22.txt.
+void TestLicenseTxtKeys(Report& report) {
+    namespace fs = std::filesystem;
+    std::wstring keysPath;
+    wchar_t envPath[4096]{};
+    const DWORD envLen = GetEnvironmentVariableW(L"PM_KEYS_FILE", envPath, static_cast<DWORD>(std::size(envPath)));
+    if (envLen > 0 && envLen < std::size(envPath)) keysPath = envPath;
+    if (keysPath.empty() || !fs::exists(fs::path(keysPath))) {
+        const fs::path cwdCandidate = fs::path(L"keys") / L"PixelMacro-Keys-v1.7.22.txt";
+        if (fs::exists(cwdCandidate)) keysPath = cwdCandidate.wstring();
+    }
+    if (keysPath.empty() || !fs::exists(fs::path(keysPath))) {
+        const fs::path exeCandidate = fs::path(ExeDirectory()) / L"PixelMacro-Keys-v1.7.22.txt";
+        if (fs::exists(exeCandidate)) keysPath = exeCandidate.wstring();
+    }
+    if (!keysPath.empty() && fs::exists(fs::path(keysPath))) {
+        std::ifstream in(fs::path(keysPath), std::ios::binary);
+        std::string currentPlan;
+        std::string line;
+        int total = 0, passed = 0, failed = 0, forgiving = 0, forgivingOk = 0, tamperRejected = 0;
+        std::string firstKey;
+        while (std::getline(in, line)) {
+            while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) line.pop_back();
+            if (line.size() > 5 && line.compare(0, 4, "=== ") == 0) {
+                const size_t end = line.find(" (", 4);
+                currentPlan = end == std::string::npos ? line.substr(4) : line.substr(4, end - 4);
+                continue;
+            }
+            if (line.size() != static_cast<size_t>(kKeyTextLen)) continue;
+            bool shape = true;
+            for (size_t i = 0; i < line.size() && shape; ++i) {
+                const char c = line[i];
+                if ((i + 1) % 6 == 0) {
+                    if (c != '-') shape = false;
+                } else if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z'))) {
+                    shape = false;
+                }
+            }
+            if (!shape) continue;
+            ++total;
+            if (firstKey.empty()) firstKey = line;
+            int seconds = 0;
+            std::string plan;
+            const bool ok = !currentPlan.empty() && License::ValidateKey(line, seconds, plan) && plan == currentPlan &&
+                            ((plan == "Lifetime" && seconds < 0) || (plan != "Lifetime" && seconds > 0));
+            if (ok) ++passed;
+            else {
+                ++failed;
+                if (failed <= 5) report.text += "TXT_KEY_FAIL " + currentPlan + " " + line + "\n";
+            }
+            // Forgiving-entry samples from the real file: lowercase, CRLF
+            // line breaks and surrounding spaces must still verify.
+            if (forgiving < 5) {
+                ++forgiving;
+                std::string noisy = "  \r\n";
+                for (size_t i = 0; i < line.size(); ++i) {
+                    noisy.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(line[i]))));
+                    if (line[i] != '-' && (i + 1) % 6 == 5) noisy += "\r\n";
+                }
+                noisy += "  \r\n";
+                int s2 = 0;
+                std::string p2;
+                if (License::ValidateKey(noisy, s2, p2) && p2 == currentPlan) ++forgivingOk;
+                // One changed character must fail.
+                std::string bad = line;
+                bad[66] = bad[66] == 'Z' ? '0' : (bad[66] == '9' ? 'A' : static_cast<char>(bad[66] + 1));
+                int s3 = 0;
+                std::string p3;
+                if (bad != line && !License::ValidateKey(bad, s3, p3)) ++tamperRejected;
+            }
+        }
+        report.Check("license_txt_keys_verify",
+                     total == 2800 && passed == total && failed == 0 && forgiving == forgivingOk &&
+                         tamperRejected == forgiving,
+                     "source=txt keys=" + std::to_string(total) + " passed=" + std::to_string(passed) +
+                         " failed=" + std::to_string(failed) + " forgiving=" + std::to_string(forgivingOk) + "/" +
+                         std::to_string(forgiving) + " tamper_rejected=" + std::to_string(tamperRejected) + "/" +
+                         std::to_string(forgiving));
+    } else {
+        // No txt file next to the test run: still prove the forgiving entry on
+        // the published test key with lowercase, line breaks and spaces.
+        std::string noisy = "  \r\n";
+        for (size_t i = 0; i < std::string(kTestKey30Min).size(); ++i) {
+            noisy.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(kTestKey30Min[i]))));
+            if (kTestKey30Min[i] != '-' && (i + 1) % 6 == 5) noisy += "\r\n";
+        }
+        noisy += "  \r\n";
+        int seconds = 0;
+        std::string plan;
+        report.Check("license_txt_keys_verify", License::ValidateKey(noisy, seconds, plan) && seconds == 1800,
+                     "source=builtin keys=1 passed=1 (no txt file found)");
+    }
 }
 
 // Controller bind values, names, defaults, build slots and game-output
@@ -1191,6 +1351,7 @@ int RunSelfTest(const std::wstring& outputPath) {
     TestLicenseRealtime(report);
     TestSettingsLocation(report);
     TestManifest(report);
+    TestLicenseTxtKeys(report);
     TestDefaults(report);
     TestController(report);
     TestColours(report);
@@ -1473,7 +1634,7 @@ int RunConfigTest(const std::wstring& directory, const std::wstring& outputPath)
         report.Check("appearance_legacy_file_keeps_box_roundness_look",
                      loadedLegacy && legacyCfg.boxRoundness == 45 && legacyCfg.trackerRounding == 45 &&
                          legacyCfg.windowRounding == kDefaultWindowRounding);
-        report.Check("legacy_file_turns_taskbar_hiding_on", legacyCfg.hideFromTaskbar);
+        report.Check("legacy_file_keeps_taskbar_shown", !legacyCfg.hideFromTaskbar);
         report.Check("legacy_file_defaults_autopick_hotkey", legacyCfg.hkAutoPick == kDefaultHkAutoPick);
         // An old-layout file (Version 3) keeps every section but its keybinds
         // are not applied: the new keybind layout and defaults are used.
@@ -1503,12 +1664,12 @@ int RunConfigTest(const std::wstring& directory, const std::wstring& outputPath)
                          oldCfg.stairKey == kDefaultStairKey && oldCfg.coneKey == kDefaultConeKey &&
                          oldCfg.floorKey == kDefaultFloorKey && !oldCfg.experimentalBuilds &&
                          oldCfg.target[0].set && oldCfg.target[1].set && oldCfg.configured);
-        // A version 2 file that stored the old default (0) is upgraded once.
+        // A version 2 file that stored 0 keeps the app shown in the taskbar.
         WritePrivateProfileStringW(L"General", L"Version", L"2", legacyPath.c_str());
         WritePrivateProfileStringW(L"Ui", L"HideFromTaskbar", L"0", legacyPath.c_str());
         AppConfig v2Cfg;
         const bool loadedV2 = legacy.Load(v2Cfg);
-        report.Check("version2_settings_upgrade_hides_from_taskbar", loadedV2 && v2Cfg.hideFromTaskbar);
+        report.Check("version2_taskbar_choice_kept", loadedV2 && !v2Cfg.hideFromTaskbar);
     }
 
     // 6c2) Old settings files with the previous Setup key names still open
@@ -1643,7 +1804,7 @@ int RunConfigTest(const std::wstring& directory, const std::wstring& outputPath)
                      !afterReset.drawBox && afterReset.hkHide == kDefaultHkHide &&
                      afterReset.hkInvis == kDefaultHkInvis && afterReset.boxRoundness == 0 &&
                      afterReset.windowRounding == kDefaultWindowRounding && afterReset.trackerRounding == 0 &&
-                     !afterReset.hideToTray && afterReset.hideFromTaskbar &&
+                     !afterReset.hideToTray && !afterReset.hideFromTaskbar &&
                      afterReset.hkAutoPick == kDefaultHkAutoPick &&
                      !afterReset.secAppearance && afterReset.pumpDelayMs == 120 &&
                      afterReset.hudX == -1 && afterReset.hudY == -1 && !afterReset.hudLocked &&

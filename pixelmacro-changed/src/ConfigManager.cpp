@@ -261,11 +261,11 @@ bool ConfigManager::Load(AppConfig& cfg) const {
     loaded.hudW = ReadInt(L"Ui", L"HudW", 0, path_);
     loaded.hudH = ReadInt(L"Ui", L"HudH", 0, path_);
     loaded.hideToTray = ReadInt(L"Ui", L"HideToTray", 0, path_) != 0;
-    loaded.hideFromTaskbar = ReadInt(L"Ui", L"HideFromTaskbar", 1, path_) != 0;
-    // Version 3 hides the app from the taskbar by default. Older settings
-    // files stored the old default (0), so switch it on once on upgrade; the
-    // Window section checkbox can still turn it off again.
-    if (settingsVersion < 3) loaded.hideFromTaskbar = true;
+    // Taskbar: the app shows in the taskbar on first launch (default 0 = not
+    // hidden). A saved choice ("Hide from taskbar" on) is loaded as it is and
+    // is never overwritten by an upgrade, so it stays off after restart and
+    // after an update.
+    loaded.hideFromTaskbar = ReadInt(L"Ui", L"HideFromTaskbar", 0, path_) != 0;
     loaded.secColours = ReadInt(L"Ui", L"SecColours", 1, path_) != 0;
     loaded.secDetection = ReadInt(L"Ui", L"SecDetection", 1, path_) != 0;
     loaded.secScanBox = ReadInt(L"Ui", L"SecScanBox", 0, path_) != 0;

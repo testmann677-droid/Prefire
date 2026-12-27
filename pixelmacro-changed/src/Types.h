@@ -235,10 +235,10 @@ struct AppConfig {
     int hudH = 0;
 
     // Window section options: hide to the system tray and hide from the
-    // taskbar (the window stays usable). Hidden from the taskbar is the
-    // default; both options are switchable on and off.
+    // taskbar (the window stays usable). On first launch the app shows in
+    // the taskbar; the choice is saved and kept after restart and update.
     bool hideToTray = false;
-    bool hideFromTaskbar = true;
+    bool hideFromTaskbar = false;
 
     // Collapsible section state.
     bool secColours = true;

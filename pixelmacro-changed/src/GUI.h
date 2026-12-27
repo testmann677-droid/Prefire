@@ -1,6 +1,7 @@
 #pragma once
 
 #include "KeyUtils.h"
+#include "License.h"
 #include "SetupImages.h"
 #include "Types.h"
 #include <windows.h>
@@ -248,7 +249,7 @@ private:
     int resizeEdge_ = 0; // bit 1 left, 2 right, 4 top, 8 bottom
     POINT resizeCursor_{};
     RECT resizeStartRect_{};
-    char keyInput_[64] = {};
+    char keyInput_[kKeyInputCapacity] = {};
     bool keyFocus_ = true;
     bool setupWasActive_ = false;
     bool resetPopupRequested_ = false;

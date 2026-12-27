@@ -66,7 +66,7 @@ constexpr wchar_t kWindowTitle[] = PM_WINDOW_TITLE;
 constexpr float kMenuWidth = 540.0f;
 constexpr float kMenuHeight = 720.0f;
 constexpr float kGateWidth = 480.0f;
-constexpr float kGateHeight = 340.0f;
+constexpr float kGateHeight = 430.0f;
 constexpr float kSetupWidth = 560.0f;
 constexpr float kSetupHeight = 620.0f;
 constexpr float kAnalyzerWidth = 460.0f;
@@ -580,6 +580,38 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
             const int failures = pm::RunKeyTestFile(std::wstring(argv[2]), std::wstring(argv[3]));
             LocalFree(argv);
             return failures > 255 ? 255 : failures;
+        }
+        if (argc >= 3 && std::wstring(argv[1]) == L"--settaskbar") {
+            // Test hook for the release check: saves the same taskbar choice
+            // that the Window section checkbox saves (1 = hide from taskbar).
+            pm::ConfigManager manager;
+            pm::AppConfig config;
+            manager.Load(config);
+            config.hideFromTaskbar = std::wstring(argv[2]) == L"1";
+            std::string error;
+            const bool ok = manager.Save(config, error);
+            LocalFree(argv);
+            return ok ? 0 : 3;
+        }
+        if (argc >= 3 && std::wstring(argv[1]) == L"--licensestatus") {
+            pm::License license;
+            license.Load();
+            const pm::LicenseStatus st = license.Status();
+            const char* state = "Missing";
+            if (st.state == pm::LicenseState::Active) state = "Active";
+            else if (st.state == pm::LicenseState::Expired) state = "Expired";
+            else if (st.state == pm::LicenseState::Tampered) state = "Tampered";
+            std::ofstream file(std::filesystem::path(argv[2]), std::ios::binary | std::ios::trunc);
+            if (file) {
+                file << "state=" << state << "\n";
+                file << "plan=" << st.plan << "\n";
+                file << "key=" << st.key << "\n";
+                file << "seconds_left=" << static_cast<long long>(st.secondsLeft) << "\n";
+                file << "start=" << st.start << "\n";
+                file << "expiry=" << st.expiry << "\n";
+            }
+            LocalFree(argv);
+            return 0;
         }
         if (argc >= 3 && std::wstring(argv[1]) == L"--tokeninfo") {
             const std::wstring outPath = std::wstring(argv[2]);

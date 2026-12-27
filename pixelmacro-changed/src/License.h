@@ -5,6 +5,12 @@
 
 namespace pm {
 
+// A PM5 key is 143 characters (120 base32 characters in 24 groups of 5).
+constexpr int kKeyTextLen = 143;
+// Size of the key entry buffer in the licence screen. It must hold the whole
+// key and some extra pasted text (for example a header line).
+constexpr int kKeyInputCapacity = 512;
+
 enum class LicenseState { Missing, Active, Expired, Tampered };
 
 struct LicenseStatus {
@@ -15,6 +21,8 @@ struct LicenseStatus {
     bool lifetime = false;
     bool rollbackDetected = false;
     long long effectiveNow = 0;
+    long long start = 0;  // first activation time (Unix seconds)
+    long long expiry = 0; // start + duration (Unix seconds), 0 for lifetime
 };
 
 // Real-time expiry license system (v5, v1.7.20, key format PM5).
@@ -82,6 +90,9 @@ std::string ComputeKeyHash(const std::string& normalized);
 // Canonical form: uppercase Crockford base32, 120 characters in groups of 5
 // (143 characters with dashes).
 std::string NormalizeKey(const std::string& raw);
+// Finds a valid signed key inside pasted text (spaces, line breaks, a header
+// line or lowercase letters are all fine). Returns the canonical key.
+bool ExtractKey(const std::string& rawText, std::string& canonicalKey, int& seconds, std::string& plan);
 
 // Release proof: checks every key in a list file against its section header
 // and proves that a key with one changed character is rejected. Returns the

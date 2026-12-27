@@ -82,7 +82,6 @@ bool VerifierSelfCheck() {
 // Crockford base32 (no I, L, O, U so keys never read as words or numbers).
 constexpr const char* kAlphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 constexpr int kKeyChars = 120;   // 75 bytes -> 120 base32 characters (600 bits, no padding)
-constexpr int kKeyTextLen = 143; // canonical text: 120 characters with a dash every 5
 constexpr int kKeyGroups = 24;   // 24 groups of 5
 constexpr std::uint32_t kLifetimeMinutes = 0xFFFFFFFFu;
 constexpr std::uint32_t kMaxMinutes = 5256000u; // 10 years; longer is rejected
@@ -185,6 +184,33 @@ std::string MaskKey(const std::string& normalized) {
     return "****" + normalized.substr(normalized.size() - 4);
 }
 
+// Letters-only form: uppercase, I/L -> 1 and O -> 0. Spaces, dashes and line
+// breaks are dropped, so a pasted key works with or without formatting.
+std::string KeyLettersOnly(const std::string& raw, size_t limit) {
+    std::string letters;
+    const size_t end = std::min(raw.size(), limit);
+    letters.reserve(std::min<size_t>(end, 4096));
+    for (size_t i = 0; i < end; ++i) {
+        const unsigned char value = static_cast<unsigned char>(raw[i]);
+        if (!std::isalnum(value)) continue;
+        char c = static_cast<char>(std::toupper(value));
+        if (c == 'I' || c == 'L') c = '1';
+        if (c == 'O') c = '0';
+        letters.push_back(c);
+    }
+    return letters;
+}
+
+std::string DashedKey(const std::string& letters) {
+    std::string out;
+    out.reserve(letters.size() + letters.size() / 5);
+    for (size_t i = 0; i < letters.size(); ++i) {
+        if (i > 0 && i % 5 == 0) out.push_back('-');
+        out.push_back(letters[i]);
+    }
+    return out;
+}
+
 // Decodes the canonical key and verifies the Ed25519 signature.
 bool DecodeSignedKey(const std::string& normalized, int& minutes, std::string& error) {
     if (normalized.size() != static_cast<size_t>(kKeyTextLen)) {
@@ -240,6 +266,44 @@ bool DecodeSignedKey(const std::string& normalized, int& minutes, std::string& e
     return true;
 }
 
+// Tries the 120-letter window at offset and checks the signature. On success
+// returns seconds (-1 for lifetime), plan name and the canonical key.
+bool ValidateLettersAt(const std::string& letters, size_t offset, int& seconds, std::string& plan,
+                       std::string* canonical) {
+    if (offset + static_cast<size_t>(kKeyChars) > letters.size()) return false;
+    const std::string dashed = DashedKey(letters.substr(offset, static_cast<size_t>(kKeyChars)));
+    if (dashed.size() != static_cast<size_t>(kKeyTextLen)) return false;
+    int minutes = 0;
+    std::string error;
+    if (!DecodeSignedKey(dashed, minutes, error)) return false;
+    if (static_cast<std::uint32_t>(minutes) == kLifetimeMinutes) {
+        seconds = -1;
+        plan = "Lifetime";
+    } else if (minutes > 0) {
+        seconds = minutes * 60;
+        plan = PlanFromMinutes(static_cast<std::uint32_t>(minutes));
+    } else {
+        return false;
+    }
+    if (canonical != nullptr) *canonical = dashed;
+    return true;
+}
+
+// Finds a valid key inside raw text. A clean key (with or without spaces,
+// dashes or line breaks) is one check; text with a header line is scanned in
+// 120-letter windows, so extra words around the key do not break the entry.
+bool FindKeyInText(const std::string& raw, std::string& canonical, int& seconds, std::string& plan) {
+    if (!VerifierSelfCheck()) return false;
+    const std::string letters = KeyLettersOnly(raw, 65536);
+    if (letters.size() < static_cast<size_t>(kKeyChars)) return false;
+    const size_t lastOffset = letters.size() - static_cast<size_t>(kKeyChars);
+    const size_t maxOffset = std::min<size_t>(lastOffset, 520);
+    for (size_t offset = 0; offset <= maxOffset; ++offset) {
+        if (ValidateLettersAt(letters, offset, seconds, plan, &canonical)) return true;
+    }
+    return false;
+}
+
 } // namespace
 
 const char* const kTestKey30Min =
@@ -260,23 +324,14 @@ long long RemainingSeconds(long long start, int durationSeconds, long long effec
 }
 
 std::string NormalizeKey(const std::string& raw) {
-    std::string letters;
-    letters.reserve(raw.size());
-    for (const char ch : raw) {
-        const unsigned char value = static_cast<unsigned char>(ch);
-        if (!std::isalnum(value)) continue;
-        char c = static_cast<char>(std::toupper(value));
-        if (c == 'I' || c == 'L') c = '1';
-        if (c == 'O') c = '0';
-        letters.push_back(c);
-    }
-    std::string out;
-    out.reserve(letters.size() + letters.size() / 5);
-    for (size_t i = 0; i < letters.size(); ++i) {
-        if (i > 0 && i % 5 == 0) out.push_back('-');
-        out.push_back(letters[i]);
-    }
-    return out;
+    return DashedKey(KeyLettersOnly(raw, static_cast<size_t>(-1)));
+}
+
+bool ExtractKey(const std::string& rawText, std::string& canonicalKey, int& seconds, std::string& plan) {
+    canonicalKey.clear();
+    seconds = 0;
+    plan.clear();
+    return FindKeyInText(rawText, canonicalKey, seconds, plan);
 }
 
 std::string ComputeKeyHash(const std::string& normalized) {
@@ -334,21 +389,8 @@ bool LicenseStrictSignatureTests() {
 }
 
 bool License::ValidateKey(const std::string& raw, int& seconds, std::string& plan) {
-    if (!VerifierSelfCheck()) return false;
-    const std::string normalized = NormalizeKey(raw);
-    if (normalized.size() != static_cast<size_t>(kKeyTextLen)) return false;
-    int minutes = 0;
-    std::string error;
-    if (!DecodeSignedKey(normalized, minutes, error)) return false;
-    if (static_cast<std::uint32_t>(minutes) != kLifetimeMinutes && minutes <= 0) return false;
-    if (static_cast<std::uint32_t>(minutes) == kLifetimeMinutes) {
-        seconds = -1;
-        plan = "Lifetime";
-        return true;
-    }
-    seconds = minutes * 60;
-    plan = PlanFromMinutes(static_cast<std::uint32_t>(minutes));
-    return true;
+    std::string canonical;
+    return ExtractKey(raw, canonical, seconds, plan);
 }
 
 License::Record License::Parse(const std::string& data, const std::string& tag) {
@@ -502,14 +544,14 @@ void License::Store(const Record& record) const {
 
 bool License::Activate(const std::string& raw, std::string& errorCode) {
     errorCode.clear();
-    const std::string normalized = NormalizeKey(raw);
-    if (normalized.empty() || normalized.size() < 20) {
+    if (KeyLettersOnly(raw, static_cast<size_t>(-1)).size() < 20) {
         errorCode = "empty";
         return false;
     }
+    std::string normalized;
     int seconds = 0;
     std::string plan;
-    if (!ValidateKey(raw, seconds, plan)) {
+    if (!ExtractKey(raw, normalized, seconds, plan)) {
         errorCode = "invalid";
         return false;
     }
@@ -561,6 +603,8 @@ LicenseStatus License::Status() const {
     status.key = MaskKey(NormalizeKey(record_.key));
     status.plan = plan;
     status.effectiveNow = effective;
+    status.start = record_.start;
+    status.expiry = seconds < 0 ? 0 : record_.start + static_cast<long long>(seconds);
     status.rollbackDetected = (systemNow + kRollbackToleranceSec < record_.maxSeen);
 
     if (seconds < 0) {

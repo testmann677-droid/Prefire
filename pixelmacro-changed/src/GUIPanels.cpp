@@ -6,6 +6,7 @@
 #include "imgui.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -13,6 +14,40 @@
 namespace pm {
 namespace {
 using namespace gui;
+
+// Licence key field: keep letters, digits and dashes only. Spaces, tabs and
+// line breaks (for example from a pasted key file) are dropped at entry, so
+// a key pasted over several lines still lands in the field cleanly.
+int KeyInputCharFilter(ImGuiInputTextCallbackData* data) {
+    if (data->EventFlag == ImGuiInputTextFlags_CallbackCharFilter) {
+        const ImWchar ch = data->EventChar;
+        if (ch > 127) return 1;
+        const char c = static_cast<char>(ch);
+        const unsigned char u = static_cast<unsigned char>(c);
+        if (std::isalnum(u) || c == '-') return 0;
+        return 1;
+    }
+    return 0;
+}
+
+// Shows the typed key in a clear readable form: 24 groups of 5 characters,
+// six groups per line. This is the same text that Activate() checks.
+std::string WrapKeyForDisplay(const std::string& canonical) {
+    std::string out;
+    int group = 0;
+    for (size_t i = 0; i < canonical.size();) {
+        size_t end = canonical.find('-', i);
+        if (end == std::string::npos) end = canonical.size();
+        if (group > 0) {
+            if (group % 6 == 0) out.push_back('\n');
+            else out.push_back('-');
+        }
+        out += canonical.substr(i, end - i);
+        ++group;
+        i = end < canonical.size() ? end + 1 : canonical.size();
+    }
+    return out;
+}
 
 // UTF-8 safe text width for a specific font size. Used to keep translated
 // labels, status lines and buttons inside their cards instead of clipping.
@@ -603,9 +638,26 @@ void GUI::DrawGate(const char* message, GuiOutputs& out) {
     }
     ImGui::SetNextItemWidth(-FLT_MIN);
     const bool submitted = ImGui::InputTextWithHint(
-        "##key", "XXXX-XXXX-XXXX-XXXX-XXXX", keyInput_, sizeof(keyInput_),
+        "##key", "XXXXX-XXXXX-XXXXX-XXXXX-...", keyInput_, sizeof(keyInput_),
         ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CharsUppercase |
-            ImGuiInputTextFlags_AutoSelectAll);
+            ImGuiInputTextFlags_AutoSelectAll | ImGuiInputTextFlags_CallbackCharFilter,
+        KeyInputCharFilter, nullptr);
+    // Show the key clearly while it is typed or pasted: the canonical form
+    // (uppercase, dashes every 5) wrapped over a few short lines.
+    {
+        std::string canonical = NormalizeKey(keyInput_);
+        if (canonical.size() > static_cast<size_t>(kKeyTextLen)) {
+            // Pasted with a header line: the key sits at the end of the text.
+            canonical = canonical.substr(canonical.size() - static_cast<size_t>(kKeyTextLen));
+        }
+        if (!canonical.empty()) {
+            const std::string shownKey = WrapKeyForDisplay(canonical);
+            ImGui::Dummy(ImVec2(0.0f, 2.0f * scale_));
+            ImGui::PushStyleColor(ImGuiCol_Text, kTextBright);
+            ImGui::TextUnformatted(shownKey.c_str());
+            ImGui::PopStyleColor();
+        }
+    }
     ImGui::Dummy(ImVec2(0.0f, 4.0f * scale_));
 
     PushAccentButton();
