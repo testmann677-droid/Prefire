@@ -170,7 +170,7 @@ void DrawSection(SectionUi& s, const char* bodyId, const char* title, bool& open
     const char* const icon = SectionIcon(SectionIconKind(bodyId));
     const ImVec4 iconCol = open ? kAccent : MixCol(kMuted, kText, s.hover);
     if (icon != nullptr) {
-        icons::DrawCentered(dl, icon, ImVec2(p.x + 21.0f * scale, p.y + rowH * 0.5f), 16.0f * scale,
+        icons::DrawCentered(dl, icon, ImVec2(p.x + 21.0f * scale, p.y + rowH * 0.5f + 5.0f * scale), 16.0f * scale,
                             ColU32(iconCol));
     }
     const std::string titleShown = ElideText(title, std::max(1.0f, rowW - 62.0f * scale));
@@ -544,8 +544,11 @@ void GUI::DrawColourSlot(AppConfig& cfg, int slot, float width, GuiOutputs& out,
         ImGui::TextColored(kMuted, "%s", title.c_str());
         if (title != titleFull && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", titleFull.c_str());
     }
-    // v1.7.25: no colour wheel popup for the two wall colour slots here. The
-    // screen colour picker button is the only control.
+    // v1.7.26: no colour wheel popup here. The set colour is shown as a
+    // swatch with its hex value; the screen colour picker is the only control.
+    ImGui::Dummy(ImVec2(0.0f, 4.0f * scale_));
+    DrawSwatchHex(cfg.target[slot].set ? cfg.target[slot].r : 0, cfg.target[slot].set ? cfg.target[slot].g : 0,
+                  cfg.target[slot].set ? cfg.target[slot].b : 0, cfg.target[slot].set, width, scale_);
     ImGui::Dummy(ImVec2(0.0f, 4.0f * scale_));
     const UINT pickerKey = slot == 0 ? cfg.hkPick1 : cfg.hkPick2;
     const std::string pickFull = Fmt1(S_PICK_KEY, KeyName(pickerKey));

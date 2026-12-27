@@ -143,6 +143,17 @@ bool DetectHealthBar(const std::uint8_t* pixels, int width, int height, int stri
         }
     }
 
+    // v1.7.26: a bar only counts when the pixel 3 right and 3 down from its
+    // top-left corner is really a pixel of that bar colour. This stops the
+    // scan from reporting a green/orange find on a dark or wrong screen.
+    auto sampleKindOf = [&](const Bar& bar) -> BarKind {
+        const int sx = bar.left + kAutoPickOffsetX;
+        const int sy = bar.top + kAutoPickOffsetY;
+        if (sx < 0 || sy < 0 || sx >= width || sy >= height) return BarKind::None;
+        const std::uint8_t* s =
+            pixels + static_cast<std::size_t>(sy) * static_cast<std::size_t>(stride) + static_cast<std::size_t>(sx) * 4u;
+        return KindOf(s[2], s[1], s[0]);
+    };
     const Bar* best = nullptr;
     long long bestArea = 0;
     for (const Bar& bar : bars) {
@@ -153,6 +164,7 @@ bool DetectHealthBar(const std::uint8_t* pixels, int width, int height, int stri
         if (h < kAutoPickOffsetY + 1) continue;               // must contain the offset pixel
         if (w < minRun || w * 2 < h * 3) continue;            // a horizontal bar, not a block
         if (w > (roiX1 - roiX0) * 95 / 100) continue;         // not a full-width UI strip
+        if (sampleKindOf(bar) != bar.kind) continue;           // offset pixel must be the bar colour
         const long long area = static_cast<long long>(w) * h;
         if (area > bestArea) {
             bestArea = area;
@@ -167,6 +179,7 @@ bool DetectHealthBar(const std::uint8_t* pixels, int width, int height, int stri
 
     const std::uint8_t* sample =
         pixels + static_cast<std::size_t>(sy) * static_cast<std::size_t>(stride) + static_cast<std::size_t>(sx) * 4u;
+    if (KindOf(sample[2], sample[1], sample[0]) != best->kind) return false;
     out.found = true;
     out.slot = best->kind == BarKind::Green ? 0 : 1;
     out.barLeft = best->left;

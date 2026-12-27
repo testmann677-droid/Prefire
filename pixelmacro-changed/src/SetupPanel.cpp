@@ -135,7 +135,7 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     // ring decoration in the top-right corner (stays clear of the corners).
     const ImVec4 cardFill(0.045f, 0.045f, 0.045f, 1.0f);
     dl->AddRectFilled(winPos, ImVec2(winPos.x + w, winPos.y + h), ColA(cardFill, 1.0f), rounding);
-    dl->AddRect(winPos, ImVec2(winPos.x + w, winPos.y + h), ColA(kBorder, 1.0f), rounding, 0, 1.0f);
+    // v1.7.26: no grey outline around the Setup card.
     const ImVec2 deco(winPos.x + w - 58.0f * scale_, winPos.y + 196.0f * scale_);
     dl->AddCircle(deco, 40.0f * scale_, ColA(kAccent, 0.05f), 48, 1.5f * scale_);
     dl->AddCircle(deco, 62.0f * scale_, ColA(kAccent, 0.03f), 64, 1.5f * scale_);
@@ -274,6 +274,21 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             out.setupNext = true;
         }
         if (hov) buttonHovered = true;
+        // Key hints: "(Enter)" sits left of Next and "(Backspace)" sits right
+        // of Back, in the free centre gap.
+        {
+            const float hintFs = fs * 0.82f;
+            const float hintY = footerY + (btnH - hintFs) * 0.5f;
+            const std::string enterHint = "(Enter)";
+            const float enterW = TxtWidth(enterHint, font, hintFs);
+            dl->AddText(font, hintFs,
+                        ImVec2(std::floor(innerX + innerW - nextW - 8.0f * scale_ - enterW), std::floor(hintY)),
+                        ColA(kMuted, alpha), enterHint.c_str());
+            const std::string backHint = "(Backspace)";
+            dl->AddText(font, hintFs,
+                        ImVec2(std::floor(innerX + backW + 8.0f * scale_), std::floor(hintY)),
+                        ColA(kMuted, alpha), backHint.c_str());
+        }
         ImGui::SetCursorScreenPos(innerStart);
     }
 

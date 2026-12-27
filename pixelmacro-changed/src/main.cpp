@@ -1871,8 +1871,8 @@ bool App::RunAnalyzerScan() {
     }
 
     // Step 1 looks for the green health bar pixel; step 2 reads the orange
-    // (damaged) bar pixel.
-    const bool found = result.found && result.color.set && (analyzerStep_ == 0 ? result.slot == 0 : true);
+    // (damaged) bar pixel. The fresh scan must return the requested bar kind.
+    const bool found = result.found && result.color.set && result.slot == (analyzerStep_ == 0 ? 0 : 1);
     if (found) {
         cfg_.target[analyzerStep_ == 0 ? 0 : 1] = result.color;
         SaveConfig(false);
@@ -2085,7 +2085,9 @@ void App::UpdateSetup() {
             RunSetupPick();
         }
         if (setupStatus_ == 1 && MsNow() - setupStartMs_ >= kSetupAnalyzeMs) {
-            const bool found = setupFound_[setupColor_] && cfg_.target[setupColor_].set;
+            // v1.7.26: success comes only from this fresh scan. Never fall
+            // back to the colours that were saved before.
+            const bool found = setupFound_[setupColor_];
             setupStatus_ = found ? 2 : 3;
             if (found) {
                 setupDoneMs_ = MsNow();
@@ -2135,7 +2137,10 @@ void App::CloseSetup(bool finished) {
     cfg_.setupDone = true;
     if (finished) SetNotice(T(S_NOTICE_SETUP_DONE));
     hudMode_ = false;
-    wantAutoArm_ = true; // arm right after the setup is done or skipped
+    engine_.SetConfig(cfg_);
+    engineCfg_ = cfg_;
+    engine_.ClearAutoDisarmed();
+    wantAutoArm_ = true; // arm right after the setup / rescan is done or skipped
     TryAutoArm();
     ApplyWindowLayout(); // move back to the menu's saved position first
     UpdateScanBox();

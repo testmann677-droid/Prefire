@@ -112,13 +112,15 @@ inline void OpticalNudge(const char* icon, float& nx, float& ny) {
     nx = 0.01f;
     ny = 0.025f;
     const int cp = FirstCodepoint(icon);
-    if (cp == FirstCodepoint(kScan) || cp == FirstCodepoint(kScanLine) || cp == FirstCodepoint(kScanSearch)) { nx = 0.0f; ny = 0.04f; }
-    else if (cp == FirstCodepoint(kCheck)) { nx = 0.02f; ny = 0.04f; }
-    else if (cp == FirstCodepoint(kCircleCheck) || cp == FirstCodepoint(kCircleAlert) || cp == FirstCodepoint(kCircleX)) { nx = 0.0f; ny = 0.035f; }
-    else if (cp == FirstCodepoint(kParty)) { nx = -0.02f; ny = 0.035f; }
-    else if (cp == FirstCodepoint(kKey)) { nx = 0.0f; ny = 0.03f; }
-    else if (cp == FirstCodepoint(kArrowRight)) { nx = 0.03f; ny = 0.02f; }
-    else if (cp == FirstCodepoint(kArrowLeft)) { nx = -0.03f; ny = 0.02f; }
+    // v1.7.26: the scan icon reads too far right, the check too far up and
+    // both arrow glyphs sit too high inside their buttons.
+    if (cp == FirstCodepoint(kScan) || cp == FirstCodepoint(kScanLine) || cp == FirstCodepoint(kScanSearch)) { nx = -0.10f; ny = 0.06f; }
+    else if (cp == FirstCodepoint(kCheck)) { nx = 0.0f; ny = 0.16f; }
+    else if (cp == FirstCodepoint(kCircleCheck) || cp == FirstCodepoint(kCircleAlert) || cp == FirstCodepoint(kCircleX)) { nx = 0.0f; ny = 0.05f; }
+    else if (cp == FirstCodepoint(kParty)) { nx = -0.02f; ny = 0.04f; }
+    else if (cp == FirstCodepoint(kKey)) { nx = 0.0f; ny = 0.04f; }
+    else if (cp == FirstCodepoint(kArrowRight)) { nx = 0.03f; ny = 0.20f; }
+    else if (cp == FirstCodepoint(kArrowLeft)) { nx = -0.03f; ny = 0.20f; }
     else if (cp == FirstCodepoint(kDownload)) { nx = 0.0f; ny = 0.04f; }
     else if (cp == FirstCodepoint(kMouse) || cp == FirstCodepoint(kMouseClick)) { nx = 0.0f; ny = 0.04f; }
     else if (cp == FirstCodepoint(kKeyboard) || cp == FirstCodepoint(kGamepad) || cp == FirstCodepoint(kMonitor)) { nx = 0.0f; ny = 0.03f; }
@@ -174,13 +176,16 @@ inline void DrawCentered(ImDrawList* dl, const char* icon, const ImVec2& centre,
 // centred on `cy`, so icon columns and labels line up exactly.
 inline void DrawLeft(ImDrawList* dl, const char* icon, float leftX, float cy, float size, ImU32 col) {
     if (dl == nullptr || icon == nullptr) return;
+    float nx = 0.0f, ny = 0.0f;
+    OpticalNudge(icon, nx, ny);
+    const float ccy = cy + ny * size;
     float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
     if (InkBox(icon, size, x0, y0, x1, y1)) {
         dl->AddText(nullptr, size,
-                    ImVec2(std::floor(leftX - x0), std::floor(cy - (y0 + y1) * 0.5f)), col, icon);
+                    ImVec2(std::floor(leftX - x0), std::floor(ccy - (y0 + y1) * 0.5f)), col, icon);
         return;
     }
-    DrawCentered(dl, icon, ImVec2(leftX + Width(icon, size) * 0.5f, cy), size, col);
+    DrawCentered(dl, icon, ImVec2(leftX + Width(icon, size) * 0.5f, ccy), size, col);
 }
 
 } // namespace icons
