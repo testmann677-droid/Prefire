@@ -117,8 +117,8 @@ void TestLicense(Report& report) {
     report.Check("license_test_key_is_valid_30min",
                  License::ValidateKey(kTestKey30Min, seconds, plan) && seconds == 1800 && plan == "30 minutes",
                  "seconds=" + std::to_string(seconds) + " plan=" + plan);
-    report.Check("license_normalizes_to_130_with_dashes",
-                 NormalizeKey(kTestKey30Min) == kTestKey30Min && NormalizeKey(kTestKey30Min).size() == 130);
+    report.Check("license_normalizes_to_143_with_dashes",
+                 NormalizeKey(kTestKey30Min) == kTestKey30Min && NormalizeKey(kTestKey30Min).size() == 143);
     report.Check("license_normalizes_case_and_spaces",
                  NormalizeKey("  abcde fghjk lmnpq rstuv ") == "ABCDE-FGHJK-1MNPQ-RSTUV");
     std::string lower = kTestKey30Min;
@@ -131,8 +131,22 @@ void TestLicense(Report& report) {
     typo[4] = typo[4] == 'S' ? 'T' : 'S';
     report.Check("license_typo_key_rejected", !License::ValidateKey(typo, seconds, plan));
     report.Check("license_old_key_rejected", !License::ValidateKey("P10H-FAT8-KHL9-BDK3", seconds, plan));
+    report.Check("license_old_pm4_key_rejected",
+                 !License::ValidateKey("3R0DS-D5K0H-3C6MA-3KKWB-ACHKS-Q3Z12-1D1TA-3WAN2-TKCNZ-MJSFW-HMYAS-PBB8H-P2PXR-7EV4N-20B6E-C4HH8-AQSFH-EKMX7-ESMWF-R5A7M-VPTDB-BKGR", seconds, plan));
     report.Check("license_empty_key_rejected", !License::ValidateKey("   ", seconds, plan));
-    report.Check("license_all_zero_key_rejected", !License::ValidateKey(std::string(130, '0'), seconds, plan));
+    report.Check("license_all_zero_key_rejected", !License::ValidateKey(std::string(143, '0'), seconds, plan));
+    report.Check("license_key_10min_plan",
+                 License::ValidateKey("18000-07MJ4-VETE9-GE9DZ-S6EGT-EST83-TSK54-SSDVN-8N83V-JK2GG-2AS95-4PZW0-CC1J6-RTZ0F-YCFH7-JJZVE-RN793-22F1G-XRR2C-T8GVJ-PNERJ-E6296-GRTXS-0JZ81",
+                                      seconds, plan) && seconds == 600 && plan == "10 minutes",
+                 "seconds=" + std::to_string(seconds) + " plan=" + plan);
+    report.Check("license_key_12months_plan",
+                 License::ValidateKey("402GG-0218K-PHJEH-WY1ZG-4TVFM-91C1Q-WCHBZ-QWXBM-R6MYP-MTKR5-QDSZ4-X3XD9-SJNNY-1XWX6-B4JMB-PAXP9-A0A4T-8HQES-NVQGA-HHRWR-A5S29-KJGJN-3QYNC-E118D",
+                                      seconds, plan) && seconds == 525600 * 60 && plan == "12 months",
+                 "seconds=" + std::to_string(seconds) + " plan=" + plan);
+    report.Check("license_key_lifetime_plan",
+                 License::ValidateKey("ZZZZZ-ZTH7N-QGATC-0ASP4-YF2DJ-PEK3H-5R90H-635TP-BEFX0-80DF6-0TYYF-B54ZT-6SDCH-GCVFT-TCY8A-J5K1T-S7HXS-QT5S9-PFV9F-EYMAW-N1SC0-WPFPA-1CPQ7-8MX8E",
+                                      seconds, plan) && seconds < 0 && plan == "Lifetime",
+                 "seconds=" + std::to_string(seconds) + " plan=" + plan);
     const std::string hash = ComputeKeyHash(NormalizeKey(kTestKey30Min));
     bool hex = hash.size() == 32;
     for (const char c : hash) if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F'))) hex = false;
@@ -192,6 +206,76 @@ void TestLicenseRealtime(Report& report) {
     report.Check("license_30min_key_clock_set_back_adds_no_time",
                  effBack == jumpedForward && leftBack == leftJump,
                  "afterBack=" + std::to_string(leftBack) + "s expected=" + std::to_string(leftJump) + "s");
+}
+
+namespace {
+bool FileExistsForTest(const std::wstring& path) {
+    const DWORD attr = GetFileAttributesW(path.c_str());
+    return attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+}
+// v1.7.20: settings live in %APPDATA%\PixelMacro, never next to the exe, and
+// an old exe-folder settings.ini is copied over exactly once.
+void TestSettingsLocation(Report& report) {
+    namespace fs = std::filesystem;
+    ConfigManager defaultManager;
+    const std::wstring defaultPath = defaultManager.Path();
+    const bool inRoaming = defaultPath.find(L"\\AppData\\Roaming\\") != std::wstring::npos ||
+                           defaultPath.find(L"\\AppData\\Roaming\\") != std::wstring::npos;
+    report.Check("settings_default_path_in_appdata",
+                 inRoaming && defaultPath.find(L"PixelMacro\\settings.ini") != std::wstring::npos,
+                 WideToUtf8(defaultPath));
+    const std::wstring exeSettings = (fs::path(ExeDirectory()) / L"settings.ini").wstring();
+    report.Check("settings_default_not_next_to_exe", defaultPath != exeSettings, WideToUtf8(defaultPath));
+
+    std::error_code ec;
+    wchar_t tempDir[MAX_PATH]{};
+    const DWORD tempLen = GetTempPathW(static_cast<DWORD>(std::size(tempDir)), tempDir);
+    const fs::path root = fs::path(tempLen > 0 ? std::wstring(tempDir) : std::wstring(L".")) /
+                          (L"pm-settings-migrate-" + std::to_wstring(GetCurrentProcessId()));
+    fs::remove_all(root, ec);
+    fs::create_directories(root, ec);
+    const std::wstring legacyPath = (root / L"legacy.ini").wstring();
+    const std::wstring newPath = (root / L"roaming" / L"PixelMacro" / L"settings.ini").wstring();
+    AppConfig oldCfg;
+    oldCfg.configured = true;
+    oldCfg.setupDone = true;
+    oldCfg.tolerance = 77;
+    {
+        ConfigManager legacy;
+        legacy.SetPathForTests(legacyPath);
+        std::string err;
+        legacy.Save(oldCfg, err);
+    }
+    const bool migrated = ConfigManager::MigrateLegacyFile(legacyPath, newPath);
+    AppConfig loaded;
+    ConfigManager fresh;
+    fresh.SetPathForTests(newPath);
+    const bool loadedOk = fresh.Load(loaded);
+    report.Check("settings_legacy_migrates_once",
+                 migrated && loadedOk && loaded.tolerance == 77 && loaded.setupDone && !loaded.target[0].set,
+                 "tolerance=" + std::to_string(loaded.tolerance) + " migrated=" + (migrated ? "1" : "0") +
+                     " loaded=" + (loadedOk ? "1" : "0") + " setupDone=" + (loaded.setupDone ? "1" : "0") +
+                     " configured=" + (loaded.configured ? "1" : "0") + " legacyExists=" +
+                     (FileExistsForTest(legacyPath) ? "1" : "0") + " newExists=" + (FileExistsForTest(newPath) ? "1" : "0"));
+    // After the migration the new file is the one and only source: a second
+    // call must not copy the old file over newer values again.
+    AppConfig newCfg = loaded;
+    newCfg.tolerance = 44;
+    {
+        ConfigManager updater;
+        updater.SetPathForTests(newPath);
+        std::string err;
+        updater.Save(newCfg, err);
+    }
+    const bool migratedAgain = ConfigManager::MigrateLegacyFile(legacyPath, newPath);
+    AppConfig reloaded;
+    ConfigManager again;
+    again.SetPathForTests(newPath);
+    report.Check("settings_legacy_copy_not_repeated",
+                 !migratedAgain && again.Load(reloaded) && reloaded.tolerance == 44,
+                 "tolerance=" + std::to_string(reloaded.tolerance));
+    fs::remove_all(root, ec);
 }
 
 void TestDefaults(Report& report) {
@@ -946,7 +1030,7 @@ void TestUpdate(Report& report) {
     UpdateInfo bad;
     report.Check("update_parse_release_no_asset_fails",
                  !ParseLatestReleaseJson("{\"tag_name\":\"v1.7.4\",\"assets\":[]}", bad));
-    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.19",
+    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.20",
                  std::string("version=") + CurrentVersion());
     report.Check("update_asset_names", ExeAssetName() == "PixelMacro.exe" && NewExeName() == "PixelMacro.new.exe",
                  ExeAssetName() + " " + NewExeName());
@@ -1075,6 +1159,7 @@ int RunSelfTest(const std::wstring& outputPath) {
     report.text += "PixelMacro self test\n";
     TestLicense(report);
     TestLicenseRealtime(report);
+    TestSettingsLocation(report);
     TestDefaults(report);
     TestController(report);
     TestColours(report);
@@ -1967,6 +2052,42 @@ int RunBenchmark(const std::wstring& outputPath) {
                  Num(pressPad.avg, 2) + " ms vs " + Num(pressKb.avg, 2) + " ms");
     report.text += "RESULT: " + std::to_string(report.passed) + " passed, " +
                    std::to_string(report.failures) + " failed\n";
+    WriteOut(outputPath, report.text);
+    return report.failures;
+}
+
+// Installed-app settings proof (--settingstest <file> <tolerance>): saves a
+// real setting through the DEFAULT ConfigManager (so into %APPDATA%\PixelMacro),
+// reads it back and proves nothing is written next to the exe. Returns the
+// number of failures.
+int RunSettingsStoreTest(const std::wstring& outputPath, int tolerance) {
+    namespace fs = std::filesystem;
+    Report report;
+    ConfigManager manager;
+    const std::wstring path = manager.Path();
+    const std::wstring exeSide = (fs::path(ExeDirectory()) / L"settings.ini").wstring();
+    AppConfig cfg;
+    cfg.tolerance = tolerance;
+    std::string error;
+    const bool saved = manager.Save(cfg, error);
+    AppConfig back;
+    ConfigManager fresh;
+    const bool loaded = fresh.Load(back);
+    report.Check("settings_saved_in_default_appdata_path",
+                 saved && loaded && back.tolerance == tolerance &&
+                     path.find(L"PixelMacro\\settings.ini") != std::wstring::npos &&
+                     path.find(L"\\AppData\\") != std::wstring::npos,
+                 WideToUtf8(path) + " tolerance=" + std::to_string(back.tolerance));
+    report.Check("settings_nothing_written_next_to_exe",
+                 !(GetFileAttributesW(exeSide.c_str()) != INVALID_FILE_ATTRIBUTES &&
+                   (GetFileAttributesW(exeSide.c_str()) & FILE_ATTRIBUTE_DIRECTORY) == 0),
+                 WideToUtf8(exeSide));
+    report.Check("settings_file_is_in_appdata",
+                 GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES &&
+                     !(GetFileAttributesW(path.c_str()) & FILE_ATTRIBUTE_DIRECTORY),
+                 WideToUtf8(path));
+    report.text += "SETTINGS_PATH " + WideToUtf8(path) + "\n";
+    report.text += "RESULT: " + std::to_string(report.passed) + " passed, " + std::to_string(report.failures) + " failed\n";
     WriteOut(outputPath, report.text);
     return report.failures;
 }

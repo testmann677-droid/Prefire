@@ -17,14 +17,15 @@ struct LicenseStatus {
     long long effectiveNow = 0;
 };
 
-// Real-time expiry license system (v4, v1.7.16).
+// Real-time expiry license system (v5, v1.7.20, key format PM5).
 //
 // Every key is signed with Ed25519 by a private key that is NOT in this app or
 // in its source. The app embeds only the 32-byte public key and checks the
 // signature offline for every activation and every launch. A key carries a
-// 16-bit duration in minutes (0xFFFF = lifetime) and a 16-bit random nonce;
-// the 64-byte signature covers both. Even with the complete source code a
-// person cannot create a valid key: that needs the private key.
+// 32-bit duration in minutes (0xFFFFFFFF = lifetime) and 7 random bytes
+// (56 bits) unique to that key; the 64-byte signature covers all 11 bytes.
+// Even with the complete source code a person cannot create a valid key: that
+// needs the private key. Older PM4 keys (68 bytes) are no longer accepted.
 //
 // The active key itself is stored (never a plaintext-free hash alone) in two
 // tamper-checked places: %LOCALAPPDATA%\PixelMacro\license.dat and
@@ -78,7 +79,13 @@ long long EffectiveNow(long long systemNow, long long lastSeen, long long maxSee
 long long RemainingSeconds(long long start, int durationSeconds, long long effectiveNow);
 // 32 uppercase hex characters identifying a canonical key (used for the mask).
 std::string ComputeKeyHash(const std::string& normalized);
-// Canonical form: uppercase Crockford base32, 109 characters in groups of 5.
+// Canonical form: uppercase Crockford base32, 120 characters in groups of 5
+// (143 characters with dashes).
 std::string NormalizeKey(const std::string& raw);
+
+// Release proof: checks every key in a list file against its section header
+// and proves that a key with one changed character is rejected. Returns the
+// number of failures; writes a short report to outPath.
+int RunKeyTestFile(const std::wstring& keysPath, const std::wstring& outPath);
 
 } // namespace pm

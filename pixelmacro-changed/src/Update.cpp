@@ -372,57 +372,70 @@ bool DownloadToFile(const std::string& url, const std::wstring& path, std::atomi
     return HttpGet(url, nullptr, path, progress, error);
 }
 
-bool ApplySameFolderUpdate(const std::wstring& newExePath, std::string& error) {
+// Installed-app updater. The running app starts a second, elevated copy of
+// itself (ShellExecuteEx "runas" -> UAC prompt when needed) with
+// --apply-update. The helper waits for the old app to exit, replaces the exe
+// in Program Files (or wherever the app is installed), starts the new app and
+// deletes the old file. Settings (%APPDATA%) and licence (%LOCALAPPDATA% and
+// HKCU) are not touched, so the user keeps both.
+bool ApplyUpdateElevated(const std::wstring& newExePath, std::string& error) {
     error.clear();
     const std::wstring exe = ExePath();
     if (exe.empty() || !FileExistsW(newExePath)) {
         error = "Update file is missing";
         return false;
     }
-    const std::wstring oldBackup = exe + L".old.exe";
-    DeleteFileW(oldBackup.c_str());
-    // Windows lets a running exe be renamed. Keep the old file until the new
-    // app has started, then the small batch below deletes it automatically.
-    if (!MoveFileExW(exe.c_str(), oldBackup.c_str(), MOVEFILE_REPLACE_EXISTING)) {
-        error = "Cannot rename the current app (folder not writable?)";
+    const std::wstring parameters = L"--apply-update \"" + newExePath + L"\" \"" + exe + L"\" " +
+                                    std::to_wstring(GetCurrentProcessId());
+    SHELLEXECUTEINFOW info{};
+    info.cbSize = sizeof(info);
+    info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
+    info.lpVerb = L"runas";
+    info.lpFile = exe.c_str();
+    info.lpParameters = parameters.c_str();
+    info.nShow = SW_HIDE;
+    if (!ShellExecuteExW(&info)) {
+        error = "Admin rights are needed to update the app";
         return false;
     }
-    if (!MoveFileExW(newExePath.c_str(), exe.c_str(), MOVEFILE_REPLACE_EXISTING)) {
-        MoveFileExW(oldBackup.c_str(), exe.c_str(), MOVEFILE_REPLACE_EXISTING);
-        error = "Cannot place the new app";
-        return false;
-    }
-    wchar_t tempDir[MAX_PATH]{};
-    const DWORD tempLen = GetTempPathW(static_cast<DWORD>(std::size(tempDir)), tempDir);
-    std::wstring script = (tempLen > 0 ? std::wstring(tempDir) : std::wstring(L".")) + L"pm-update.cmd";
-    {
-        std::ofstream out(std::filesystem::path(script), std::ios::binary | std::ios::trunc);
-        if (!out) {
-            error = "Cannot write the restart script";
-            return false;
-        }
-        out << "@echo off\r\n";
-        out << "ping -n 3 127.0.0.1 >nul\r\n";
-        out << "del /f /q \"" << Narrow(oldBackup) << "\" >nul 2>&1\r\n";
-        out << "start \"\" \"" << Narrow(exe) << "\"\r\n";
-        out << "del /f /q \"%~f0\" >nul 2>&1\r\n";
-    }
-    const std::wstring command = L"cmd.exe /c \"" + script + L"\"";
-    STARTUPINFOW startup{};
-    startup.cb = sizeof(startup);
-    startup.dwFlags = STARTF_USESHOWWINDOW;
-    startup.wShowWindow = SW_HIDE;
-    PROCESS_INFORMATION process{};
-    std::vector<wchar_t> mutableCommand(command.begin(), command.end());
-    mutableCommand.push_back(L'\0');
-    if (!CreateProcessW(nullptr, mutableCommand.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
-                        nullptr, &startup, &process)) {
-        error = "Cannot start the update helper";
-        return false;
-    }
-    CloseHandle(process.hThread);
-    CloseHandle(process.hProcess);
+    if (info.hProcess != nullptr) CloseHandle(info.hProcess);
     return true;
+}
+
+// Runs inside the elevated helper copy of the app. Returns 0 on success.
+int RunApplyUpdateHelper(const std::wstring& newExe, const std::wstring& targetExe, unsigned long waitPid) {
+    if (newExe.empty() || targetExe.empty() || !FileExistsW(newExe)) return 1;
+    if (waitPid != 0) {
+        HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, waitPid);
+        if (process != nullptr) {
+            WaitForSingleObject(process, 20000);
+            CloseHandle(process);
+        }
+        Sleep(300);
+    }
+    const std::wstring oldBackup = targetExe + L".old.exe";
+    DeleteFileW(oldBackup.c_str());
+    bool renamed = false;
+    for (int i = 0; i < 40 && !renamed; ++i) {
+        renamed = MoveFileExW(targetExe.c_str(), oldBackup.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+        if (!renamed) Sleep(250);
+    }
+    if (!renamed) return 2;
+    bool placed = false;
+    for (int i = 0; i < 40 && !placed; ++i) {
+        placed = MoveFileExW(newExe.c_str(), targetExe.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+        if (!placed) Sleep(250);
+    }
+    if (!placed) {
+        MoveFileExW(oldBackup.c_str(), targetExe.c_str(), MOVEFILE_REPLACE_EXISTING);
+        return 3;
+    }
+    for (int i = 0; i < 8; ++i) {
+        if (DeleteFileW(oldBackup.c_str()) || !FileExistsW(oldBackup)) break;
+        Sleep(250);
+    }
+    LaunchDetached(targetExe);
+    return 0;
 }
 
 bool LaunchDetached(const std::wstring& exePath) {

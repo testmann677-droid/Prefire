@@ -17,4 +17,8 @@ int RunConfigTest(const std::wstring& directory, const std::wstring& outputPath)
 // frame time, the scan loop interval and the time from lost colour to action.
 int RunBenchmark(const std::wstring& outputPath);
 
+// Installed-app settings proof (PixelMacro.exe --settingstest <file> <tol>):
+// saves through the default %APPDATA%\PixelMacro store and reads it back.
+int RunSettingsStoreTest(const std::wstring& outputPath, int tolerance);
+
 } // namespace pm

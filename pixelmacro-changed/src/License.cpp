@@ -42,20 +42,30 @@ constexpr std::uint8_t kPublicKey[32] = {
 // A local binary can still be patched at a lower level; this check makes a
 // single key swap or a single "return true" edit fail closed instead.
 constexpr std::uint8_t kPublicKeyDigest[16] = {0x79, 0x6a, 0x0b, 0x15, 0xd1, 0x0f, 0xb8, 0x99, 0x50, 0xca, 0x50, 0x90, 0x1c, 0x11, 0x32, 0xad};
-constexpr std::uint8_t kKnownPayload[4] = {0x1e, 0x00, 0xdc, 0xb4};
-constexpr std::uint8_t kKnownSignature[64] = {0xb3, 0x04, 0x46, 0xc3, 0x51, 0x43, 0x9c, 0xf8, 0xb5, 0x32, 0x33, 0xcd, 0xc7, 0xf0, 0x88, 0x2d, 0x0e, 0x94, 0x3e, 0x2a, 0xa2, 0xd4, 0xd9, 0x5f, 0xd2, 0x59, 0x7f, 0x23, 0x4f, 0x2b, 0x36, 0x5a, 0xd1, 0x1b, 0x0a, 0xdd, 0xc1, 0xdd, 0xb2, 0x54, 0x40, 0x59, 0x9c, 0xc2, 0x46, 0x28, 0x55, 0xf2, 0xf8, 0xba, 0x74, 0xe9, 0xdd, 0x9a, 0x71, 0xf8, 0x2a, 0x8f, 0x4d, 0xdb, 0x4d, 0x5a, 0xe7, 0x0c};
+// Format PM5 payload (11 bytes): u32 minutes LE + 7 random bytes.
+constexpr int kPayloadBytes = 11;
+constexpr int kRawBytes = 75; // 11-byte payload + 64-byte Ed25519 signature
+constexpr std::uint8_t kKnownPayload[kPayloadBytes] = {0x1e, 0x00, 0x00, 0x00, 0x7e, 0xad, 0x93,
+                                                       0xfb, 0x07, 0xdb, 0xf9};
+constexpr std::uint8_t kKnownSignature[64] = {
+    0x9b, 0xb6, 0x9c, 0x02, 0x73, 0x8f, 0xcb, 0xaf, 0xb1, 0x20, 0x08, 0xb3, 0xd5, 0x72, 0xa9, 0x19,
+    0xe9, 0x85, 0xcc, 0x53, 0x19, 0x4d, 0x9c, 0xe6, 0xc6, 0x6b, 0xef, 0x2a, 0x66, 0x1c, 0xc7, 0x3d,
+    0x5e, 0x6b, 0xc1, 0xe2, 0x8a, 0x0f, 0xfb, 0x33, 0xa6, 0xd4, 0x37, 0xeb, 0x4e, 0x28, 0x23, 0x04,
+    0x51, 0x64, 0xd9, 0x0d, 0xe3, 0x14, 0xb3, 0x2e, 0x3c, 0xd7, 0xa7, 0xcc, 0xad, 0xb8, 0x92, 0x02};
 
 bool VerifierSelfCheckRaw() {
     std::uint8_t h[64];
     ed::Sha512(kPublicKey, 32, h);
     if (std::memcmp(h, kPublicKeyDigest, 16) != 0) return false;
-    if (!ed::Verify(kKnownPayload, 4, kKnownSignature, kPublicKey)) return false;
+    if (!ed::Verify(kKnownPayload, kPayloadBytes, kKnownSignature, kPublicKey)) return false;
     std::uint8_t badSig[64];
     std::memcpy(badSig, kKnownSignature, 64);
     badSig[10] ^= 0x01;
-    if (ed::Verify(kKnownPayload, 4, badSig, kPublicKey)) return false;
-    std::uint8_t badPayload[4] = {kKnownPayload[0] ^ 0x01, kKnownPayload[1], kKnownPayload[2], kKnownPayload[3]};
-    if (ed::Verify(badPayload, 4, kKnownSignature, kPublicKey)) return false;
+    if (ed::Verify(kKnownPayload, kPayloadBytes, badSig, kPublicKey)) return false;
+    std::uint8_t badPayload[kPayloadBytes];
+    std::memcpy(badPayload, kKnownPayload, kPayloadBytes);
+    badPayload[0] ^= 0x01;
+    if (ed::Verify(badPayload, kPayloadBytes, kKnownSignature, kPublicKey)) return false;
     return true;
 }
 
@@ -71,10 +81,11 @@ bool VerifierSelfCheck() {
 
 // Crockford base32 (no I, L, O, U so keys never read as words or numbers).
 constexpr const char* kAlphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-constexpr int kKeyChars = 109;  // 68 bytes -> 109 base32 characters (last 4 bits unused)
-constexpr int kKeyTextLen = 130; // canonical text: 109 characters with a dash every 5
-constexpr int kKeyGroups = 22;  // 21 groups of 5 + 1 group of 4
-constexpr std::uint16_t kLifetimeMinutes = 0xFFFF;
+constexpr int kKeyChars = 120;   // 75 bytes -> 120 base32 characters (600 bits, no padding)
+constexpr int kKeyTextLen = 143; // canonical text: 120 characters with a dash every 5
+constexpr int kKeyGroups = 24;   // 24 groups of 5
+constexpr std::uint32_t kLifetimeMinutes = 0xFFFFFFFFu;
+constexpr std::uint32_t kMaxMinutes = 5256000u; // 10 years; longer is rejected
 
 constexpr const char* kTagSalt = "PM4#integrity!7f3a";
 constexpr const wchar_t* kRegSubKey = L"Software\\" PM_DATA_DIR L"\\License";
@@ -115,24 +126,27 @@ std::string IntegrityTag(const std::string& data) {
     return Fnv1aHex(std::string(kTagSalt) + "|" + data + "|" + kTagSalt);
 }
 
-std::string PlanFromSeconds(int seconds) {
-    switch (seconds) {
-    case 600: return "10 minutes";
-    case 1800: return "30 minutes";
-    case 3600: return "1 hour";
-    case 36000: return "10 hours";
-    case 86400: return "1 day";
-    case 259200: return "3 days";
-    case 604800: return "7 days";
-    case 2592000: return "30 days";
-    default:
-        if (seconds < 0) return "Lifetime";
-        if (seconds % 60 == 0) {
-            char buffer[32]{};
-            std::snprintf(buffer, sizeof(buffer), "%d minutes", seconds / 60);
-            return buffer;
-        }
-        return "Time";
+std::string PlanFromMinutes(std::uint32_t minutes) {
+    switch (minutes) {
+    case 10u: return "10 minutes";
+    case 30u: return "30 minutes";
+    case 60u: return "1 hour";
+    case 180u: return "3 hours";
+    case 600u: return "10 hours";
+    case 1440u: return "1 day";
+    case 4320u: return "3 days";
+    case 10080u: return "1 week";
+    case 20160u: return "2 weeks";
+    case 43200u: return "1 month";
+    case 129600u: return "3 months";
+    case 259200u: return "6 months";
+    case 525600u: return "12 months";
+    case kLifetimeMinutes: return "Lifetime";
+    default: {
+        char buffer[48]{};
+        std::snprintf(buffer, sizeof(buffer), "%u minutes", static_cast<unsigned>(minutes));
+        return buffer;
+    }
     }
 }
 
@@ -178,7 +192,7 @@ bool DecodeSignedKey(const std::string& normalized, int& minutes, std::string& e
         return false;
     }
     std::vector<std::uint8_t> raw;
-    raw.reserve(68);
+    raw.reserve(kRawBytes);
     unsigned int bits = 0;
     unsigned int value = 0;
     for (const char c : normalized) {
@@ -195,30 +209,42 @@ bool DecodeSignedKey(const std::string& normalized, int& minutes, std::string& e
             bits -= 8;
         }
     }
-    if (raw.size() < 68) {
+    if (raw.size() < static_cast<size_t>(kRawBytes)) {
         error = "size";
         return false;
     }
-    raw.resize(68);
+    raw.resize(kRawBytes);
     const std::uint8_t* payload = raw.data();
-    const std::uint8_t* signature = raw.data() + 4;
+    const std::uint8_t* signature = raw.data() + kPayloadBytes;
     if (!VerifierSelfCheck()) {
         error = "verifier";
         return false;
     }
-    if (!ed::Verify(payload, 4, signature, kPublicKey)) {
+    if (!ed::Verify(payload, kPayloadBytes, signature, kPublicKey)) {
         error = "signature";
         return false;
     }
-    minutes = static_cast<int>(payload[0]) | (static_cast<int>(payload[1]) << 8);
+    const std::uint32_t payloadMinutes = static_cast<std::uint32_t>(payload[0]) |
+                                        (static_cast<std::uint32_t>(payload[1]) << 8) |
+                                        (static_cast<std::uint32_t>(payload[2]) << 16) |
+                                        (static_cast<std::uint32_t>(payload[3]) << 24);
+    if (payloadMinutes == 0) {
+        error = "range";
+        return false;
+    }
+    if (payloadMinutes != kLifetimeMinutes && payloadMinutes > kMaxMinutes) {
+        error = "range";
+        return false;
+    }
+    minutes = static_cast<int>(payloadMinutes);
     return true;
 }
 
 } // namespace
 
 const char* const kTestKey30Min =
-    "3R0DS-D5K0H-3C6MA-3KKWB-ACHKS-Q3Z12-1D1TA-3WAN2-TKCNZ-MJSFW-HMYAS-PBB8H-P2PXR-7EV4N-20B6E-C4HH8-"
-    "AQSFH-EKMX7-ESMWF-R5A7M-VPTDB-BKGR";
+    "3R000-03YNP-9ZP1Y-VZ6DV-D702E-E7WQB-XH404-B7NBJ-N4CYK-1ECAC-CMV77-6RSNY-YAK63-K3KTQ-KBR7H-8M3ZV-"
+    "6EKD8-DZB9R-M2612-HCKCG-VRRMP-CQ3SN-X7SJP-VH4G2";
 
 long long EffectiveNow(long long systemNow, long long lastSeen, long long maxSeen) {
     long long value = systemNow;
@@ -281,11 +307,11 @@ bool LicenseVerifierIntactForTests() { return VerifierSelfCheckRaw(); }
 // Strictness checks for the self test: a one-byte-wrong key, a non-canonical
 // point and the malleable S + L variant must all be rejected.
 bool LicenseStrictSignatureTests() {
-    if (!ed::Verify(kKnownPayload, 4, kKnownSignature, kPublicKey)) return false;
+    if (!ed::Verify(kKnownPayload, kPayloadBytes, kKnownSignature, kPublicKey)) return false;
     std::uint8_t wrongKey[32];
     std::memcpy(wrongKey, kPublicKey, 32);
     wrongKey[0] ^= 0x01;
-    if (ed::Verify(kKnownPayload, 4, kKnownSignature, wrongKey)) return false;
+    if (ed::Verify(kKnownPayload, kPayloadBytes, kKnownSignature, wrongKey)) return false;
     std::uint8_t nonCanonical[32];
     for (int i = 0; i < 31; ++i) nonCanonical[i] = 0xFF;
     nonCanonical[31] = 0x7F;
@@ -303,7 +329,7 @@ bool LicenseStrictSignatureTests() {
         carry = sum >> 8;
     }
     if (ed::ScalarCanonical(malleable + 32)) return false;
-    if (ed::Verify(kKnownPayload, 4, malleable, kPublicKey)) return false;
+    if (ed::Verify(kKnownPayload, kPayloadBytes, malleable, kPublicKey)) return false;
     return true;
 }
 
@@ -314,14 +340,14 @@ bool License::ValidateKey(const std::string& raw, int& seconds, std::string& pla
     int minutes = 0;
     std::string error;
     if (!DecodeSignedKey(normalized, minutes, error)) return false;
-    if (minutes <= 0) return false;
-    if (minutes == static_cast<int>(kLifetimeMinutes)) {
+    if (static_cast<std::uint32_t>(minutes) != kLifetimeMinutes && minutes <= 0) return false;
+    if (static_cast<std::uint32_t>(minutes) == kLifetimeMinutes) {
         seconds = -1;
         plan = "Lifetime";
         return true;
     }
     seconds = minutes * 60;
-    plan = PlanFromSeconds(seconds);
+    plan = PlanFromMinutes(static_cast<std::uint32_t>(minutes));
     return true;
 }
 
@@ -573,6 +599,72 @@ void License::Shutdown() {
     if (now > record_.lastSeen) record_.lastSeen = now;
     if (now > record_.maxSeen) record_.maxSeen = now;
     Store(record_);
+}
+
+// Headless proof used by the release workflow: every key in the list file must
+// pass ValidateKey with the plan named in its section header, and the same key
+// with one changed character must fail. Returns the number of failures.
+int RunKeyTestFile(const std::wstring& keysPath, const std::wstring& outPath) {
+    std::ifstream in(fs::path(keysPath), std::ios::binary);
+    std::ofstream out(fs::path(outPath), std::ios::binary | std::ios::trunc);
+    if (!in) {
+        if (out) out << "KEYTEST ERROR cannot open keys file\n";
+        return 1;
+    }
+    int total = 0, passed = 0, failed = 0, tamperRejected = 0, tamperNotRejected = 0;
+    std::string currentPlan;
+    std::string line;
+    while (std::getline(in, line)) {
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) line.pop_back();
+        if (line.size() > 5 && line.compare(0, 4, "=== ") == 0) {
+            const size_t end = line.find(" (", 4);
+            currentPlan = end == std::string::npos ? line.substr(4) : line.substr(4, end - 4);
+            continue;
+        }
+        if (line.size() != static_cast<size_t>(kKeyTextLen)) continue;
+        bool shape = true;
+        for (size_t i = 0; i < line.size() && shape; ++i) {
+            const char c = line[i];
+            if ((i + 1) % 6 == 0) {
+                if (c != '-') shape = false;
+            } else if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z'))) {
+                shape = false;
+            }
+        }
+        if (!shape) continue;
+        ++total;
+        int seconds = 0;
+        std::string plan;
+        const bool ok = !currentPlan.empty() && License::ValidateKey(line, seconds, plan) && plan == currentPlan &&
+                        ((plan == "Lifetime" && seconds < 0) || (plan != "Lifetime" && seconds > 0));
+        if (ok) {
+            ++passed;
+        } else {
+            ++failed;
+            if (out && failed <= 40) out << "FAIL " << currentPlan << " " << line << " plan=" << plan << "\n";
+        }
+        // One changed character (middle of the key, inside a group) must fail.
+        std::string changed = line;
+        const size_t pos = 66; // not a dash position; changed below if needed
+        char& ch = changed[pos];
+        ch = ch == 'Z' ? '0' : (ch == '9' ? 'A' : static_cast<char>(ch + 1));
+        int s2 = 0;
+        std::string p2;
+        if (ch != line[pos] && !License::ValidateKey(changed, s2, p2)) {
+            ++tamperRejected;
+        } else {
+            ++tamperNotRejected;
+            if (out && tamperNotRejected <= 40) out << "TAMPER_ACCEPTED " << line << "\n";
+        }
+    }
+    const int failures = failed + tamperNotRejected + (total == 0 ? 1 : 0);
+    if (out) {
+        out << "KEYTEST keys_total=" << total << " verify_passed=" << passed << " verify_failed=" << failed
+            << " tamper_one_char_rejected=" << tamperRejected << " tamper_one_char_accepted=" << tamperNotRejected
+            << " failures=" << failures << "\n";
+        out << "RESULT: " << passed << " passed, " << failures << " failed\n";
+    }
+    return failures;
 }
 
 } // namespace pm

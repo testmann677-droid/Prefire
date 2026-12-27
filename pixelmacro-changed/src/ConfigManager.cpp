@@ -97,16 +97,14 @@ UINT ReadHotkey(const wchar_t* section, const wchar_t* key, UINT fallback, const
 ConfigManager::ConfigManager() { ResolvePath(); }
 
 void ConfigManager::ResolvePath() {
-    const std::wstring exeDir = ExeDirectory();
-    const fs::path primary = fs::path(exeDir) / L"settings.ini";
-
-    const fs::path probe = fs::path(exeDir) / L"settings.ini.write-probe";
-    HANDLE handle = CreateFileW(probe.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
-                                FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
-    if (handle != INVALID_HANDLE_VALUE) {
-        CloseHandle(handle);
-        dir_ = exeDir;
-        path_ = primary.wstring();
+    // Default: %APPDATA%\PixelMacro\settings.ini (roaming per-user data).
+    wchar_t appData[MAX_PATH]{};
+    const DWORD appLen = GetEnvironmentVariableW(L"APPDATA", appData, static_cast<DWORD>(std::size(appData)));
+    if (appLen > 0 && appLen < std::size(appData)) {
+        const fs::path dir = fs::path(appData) / PM_DATA_DIR;
+        dir_ = dir.wstring();
+        CreateDirectoryW(dir_.c_str(), nullptr);
+        path_ = (dir / L"settings.ini").wstring();
         return;
     }
 
@@ -121,8 +119,17 @@ void ConfigManager::ResolvePath() {
         return;
     }
 
-    dir_ = exeDir;
-    path_ = primary.wstring();
+    dir_ = L".";
+    path_ = L"settings.ini";
+}
+
+bool ConfigManager::MigrateLegacyFile(const std::wstring& legacyPath, const std::wstring& newPath) {
+    if (legacyPath.empty() || newPath.empty()) return false;
+    if (FileExists(newPath) || !FileExists(legacyPath)) return false;
+    std::error_code ec;
+    fs::path target(newPath);
+    if (target.has_parent_path()) fs::create_directories(target.parent_path(), ec);
+    return CopyFileW(legacyPath.c_str(), newPath.c_str(), TRUE) != 0;
 }
 
 std::string ConfigManager::PathUtf8() const { return Narrow(path_); }
@@ -131,12 +138,18 @@ void ConfigManager::SetPath(const std::wstring& path) {
     path_ = path;
     const size_t slash = path.find_last_of(L"\\/");
     dir_ = slash == std::wstring::npos ? L"." : path.substr(0, slash);
+    allowLegacyMigration_ = false;
 }
 
 void ConfigManager::SetPathForTests(const std::wstring& path) { SetPath(path); }
 
 bool ConfigManager::Load(AppConfig& cfg) const {
     AppConfig loaded;
+    if (allowLegacyMigration_) {
+        // One-time migration: values from an old settings.ini that sat next to
+        // the exe are copied to %APPDATA% only when the new file is missing.
+        MigrateLegacyFile((fs::path(ExeDirectory()) / L"settings.ini").wstring(), path_);
+    }
     if (!FileExists(path_)) return false;
 
     const int settingsVersion = ReadInt(L"General", L"Version", 0, path_);

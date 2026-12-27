@@ -33,8 +33,11 @@ bool FetchLatestRelease(UpdateInfo& out);
 bool DownloadToFile(const std::string& url, const std::wstring& path, std::atomic<int>* progress,
                     std::string& error);
 
-// Swaps PixelMacro.new.exe in place, starts the new app and deletes the old exe.
-bool ApplySameFolderUpdate(const std::wstring& newExePath, std::string& error);
+// Starts an elevated helper copy of this app that replaces the exe (also in
+// Program Files), restarts the app and keeps settings and licence.
+bool ApplyUpdateElevated(const std::wstring& newExePath, std::string& error);
+// Body of the helper (started with --apply-update). 0 = success.
+int RunApplyUpdateHelper(const std::wstring& newExe, const std::wstring& targetExe, unsigned long waitPid);
 bool LaunchDetached(const std::wstring& exePath);
 
 // Update files next to this app, the hidden build and the Downloads folder.

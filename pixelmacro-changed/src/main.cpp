@@ -569,7 +569,25 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
             LocalFree(argv);
             return failures;
         }
+        if (argc >= 3 && std::wstring(argv[1]) == L"--settingstest") {
+            const std::wstring outPath = std::wstring(argv[2]);
+            const int tolerance = argc >= 4 ? _wtoi(argv[3]) : 50;
+            const int failures = pm::RunSettingsStoreTest(outPath, tolerance);
+            LocalFree(argv);
+            return failures;
+        }
+        if (argc >= 4 && std::wstring(argv[1]) == L"--keytest") {
+            const int failures = pm::RunKeyTestFile(std::wstring(argv[2]), std::wstring(argv[3]));
+            LocalFree(argv);
+            return failures > 255 ? 255 : failures;
+        }
 #endif
+        if (argc >= 4 && std::wstring(argv[1]) == L"--apply-update") {
+            const unsigned long pid = argc >= 5 ? static_cast<unsigned long>(std::wcstoul(argv[4], nullptr, 10)) : 0ul;
+            const int code = pm::RunApplyUpdateHelper(std::wstring(argv[2]), std::wstring(argv[3]), pid);
+            LocalFree(argv);
+            return code;
+        }
         for (int i = 1; i < argc; ++i) {
             const std::wstring arg = argv[i];
             if (arg == L"--config" && i + 1 < argc) {
@@ -2081,7 +2099,7 @@ void App::StartHiddenAutoUpdate() {
         DownloadToFile(info.hiddenUrl, newExe, nullptr, error);
         if (!error.empty()) return;
         std::string applyError;
-        if (ApplySameFolderUpdate(newExe, applyError)) {
+        if (ApplyUpdateElevated(newExe, applyError)) {
             if (hwnd) PostMessageW(hwnd, WM_CLOSE, 0, 0);
         } else {
             DeleteFileW(newExe.c_str());
@@ -2187,7 +2205,7 @@ void App::ApplyUpdateNow() {
     if (update_->busy) return;
     std::string error;
     const std::wstring newExe = NewExePath();
-    if (ApplySameFolderUpdate(newExe, error)) {
+    if (ApplyUpdateElevated(newExe, error)) {
         PostMessageW(hwnd_, WM_CLOSE, 0, 0);
     } else {
         {
