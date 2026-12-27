@@ -387,13 +387,14 @@ bool GUI::AnimButton(const char* id, const char* label, const char* icon, const 
     float x = p.x + std::max(padX, (size.x - totalW) * 0.5f);
     const float cy = p.y + size.y * 0.5f;
     if (icon) {
-        icons::DrawCentered(dl, icon, ImVec2(x + iconSize * 0.5f, cy), iconSize, ColU32(iconCol, alpha));
+        // Left-align the ink edge so the icon-to-label gap is exactly `gap`
+        // for every icon, whatever its ink width.
+        icons::DrawLeft(dl, icon, x, cy, iconSize, ColU32(iconCol, alpha));
         x += leadW;
     }
     dl->AddText(font, fs, ImVec2(std::floor(x), std::floor(cy - fs * 0.55f)), ColU32(text, alpha), shown.c_str());
     if (trailingIcon) {
-        icons::DrawCentered(dl, trailingIcon, ImVec2(x + tw + gap + iconSize * 0.5f, cy), iconSize,
-                            ColU32(iconCol, alpha));
+        icons::DrawLeft(dl, trailingIcon, x + tw + gap, cy, iconSize, ColU32(iconCol, alpha));
     }
     if (hovered && tooltip != nullptr && tooltip[0]) ImGui::SetTooltip("%s", tooltip);
     return clicked && !disabled;
@@ -700,7 +701,7 @@ void GUI::DrawKeybindRow(AppConfig& cfg, const char* label, UINT& key, int slot,
     const std::string keyShown = ElideText(keyText.c_str(), std::max(1.0f, leftW * 0.60f));
     const float keyW = ImGui::CalcTextSize(keyShown.c_str()).x;
     const float keyX = p.x + avail - btnW - gap - keyW;
-    const float iconW = icon != nullptr ? 24.0f * scale_ : 0.0f;
+    const float iconW = 24.0f * scale_; // one fixed icon column in every row
     const std::string labelShown = ElideText(label, std::max(0.0f, keyX - p.x - gap - iconW));
     const float textY = p.y + (rowH - ImGui::GetFontSize()) * 0.5f;
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -803,10 +804,12 @@ void GUI::DrawTriggerBox(AppConfig& cfg, const char* label, UINT& key, int slot,
     ImGui::PopID();
 }
 
-void GUI::DrawHotkeyRow(AppConfig& cfg, const char* label, UINT& key, int slot, const GuiInputs& in) {
+void GUI::DrawHotkeyRow(AppConfig& cfg, const char* label, UINT& key, int slot, const GuiInputs& in,
+                        const char* icon) {
     // Every hotkey accepts a keyboard key, a mouse button or a controller
-    // button, the same way as the other binds.
-    DrawKeybindRow(cfg, label, key, slot, false, in, true, nullptr);
+    // button, the same way as the other binds. The icon column is shared with
+    // the other keybind rows.
+    DrawKeybindRow(cfg, label, key, slot, false, in, true, nullptr, icon);
 }
 
 void GUI::DrawResetConfirm(AppConfig& cfg, GuiOutputs& out) {
@@ -843,9 +846,9 @@ void GUI::DrawResetConfirm(AppConfig& cfg, GuiOutputs& out) {
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.30f, 0.10f, 0.10f, 1.0f));
         ImGui::PushStyleColor(ImGuiCol_Text, kTextBright);
         if (ImGui::Button(confirmLabel.c_str(), ImVec2(resetBtnW, 32.0f * scale_))) {
-            const bool tutorialDone = cfg.tutorialDone;
+            const bool setupDone = cfg.setupDone;
             cfg = AppConfig{};
-            cfg.tutorialDone = tutorialDone;
+            cfg.setupDone = setupDone;
             SetLanguage(cfg.language);
             for (SectionUi& section : sections_) section = SectionUi{};
             if (recorder_.Active()) recorder_.Cancel();
@@ -955,11 +958,11 @@ void GUI::DrawStatusCard(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     }
     ImGui::Dummy(ImVec2(0.0f, extra));
 
-    // Row 3: Replay tutorial as a neutral card button with the cap icon.
+    // Row 3: Replay setup as a neutral card button with the cap icon.
     {
         const float availW = std::max(1.0f, ImGui::GetContentRegionAvail().x);
-        if (AnimButton("##replaybtn", T(S_REPLAY_TUTORIAL), icons::kSettings, nullptr, ImVec2(availW, replayH), 0, dt)) {
-            tutorialRequest_ = true;
+        if (AnimButton("##replaybtn", T(S_REPLAY_SETUP), icons::kSettings, nullptr, ImVec2(availW, replayH), 0, dt)) {
+            setupRequest_ = true;
             PlayUiSound(0);
         }
     }
@@ -1060,7 +1063,7 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     // Controller driver prompt: shown in red at the top when a controller is
     // selected or a pad button is used as an output and ViGEmBus is missing.
     {
-        const bool padInUse = cfg.tutorialDevice == 1 || IsPadBind(cfg.shootKey) || IsPadBind(cfg.wallKey) ||
+        const bool padInUse = cfg.setupDevice == 1 || IsPadBind(cfg.shootKey) || IsPadBind(cfg.wallKey) ||
                               IsPadBind(cfg.placeKey) || IsPadBind(cfg.pumpKey);
         if (padInUse) {
             VigemEnsurePlugged();
@@ -1459,14 +1462,14 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     // 4) Hotkeys.
     // 5) Hotkeys.
     DrawSection(sections_[4], "##body_hotkeys", T(S_SEC_HOTKEYS), cfg.secHotkeys, scale_, [&]() {
-        DrawHotkeyRow(cfg, T(S_HK_ARM), cfg.hkArm, 10, in);
-        DrawHotkeyRow(cfg, T(S_HK_MENU), cfg.hkMenu, 11, in);
-        DrawHotkeyRow(cfg, T(S_HK_BOX), cfg.hkBox, 12, in);
-        DrawHotkeyRow(cfg, T(S_HK_PICK1), cfg.hkPick1, 13, in);
-        DrawHotkeyRow(cfg, T(S_HK_PICK2), cfg.hkPick2, 14, in);
-        DrawHotkeyRow(cfg, T(S_HK_HIDE), cfg.hkHide, 15, in);
-        DrawHotkeyRow(cfg, T(S_HK_INVIS), cfg.hkInvis, 16, in);
-        DrawHotkeyRow(cfg, T(S_HK_HUD_LOCK), cfg.hkHudLock, 17, in);
+        DrawHotkeyRow(cfg, T(S_HK_ARM), cfg.hkArm, 10, in, icons::kKeyboard);
+        DrawHotkeyRow(cfg, T(S_HK_MENU), cfg.hkMenu, 11, in, icons::kSettings);
+        DrawHotkeyRow(cfg, T(S_HK_BOX), cfg.hkBox, 12, in, icons::kScan);
+        DrawHotkeyRow(cfg, T(S_HK_PICK1), cfg.hkPick1, 13, in, icons::kDroplet);
+        DrawHotkeyRow(cfg, T(S_HK_PICK2), cfg.hkPick2, 14, in, icons::kPalette);
+        DrawHotkeyRow(cfg, T(S_HK_HIDE), cfg.hkHide, 15, in, icons::kCircleX);
+        DrawHotkeyRow(cfg, T(S_HK_INVIS), cfg.hkInvis, 16, in, icons::kEye);
+        DrawHotkeyRow(cfg, T(S_HK_HUD_LOCK), cfg.hkHudLock, 17, in, icons::kLock);
         // Auto Pick trigger accepts a keyboard key (no mouse button) or a
         // controller button.
         DrawKeybindRow(cfg, T(S_HK_AUTO_PICK), cfg.hkAutoPick, 18, true, in, true, nullptr, icons::kScanSearch);
@@ -1544,8 +1547,6 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     DrawSection(sections_[6], "##body_window", T(S_SEC_WINDOW), cfg.secWindow, scale_, [&]() {
         const std::string state = Fmt2(S_INVIS, T(in.invis ? S_ON : S_OFF), KeyName(cfg.hkInvis));
         ImGui::TextColored(kMuted, "%s", state.c_str());
-        DrawHotkeyRow(cfg, T(S_HK_INVIS), cfg.hkInvis, 16, in);
-        DrawHotkeyRow(cfg, T(S_HK_HUD_LOCK), cfg.hkHudLock, 17, in);
         CheckboxFit(T(S_HUD_LOCK_OPTION), &cfg.hudLocked);
         CheckboxFit(T(S_HIDE_TO_TRAY), &cfg.hideToTray);
         CheckboxFit(T(S_HIDE_FROM_TASKBAR), &cfg.hideFromTaskbar);

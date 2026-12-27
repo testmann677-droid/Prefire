@@ -238,10 +238,34 @@ inline void Sha512(const u8* data, size_t len, u8 out[64]) {
         for (int j = 0; j < 8; ++j) out[i * 8 + j] = (u8)(H[i] >> (56 - 8 * j));
 }
 
+// Strict Ed25519 checks. A signature is rejected when S is not below the
+// group order L, or when R or the public key is not a canonical point encoding.
+// This blocks the well-known signature malleability trick (S + L) and
+// non-canonical encodings; no third-party key can pass either check.
+inline bool ScalarCanonical(const u8* s) {
+    static const u8 L[32] = {0xed,0xd3,0xf5,0x5c,0x1a,0x63,0x12,0x58,0xd6,0x9c,0xf7,0xa2,0xde,0xf9,0xde,0x14,
+                             0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0x10};
+    for (int i = 31; i >= 0; --i) {
+        if (s[i] < L[i]) return true;
+        if (s[i] > L[i]) return false;
+    }
+    return false;
+}
+inline bool PointCanonical(const u8* p) {
+    if (((p[31] & 0x7F) != 0x7F)) return true;
+    for (int i = 30; i >= 1; --i) {
+        if (p[i] != 0xFF) return true;
+    }
+    return p[0] < 0xED;
+}
+
 // Verifies an Ed25519 signature over `msg` with a 32-byte public key.
 inline bool Verify(const u8* msg, size_t msgLen, const u8* sig, const u8* pk) {
     u8 buffer[64 + 256]{};
     if (msgLen > 256) return false;
+    if (!ScalarCanonical(sig + 32)) return false;
+    if (!PointCanonical(pk)) return false;
+    if (!PointCanonical(sig)) return false;
     u8 h[64];
     std::memcpy(buffer, sig, 32);
     std::memcpy(buffer + 32, pk, 32);

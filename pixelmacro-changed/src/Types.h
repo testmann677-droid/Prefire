@@ -101,8 +101,8 @@ inline constexpr UINT kDefaultHkInvis = VK_F4;
 inline constexpr UINT kDefaultHkHudLock = VK_F10;
 inline constexpr UINT kDefaultHkAutoPick = VK_F1; // F1: F11 is fullscreen in game
 
-// Tutorial step fade (seconds). Short on purpose so input is never blocked.
-constexpr float kTutorialStepSeconds = 0.15f;
+// Setup step fade (seconds). Short on purpose so input is never blocked.
+constexpr float kSetupStepSeconds = 0.15f;
 
 // One user-selected target colour. Values are raw sRGB bytes exactly as DXGI
 // delivers them (B8G8R8A8), so no colour-space conversion is applied.
@@ -175,13 +175,13 @@ struct AppConfig {
     int activeBindProfile = 0;
     std::array<BindProfile, kBindProfileCount> bindProfiles{};
     bool bindProfilesReady = false;
-    // Tutorial first question: 0 = keyboard and mouse, 1 = controller.
-    int tutorialDevice = 0;
+    // Setup first question: 0 = keyboard and mouse, 1 = controller.
+    int setupDevice = 0;
     // Setup monitor / refresh answers: monitor 0 = 1080p, 1 = 1440p, 2 = 4K;
     // refresh 0 = below 144 Hz, 1 = 144-150 Hz, 2 = 240 Hz, 3 = 360 Hz.
     int setupMonitor = 0;
     int setupRefresh = 0;
-    bool tutorialDone = false; // setup wizard done
+    bool setupDone = false; // setup wizard done
     // Setup wizard window position. -1 means the default centred position.
     int setupX = -1;
     int setupY = -1;
@@ -434,7 +434,7 @@ inline float AnimApproach(float value, float target, float dt, float durationSec
     return std::max(target, value - step);
 }
 
-// Fade helper for the tutorial step fade: 0 = invisible, 1 = solid.
+// Fade helper for the setup step fade: 0 = invisible, 1 = solid.
 inline float AnimAlpha(float anim) { return std::clamp(anim, 0.0f, 1.0f); }
 
 // Scan rate slider: index 0 = slowest (16 ms), index 15 = fastest (1 ms).
@@ -490,6 +490,10 @@ inline RECT LegacyAnalyzerBox(int vx, int vy, int vw, int vh) {
     return RECT{vx + (vw - aw) / 2, vy + (vh - ah) / 2, vx + (vw - aw) / 2 + aw, vy + (vh - ah) / 2 + ah};
 }
 
+// The Setup wizard opens by itself on a fresh install and after the first key
+// is entered, and never closes until the user finishes or skips it.
+inline bool SetupAutoOpens(const AppConfig& c) { return !c.setupDone; }
+
 inline void ClampConfig(AppConfig& c) {
     c.tolerance = std::clamp(c.tolerance, 0, 255);
     c.missThreshold = std::clamp(c.missThreshold, 1, 10);
@@ -536,7 +540,7 @@ inline void ClampConfig(AppConfig& c) {
     if (!IsBindBindable(c.hkInvis)) c.hkInvis = kDefaultHkInvis;
     if (!IsBindBindable(c.hkHudLock)) c.hkHudLock = kDefaultHkHudLock;
     c.padLayout = std::clamp(c.padLayout, 0, 1);
-    c.tutorialDevice = std::clamp(c.tutorialDevice, 0, 1);
+    c.setupDevice = std::clamp(c.setupDevice, 0, 1);
 
     const int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
     const int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
@@ -618,7 +622,7 @@ inline bool SameSettings(const AppConfig& a, const AppConfig& b) {
            a.panelX == b.panelX && a.panelY == b.panelY &&
            a.language == b.language && a.padLayout == b.padLayout &&
            a.activeBindProfile == b.activeBindProfile &&
-           a.tutorialDevice == b.tutorialDevice && a.tutorialDone == b.tutorialDone &&
+           a.setupDevice == b.setupDevice && a.setupDone == b.setupDone &&
            a.setupMonitor == b.setupMonitor && a.setupRefresh == b.setupRefresh &&
            a.setupX == b.setupX && a.setupY == b.setupY &&
            a.analyzerX == b.analyzerX && a.analyzerY == b.analyzerY &&

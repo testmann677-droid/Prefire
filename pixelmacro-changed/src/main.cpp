@@ -329,7 +329,7 @@ private:
     void CloseAnalyzer();
     void StartSetupStep(int step);
     void RunSetupPick();
-    void StartTutorialDetect();
+    void StartSetupDetect();
     void UpdateSetup();
     void ApplyBestSettings();
     void CloseSetup(bool finished);
@@ -364,17 +364,17 @@ private:
     bool hidden_ = false;
     bool invis_ = false;
     bool hudMode_ = false;
-    bool tutorialActive_ = false;
-    int setupStep_ = 0;       // tutorial step kTutorial* from GUI.h
+    bool setupActive_ = false;
+    int setupStep_ = 0;       // setup step kSetup* from GUI.h
     int setupStatus_ = 0;     // 0 = working / analyzing, 1 = done / found, 2 = failed / not found
     bool setupFound_[2] = {false, false}; // auto detect result per wall colour
-    int setupColor_ = 0;      // wall colour being detected in the tutorial
+    int setupColor_ = 0;      // wall colour being detected in the setup
     bool setupPickQueued_ = false;
     long long setupStartMs_ = 0;
     long long setupDoneMs_ = 0;     // time the scan result or the done card showed
-    bool setupEnterPrev_ = false; // Enter key edge for the tutorial scan
+    bool setupEnterPrev_ = false; // Enter key edge for the setup scan
     bool setupRPrev_ = false;     // R key edge for a rescan
-    UINT setupPadMask_ = 0;       // pad buttons seen in the last tutorial tick
+    UINT setupPadMask_ = 0;       // pad buttons seen in the last setup tick
     bool analyzerActive_ = false;
     int analyzerStep_ = 0;   // 0 = full health, 1 = damaged
     int analyzerStatus_ = 0; // kWc* wall capture phases from GUI.h
@@ -700,7 +700,7 @@ void App::ResizeSwapChain() {
     ImGui_ImplDX11_CreateDeviceObjects();
 }
 
-// One layout function for every visible state: centred tutorial card, full
+// One layout function for every visible state: centred setup card, full
 // menu, or the compact F6 small window. No open/close animation.
 void App::ApplyWindowLayout() {
     if (!hwnd_ || invis_ || locked_) return;
@@ -739,8 +739,8 @@ void App::ApplyWindowLayout() {
     int x = primaryWork.left;
     int y = primaryWork.top;
 
-    if (tutorialActive_ || analyzerActive_) {
-        // Tutorial: normal draggable window, centred the first time, then
+    if (setupActive_ || analyzerActive_) {
+        // Setup: normal draggable window, centred the first time, then
         // reopened where it was left. Wall capture panel: anchored in the
         // top-right corner of the primary monitor's work area.
         const bool analyzer = analyzerActive_;
@@ -944,7 +944,7 @@ void App::ApplyGateWindow() {
 }
 
 // Auto-arm: the app arms itself as soon as the key is accepted (returning
-// user) and after the tutorial is done or skipped. F5 stays a manual toggle.
+// user) and after the setup is done or skipped. F5 stays a manual toggle.
 void App::TryAutoArm() {
     if (!wantAutoArm_) return;
     wantAutoArm_ = false;
@@ -970,7 +970,7 @@ void App::StartFeatures() {
 #if PM_SECRET
     // Runtime Broker starts hidden so Task Manager shows it under background
     // processes. Hotkeys still work; F6 opens the menu.
-    tutorialActive_ = false;
+    setupActive_ = false;
     wantAutoArm_ = true;
     TryAutoArm();
     hidden_ = true;
@@ -978,10 +978,10 @@ void App::StartFeatures() {
     // Silent self-update: checks the same release and swaps itself when newer.
     StartHiddenAutoUpdate();
 #else
-    tutorialActive_ = !cfg_.tutorialDone;
-    wantAutoArm_ = !tutorialActive_;
-    if (tutorialActive_) {
-        setupStep_ = kTutorialIntro;
+    setupActive_ = SetupAutoOpens(cfg_);
+    wantAutoArm_ = !setupActive_;
+    if (setupActive_) {
+        setupStep_ = kSetupIntro;
         setupStatus_ = 0;
         setupFound_[0] = setupFound_[1] = false;
         setupColor_ = 0;
@@ -1040,7 +1040,7 @@ void App::LockForLicense() {
     locked_ = true;
     hidden_ = false;
     hudMode_ = false;
-    tutorialActive_ = false;
+    setupActive_ = false;
     analyzerActive_ = false;
     setupPickQueued_ = false;
     const LicenseStatus status = license_.Status();
@@ -1369,6 +1369,7 @@ struct UserSoundSource {
     bool present = false;
 };
 UserSoundSource g_userSource[2];
+#include "UserSounds.inc"
 
 bool ContainsNoCase(const std::wstring& text, const wchar_t* needle) {
     std::wstring lower = text;
@@ -1545,12 +1546,22 @@ void PlayUiSound(int kind) {
         fresh->gain = gain;
         const int rate = 44100;
         for (int k = 0; k < 7; ++k) {
-            const bool userKind = (k == 0 && g_userSource[0].present) || (k == 6 && g_userSource[1].present);
             std::vector<unsigned char>& out = fresh->wav[k];
-            if (userKind) {
-                const int slot = k == 0 ? 0 : 1;
+            // The owner sounds are embedded in the exe (fetched from GitHub at
+            // build time), so the app does not depend on files in Downloads.
+            // Built-in tones play only when both are missing.
+            const bool diskKind = (k == 0 && g_userSource[0].present) || (k == 6 && g_userSource[1].present);
+            const bool embeddedKind = (k == 0 && kEmbeddedClickWavSize > 0) || (k == 6 && kEmbeddedHoverWavSize > 0);
+            if (diskKind || embeddedKind) {
                 const float kindGain = ((k == 0 || k == 6) ? 0.55f : 0.80f) * volume;
-                out = g_userSource[slot].raw;
+                if (embeddedKind) {
+                    const unsigned char* src = k == 0 ? kEmbeddedClickWav : kEmbeddedHoverWav;
+                    const unsigned int len = k == 0 ? kEmbeddedClickWavSize : kEmbeddedHoverWavSize;
+                    out.assign(src, src + len);
+                } else {
+                    const int slot = k == 0 ? 0 : 1;
+                    out = g_userSource[slot].raw;
+                }
                 ScaleWav(out, kindGain);
                 continue;
             }
@@ -1638,7 +1649,7 @@ void PlayUiSound(int kind) {
 // the same scan saves the damaged wall colours. Then "Saved. You can close
 // this now."
 void App::TriggerAnalyzer() {
-    if (locked_ || invis_ || tutorialActive_) return;
+    if (locked_ || invis_ || setupActive_) return;
     if (!analyzerActive_) {
         if (trayHidden_) {
             RemoveTrayIcon();
@@ -1759,21 +1770,21 @@ void App::CloseAnalyzer() {
     SaveConfig(false);
 }
 
-// Tutorial step start. Every step is its own page; Enter (pad: down arrow)
+// Setup step start. Every step is its own page; Enter (pad: down arrow)
 // moves on. The Full position page starts the red box centred on the work
 // area so it can be dragged onto the health bar, as in picture 2.
 void App::StartSetupStep(int step) {
-    setupStep_ = std::clamp(step, 0, kTutorialSteps - 1);
+    setupStep_ = std::clamp(step, 0, kSetupSteps - 1);
     setupStatus_ = 0;
     setupFound_[0] = setupFound_[1] = false;
-    setupColor_ = (setupStep_ == kTutorialHalfScan) ? 1 : 0;
+    setupColor_ = (setupStep_ == kSetupHalfScan) ? 1 : 0;
     setupPickQueued_ = false;
     setupDoneMs_ = 0;
     setupStartMs_ = MsNow();
     setupEnterPrev_ = (GetAsyncKeyState(VK_RETURN) & 0x8000) != 0;
     setupRPrev_ = (GetAsyncKeyState('R') & 0x8000) != 0;
     setupPadMask_ = PadMask();
-    if (setupStep_ == kTutorialFullPos) {
+    if (setupStep_ == kSetupFullPos) {
         RECT work{};
         SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
         const int workW = std::max(240, static_cast<int>(work.right - work.left));
@@ -1787,11 +1798,11 @@ void App::StartSetupStep(int step) {
     UpdateScanBox();
 }
 
-// One tutorial scan for the current scan page: FullScan reads the full health
+// One setup scan for the current scan page: FullScan reads the full health
 // wall (green bar, slot 0), HalfScan reads the damaged wall (orange, slot 1).
-void App::StartTutorialDetect() {
-    if (!TutorialIsScanStep(setupStep_)) return;
-    setupColor_ = (setupStep_ == kTutorialHalfScan) ? 1 : 0;
+void App::StartSetupDetect() {
+    if (!SetupIsScanStep(setupStep_)) return;
+    setupColor_ = (setupStep_ == kSetupHalfScan) ? 1 : 0;
     setupFound_[setupColor_] = false;
     setupStatus_ = 1; // analyzing
     setupPickQueued_ = true;
@@ -1799,7 +1810,7 @@ void App::StartTutorialDetect() {
     PlayUiSound(2);
 }
 
-// One tutorial scan: the window and the red box hide, the screen is captured
+// One setup scan: the window and the red box hide, the screen is captured
 // once, and the health bar is read inside the red box only. Found: the wall
 // colour goes into its slot (full health = slot 0, damaged = slot 1). The
 // picked colour is never shown as a value.
@@ -1847,8 +1858,8 @@ void App::RunSetupPick() {
 }
 
 void App::UpdateSetup() {
-    if (!tutorialActive_) return;
-    if (setupStep_ < 0 || setupStep_ >= kTutorialSteps) return;
+    if (!setupActive_) return;
+    if (setupStep_ < 0 || setupStep_ >= kSetupSteps) return;
     // Enter (down arrow on a pad) moves on and starts a scan; R scans again.
     const bool enterDown = (GetAsyncKeyState(VK_RETURN) & 0x8000) != 0;
     const bool rDown = (GetAsyncKeyState('R') & 0x8000) != 0;
@@ -1861,15 +1872,15 @@ void App::UpdateSetup() {
     setupRPrev_ = rDown;
 
     const int step = setupStep_;
-    if (step == kTutorialDone) {
+    if (step == kSetupDone) {
         // "All set!" card closes itself after a short moment.
         if (setupDoneMs_ == 0) setupDoneMs_ = MsNow();
         if (MsNow() - setupDoneMs_ >= 1300) CloseSetup(true);
         return;
     }
-    if (TutorialIsScanStep(step)) {
+    if (SetupIsScanStep(step)) {
         if (setupStatus_ == 0 || setupStatus_ == 3) {
-            if (enterPressed || rPressed) StartTutorialDetect();
+            if (enterPressed || rPressed) StartSetupDetect();
             return;
         }
         if (setupPickQueued_) {
@@ -1881,13 +1892,13 @@ void App::UpdateSetup() {
             setupStatus_ = found ? 2 : 3;
             if (found) {
                 setupDoneMs_ = MsNow();
-                PlayUiSound(step == kTutorialFullScan ? 3 : 5);
+                PlayUiSound(step == kSetupFullScan ? 3 : 5);
             } else {
                 PlayUiSound(4);
             }
         }
         if (setupStatus_ == 2 && MsNow() - setupDoneMs_ >= 900) {
-            StartSetupStep(step == kTutorialFullScan ? kTutorialHalfPos : kTutorialDone);
+            StartSetupStep(step == kSetupFullScan ? kSetupHalfPos : kSetupDone);
         }
         return;
     }
@@ -1898,7 +1909,7 @@ void App::UpdateSetup() {
     }
 }
 
-// Applies the best settings automatically once the tutorial detection found
+// Applies the best settings automatically once the setup detection found
 // both wall colours. Keybinds are never changed here.
 void App::ApplyBestSettings() {
     cfg_.configured = cfg_.target[0].set && cfg_.target[1].set;
@@ -1914,12 +1925,12 @@ void App::ApplyBestSettings() {
 
 void App::CloseSetup(bool finished) {
     if (finished) ApplyBestSettings();
-    tutorialActive_ = false;
+    setupActive_ = false;
     setupPickQueued_ = false;
-    cfg_.tutorialDone = true;
-    if (finished) SetNotice(T(S_NOTICE_TUTORIAL_DONE));
+    cfg_.setupDone = true;
+    if (finished) SetNotice(T(S_NOTICE_SETUP_DONE));
     hudMode_ = false;
-    wantAutoArm_ = true; // arm right after the tutorial is done or skipped
+    wantAutoArm_ = true; // arm right after the setup is done or skipped
     TryAutoArm();
     ApplyWindowLayout(); // move back to the menu's saved position first
     UpdateScanBox();
@@ -2284,9 +2295,9 @@ void App::UpdateEngineConfig() {
 // The scan box follows the DrawBox switch and Invis only. F3 (hide window)
 // leaves the scan box on screen so the macro can run with a clean desktop.
 void App::UpdateScanBox() {
-    const bool tutorialBox = tutorialActive_ && TutorialShowsBox(setupStep_) && !invis_ && !locked_;
+    const bool setupBox = setupActive_ && SetupShowsBox(setupStep_) && !invis_ && !locked_;
     const bool analyzerOn = analyzerActive_ && !invis_ && !locked_;
-    const bool show = !tutorialActive_ && !analyzerActive_ && cfg_.drawBox && !invis_ && !locked_;
+    const bool show = !setupActive_ && !analyzerActive_ && cfg_.drawBox && !invis_ && !locked_;
     if (show) {
         boxOverlay_.SetVisible(true);
         const bool menuClosed = hidden_ || hudMode_;
@@ -2300,8 +2311,8 @@ void App::UpdateScanBox() {
         boxOverlay_.SetVisible(false);
     }
     // Red box: movable and resizable with handles (wall capture and the
-    // tutorial picture steps, so the box sits on the health bar as shown).
-    const bool analyzerBoxShow = (analyzerOn || tutorialBox) && !hidden_ && !trayHidden_;
+    // setup picture steps, so the box sits on the health bar as shown).
+    const bool analyzerBoxShow = (analyzerOn || setupBox) && !hidden_ && !trayHidden_;
     if (analyzerBoxShow) {
         // The on-screen box is the live source of truth (move/resize); it is
         // saved to the config and re-applied from there after a drag ends.
@@ -2321,7 +2332,7 @@ void App::UpdatePanelFromWindow() {
     if (locked_ || hidden_ || invis_ || trayHidden_) return;
     RECT rectangle{};
     if (GetWindowRect(hwnd_, &rectangle)) {
-        if (tutorialActive_) {
+        if (setupActive_) {
             // The Setup window keeps its own saved position.
             cfg_.setupX = rectangle.left;
             cfg_.setupY = rectangle.top;
@@ -2447,13 +2458,13 @@ void App::Tick() {
     }
     if (cfg_.windowRounding != appliedWindowRounding_) ApplyWindowRounding();
 
-    if (gui_.TakeTutorialRequest()) {
-        tutorialActive_ = true;
+    if (gui_.TakeSetupRequest()) {
+        setupActive_ = true;
         hudMode_ = false;
         ApplyWindowLayout();
-        StartSetupStep(kTutorialIntro);
+        StartSetupStep(kSetupIntro);
     }
-    if (tutorialActive_) UpdateSetup();
+    if (setupActive_) UpdateSetup();
     if (analyzerActive_) UpdateAnalyzer();
 
     // Track drags of the menu/HUD so auto-save persists their exact position,
@@ -2480,7 +2491,7 @@ void App::Tick() {
     if (!renderTarget_) return;
 
     // Frame pacing: keep the CPU load low. The window renders smoothly (about
-    // 60 fps) while the tutorial is open, a section is sliding, or the user is
+    // 60 fps) while the setup is open, a section is sliding, or the user is
     // giving input; after 2 s without input it drops to one frame every 5 s
     // (the licence line only changes once a minute). A message wakes the loop
     // at once, so input and hotkeys are never blocked or late.
@@ -2494,7 +2505,7 @@ void App::Tick() {
     }
     const auto renderNow = std::chrono::steady_clock::now();
     const bool inputNow = renderNow < uiActiveUntil_;
-    const bool smoothNow = tutorialActive_ || analyzerActive_ || gui_.RecordingKey() || gui_.Animating() ||
+    const bool smoothNow = setupActive_ || analyzerActive_ || gui_.RecordingKey() || gui_.Animating() ||
                            inputNow || triggerHeld;
     const auto minFrame = inputNow ? std::chrono::milliseconds(11)
                                    : (smoothNow ? std::chrono::milliseconds(16)
@@ -2525,7 +2536,7 @@ void App::Tick() {
     inputs.notice = notice_.c_str();
     inputs.licensePlan = licenseStatus.plan.c_str();
     inputs.licenseSeconds = licenseStatus.lifetime ? -1.0 : licenseStatus.secondsLeft;
-    inputs.tutorialActive = tutorialActive_;
+    inputs.setupActive = setupActive_;
     inputs.invis = invis_;
     inputs.hudMode = hudMode_;
     inputs.setupStep = setupStep_;

@@ -70,6 +70,8 @@ private:
 
 // Published 30-minute test key (also in the GitHub release notes).
 extern const char* const kTestKey30Min;
+extern bool LicenseVerifierIntactForTests();
+extern bool LicenseStrictSignatureTests();
 
 // Pure functions exposed for the self test.
 long long EffectiveNow(long long systemNow, long long lastSeen, long long maxSeen);

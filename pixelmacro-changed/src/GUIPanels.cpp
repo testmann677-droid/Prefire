@@ -56,10 +56,10 @@ std::string ElideText(const std::string& text, float maxWidth, ImFont* font = nu
 float gapSmall(float scale) { return 19.0f * scale; }
 } // namespace
 
-// (The tutorial card is drawn in TutorialPanel.cpp.)
+// (The setup card is drawn in SetupPanel.cpp.)
 
 // Guided wall capture (Configure in the Colours section). Same card style as
-// the tutorial. The panel is anchored in the top-right corner by the main app.
+// the setup. The panel is anchored in the top-right corner by the main app.
 // F1 starts the scan, "Analyzing..." shows for about one second, then the
 // result: wall detected and F2 continues, or a failure message where F1
 // retries. Step 2 saves the damaged wall colours and says it is done.
@@ -340,6 +340,7 @@ void GUI::DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     const float baseFs = ImGui::GetStyle().FontSizeBase;
     const float spacingX = ImGui::GetStyle().ItemSpacing.x;
     const float availW = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+    const float hudIcon = 16.0f * scale_;
 
     // Header: larger app title on the left, lock control on the right. The
     // lock icon changes with the state (locked / unlocked) and the keybind
@@ -357,7 +358,7 @@ void GUI::DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         const char* lockKey = KeyName(cfg.hkHudLock).c_str();
         const float lockFs = baseFs * 0.84f;
         const float lockTextW = TextWidthAt(lockKey, font, lockFs);
-        const float lockW = 22.0f * scale_ + lockTextW + 14.0f * scale_;
+        const float lockW = 6.0f * scale_ + hudIcon + 4.0f * scale_ + lockTextW + 8.0f * scale_;
         const float lockX = p0.x + availW - (locked ? 0.0f : closeSize + 4.0f * scale_) - lockW;
         const float lockY = p0.y + (headerH - lockH) * 0.5f;
         ImGui::SetCursorScreenPos(ImVec2(lockX, lockY));
@@ -378,8 +379,9 @@ void GUI::DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         }
         const ImVec4 lockTone = BlendCol(kMuted, kTextBright, lh);
         icons::DrawLeft(dl, locked ? icons::kLock : icons::kUnlock, lockX + 6.0f * scale_, lockY + lockH * 0.5f,
-                        14.0f * scale_, ImGui::GetColorU32(lockTone));
-        dl->AddText(font, lockFs, ImVec2(std::floor(lockX + 24.0f * scale_), std::floor(lockY + (lockH - lockFs) * 0.5f)),
+                        hudIcon, ImGui::GetColorU32(lockTone));
+        dl->AddText(font, lockFs, ImVec2(std::floor(lockX + 6.0f * scale_ + hudIcon + 4.0f * scale_),
+                                         std::floor(lockY + (lockH - lockFs) * 0.5f)),
                     ImGui::GetColorU32(lockTone), lockKey);
         if (lockClick) out.toggleHudLock = true;
 
@@ -405,7 +407,7 @@ void GUI::DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
                                   6.0f * scale_);
             }
             icons::DrawCentered(dl, icons::kX, ImVec2(closeX + closeSize * 0.5f, closeY + closeSize * 0.5f),
-                                15.0f * scale_, ImGui::GetColorU32(BlendCol(kMuted, kTextBright, ch)));
+                                16.0f * scale_, ImGui::GetColorU32(BlendCol(kMuted, kTextBright, ch)));
             if (closeClicked) out.requestExit = true;
         }
         ImGui::SetCursorScreenPos(ImVec2(p0.x, p0.y + headerH + 6.0f * scale_));
@@ -448,9 +450,10 @@ void GUI::DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         const float cy = p.y + rowH * 0.5f;
         const std::string armKey = KeyName(cfg.hkArm);
         const float armKeyW = TextWidthAt(armKey, font, hintFs);
-        icons::DrawLeft(dl, armed ? icons::kStop : icons::kPlay, p.x + 2.0f * scale_, cy, 12.0f * scale_,
+        icons::DrawLeft(dl, armed ? icons::kStop : icons::kPlay, p.x + 2.0f * scale_, cy, hudIcon,
                         ImGui::GetColorU32(kDim));
-        dl->AddText(font, hintFs, ImVec2(std::floor(p.x + 19.0f * scale_), std::floor(cy - hintFs * 0.55f)),
+        dl->AddText(font, hintFs, ImVec2(std::floor(p.x + 2.0f * scale_ + hudIcon + 4.0f * scale_),
+                                         std::floor(cy - hintFs * 0.55f)),
                     ImGui::GetColorU32(kDim), armKey.c_str());
         (void)armKeyW;
         const std::string lockKey = KeyName(cfg.hkHudLock);
@@ -458,7 +461,7 @@ void GUI::DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         const float keyX = p.x + availW - lockKeyW;
         dl->AddText(font, hintFs, ImVec2(std::floor(keyX), std::floor(cy - hintFs * 0.55f)),
                     ImGui::GetColorU32(kDim), lockKey.c_str());
-        icons::DrawLeft(dl, locked ? icons::kLock : icons::kUnlock, keyX - 18.0f * scale_, cy, 12.0f * scale_,
+        icons::DrawLeft(dl, locked ? icons::kLock : icons::kUnlock, keyX - hudIcon - 4.0f * scale_, cy, hudIcon,
                         ImGui::GetColorU32(kDim));
         ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + rowH + 7.0f * scale_));
     }
@@ -511,28 +514,28 @@ void GUI::Draw(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     ImGuiIO& io = ImGui::GetIO();
     ImGui::SetNextWindowPos(ImVec2(0, 0));
     ImGui::SetNextWindowSize(io.DisplaySize);
-    const bool hud = in.hudMode && !in.tutorialActive;
+    const bool hud = in.hudMode && !in.setupActive;
     const float pad = hud ? 8.0f * scale_ : 16.0f * scale_;
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, hud ? pad : 12.0f * scale_));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
 
-    // The tutorial window is resized to the card by the main loop. If a very
+    // The setup window is resized to the card by the main loop. If a very
     // short screen clamps that height, allow the outer window to scroll so the
     // footer buttons are still reachable instead of being clipped.
     ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
                              ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
                              ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus;
-    if (!in.tutorialActive && !in.analyzerActive)
+    if (!in.setupActive && !in.analyzerActive)
         flags |= ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
     ImGui::Begin("##overlay", nullptr, flags);
     if (in.analyzerActive) {
-        tutorialWasActive_ = false;
+        setupWasActive_ = false;
         DrawAnalyzer(cfg, in, out);
-    } else if (in.tutorialActive) {
-        tutorialWasActive_ = true;
+    } else if (in.setupActive) {
+        setupWasActive_ = true;
         DrawSetup(cfg, in, out);
     } else {
-        tutorialWasActive_ = false;
+        setupWasActive_ = false;
         if (in.hudMode) {
             DrawHud(cfg, in, out);
         } else {

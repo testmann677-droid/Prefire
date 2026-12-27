@@ -141,7 +141,7 @@ bool ConfigManager::Load(AppConfig& cfg) const {
 
     const int settingsVersion = ReadInt(L"General", L"Version", 0, path_);
     loaded.configured = ReadInt(L"General", L"Configured", 0, path_) != 0;
-    loaded.tutorialDone = ReadInt(L"General", L"TutorialDone", 0, path_) != 0;
+    loaded.setupDone = ReadInt(L"General", L"SetupDone", ReadInt(L"General", L"TutorialDone", 0, path_), path_) != 0;
     loaded.language = static_cast<Lang>(ReadInt(L"General", L"Language", 0, path_));
 
     loaded.tolerance = ReadInt(L"Targets", L"Tolerance", kDefaultTolerance, path_);
@@ -279,7 +279,7 @@ bool ConfigManager::Load(AppConfig& cfg) const {
     // controller button. Older files only hold a keyboard key.
     loaded.hkAutoPick = ReadAutoPickBind(L"Hotkeys", L"AutoPick", kDefaultHkAutoPick, path_);
     loaded.padLayout = std::clamp(ReadInt(L"Controller", L"Layout", 0, path_), 0, 1);
-    loaded.tutorialDevice = std::clamp(ReadInt(L"Ui", L"TutorialDevice", 0, path_), 0, 1);
+    loaded.setupDevice = std::clamp(ReadInt(L"Ui", L"SetupDevice", ReadInt(L"Ui", L"TutorialDevice", 0, path_), path_), 0, 1);
     const wchar_t* bindSections[kBindProfileCount] = {L"BindsKBM", L"BindsPS5", L"BindsXbox"};
     const wchar_t* bindKeys[kBindProfileSlots] = {
         L"ShootKey", L"WallKey", L"PlaceKey", L"PumpKey", L"StairKey", L"ConeKey", L"FloorKey",
@@ -337,7 +337,7 @@ bool ConfigManager::Save(const AppConfig& cfg, std::string& error) const {
 
     WritePrivateProfileStringW(L"General", L"Version", L"5", temp.c_str());
     writeInt(L"General", L"Configured", state.configured ? 1 : 0);
-    writeInt(L"General", L"TutorialDone", state.tutorialDone ? 1 : 0);
+    writeInt(L"General", L"SetupDone", state.setupDone ? 1 : 0);
     writeInt(L"General", L"Language", static_cast<int>(state.language));
 
     WritePrivateProfileStringW(L"Targets", L"Color1", color1, temp.c_str());
@@ -417,7 +417,7 @@ bool ConfigManager::Save(const AppConfig& cfg, std::string& error) const {
     writeInt(L"Ui", L"SecContent", state.secContent ? 1 : 0);
     writeInt(L"Ui", L"UpdateChoice", state.updateChoice);
     writeInt(L"Ui", L"InstallHidden", state.installHidden ? 1 : 0);
-    writeInt(L"Ui", L"TutorialDevice", state.tutorialDevice);
+    writeInt(L"Ui", L"SetupDevice", state.setupDevice);
     writeInt(L"Controller", L"Layout", state.padLayout);
     writeInt(L"Controller", L"ActiveProfile", state.activeBindProfile);
     writeInt(L"Controller", L"ProfilesVersion", 1);

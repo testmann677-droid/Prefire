@@ -1,7 +1,7 @@
 #pragma once
 
 #include "KeyUtils.h"
-#include "TutorialImages.h"
+#include "SetupImages.h"
 #include "Types.h"
 #include <windows.h>
 #include <atomic>
@@ -38,10 +38,10 @@ struct GuiInputs {
     const char* notice = "";
     const char* licensePlan = "";
     double licenseSeconds = -1.0; // negative means lifetime
-    bool tutorialActive = false;
+    bool setupActive = false;
     bool invis = false;
     bool hudMode = false;
-    int setupStep = 0;   // tutorial step 0..5 (see kTutorial* constants)
+    int setupStep = 0;   // setup step 0..5 (see kSetup* constants)
     int setupStatus = 0; // 0 = waiting for Enter, 1 = analyzing, 2 = done, 3 = not found
     bool analyzerActive = false;
     int analyzerStatus = 0; // kWc* wall capture phases below
@@ -104,7 +104,7 @@ inline bool AnalyzerContinue(int& status) {
 
 inline bool AnalyzerCanContinue(int status) { return status == kWcDetected; }
 
-// Tutorial steps. Every page is its own message and Enter (pad: down arrow)
+// Setup steps. Every page is its own message and Enter (pad: down arrow)
 // moves on. The scan pages read the health bar inside the red box.
 //  Intro:     congratulations card with the key time left.
 //  Language:  seven languages.
@@ -116,21 +116,21 @@ inline bool AnalyzerCanContinue(int status) { return status == kWcDetected; }
 //  HalfScan:  press Enter to scan the damaged wall.
 //  Done:      "All set!", applies the settings and closes.
 // setupStatus: 0 = waiting for Enter, 1 = analyzing, 2 = done, 3 = not found.
-constexpr int kTutorialIntro = 0;
-constexpr int kTutorialLanguage = 1;
-constexpr int kTutorialDisplay = 2; // monitor resolution and refresh rate
-constexpr int kTutorialKeybinds = 3;
-constexpr int kTutorialBuild = 4;
-constexpr int kTutorialFullPos = 5;
-constexpr int kTutorialFullScan = 6;
-constexpr int kTutorialHalfPos = 7;
-constexpr int kTutorialHalfScan = 8;
-constexpr int kTutorialDone = 9;
-constexpr int kTutorialSteps = 10;
+constexpr int kSetupIntro = 0;
+constexpr int kSetupLanguage = 1;
+constexpr int kSetupDisplay = 2; // monitor resolution and refresh rate
+constexpr int kSetupKeybinds = 3;
+constexpr int kSetupBuild = 4;
+constexpr int kSetupFullPos = 5;
+constexpr int kSetupFullScan = 6;
+constexpr int kSetupHalfPos = 7;
+constexpr int kSetupHalfScan = 8;
+constexpr int kSetupDone = 9;
+constexpr int kSetupSteps = 10;
 
-inline bool TutorialIsScanStep(int step) { return step == kTutorialFullScan || step == kTutorialHalfScan; }
-inline bool TutorialIsPositionStep(int step) { return step == kTutorialFullPos || step == kTutorialHalfPos; }
-inline bool TutorialShowsBox(int step) { return TutorialIsPositionStep(step) || TutorialIsScanStep(step); }
+inline bool SetupIsScanStep(int step) { return step == kSetupFullScan || step == kSetupHalfScan; }
+inline bool SetupIsPositionStep(int step) { return step == kSetupFullPos || step == kSetupHalfPos; }
+inline bool SetupShowsBox(int step) { return SetupIsPositionStep(step) || SetupIsScanStep(step); }
 
 // Short built-in UI sounds (defined in main.cpp): 0 tap/click, 1 next ding,
 // 2 scan blip, 3 success ding, 4 not found, 5 finish jingle, 6 soft hover.
@@ -195,9 +195,9 @@ public:
         }
         return false;
     }
-    bool TakeTutorialRequest() {
-        const bool value = tutorialRequest_;
-        tutorialRequest_ = false;
+    bool TakeSetupRequest() {
+        const bool value = setupRequest_;
+        setupRequest_ = false;
         return value;
     }
 
@@ -222,7 +222,8 @@ private:
                         const char* icon = nullptr);
     void DrawTriggerBox(AppConfig& cfg, const char* label, UINT& key, int slot, float width,
                         const GuiInputs& in);
-    void DrawHotkeyRow(AppConfig& cfg, const char* label, UINT& key, int slot, const GuiInputs& in);
+    void DrawHotkeyRow(AppConfig& cfg, const char* label, UINT& key, int slot, const GuiInputs& in,
+                        const char* icon = nullptr);
     void PollRecorder(AppConfig& cfg, const GuiInputs& in);
     void AcceptBind(AppConfig& cfg, UINT captured);
     void DrawResetConfirm(AppConfig& cfg, GuiOutputs& out);
@@ -248,13 +249,13 @@ private:
     RECT resizeStartRect_{};
     char keyInput_[64] = {};
     bool keyFocus_ = true;
-    bool tutorialWasActive_ = false;
+    bool setupWasActive_ = false;
     bool resetPopupRequested_ = false;
-    bool tutorialRequest_ = false;
+    bool setupRequest_ = false;
     float listContentH_ = 0.0f;
-    // Tutorial card state: the three embedded pictures, the smooth progress
+    // Setup card state: the three embedded pictures, the smooth progress
     // bar and the short slide/fade when the step changes.
-    TutorialImages images_;
+    SetupImages images_;
     float setupBar_ = 0.0f;
     int setupShownStep_ = -1;
     double setupStepStart_ = 0.0;

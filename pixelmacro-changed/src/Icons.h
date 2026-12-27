@@ -116,6 +116,11 @@ inline ImVec2 Measure(const char* icon, float size) {
 // Draws an icon with its ink box top-left at pos.
 inline void Draw(ImDrawList* dl, const char* icon, const ImVec2& pos, float size, ImU32 col) {
     if (dl == nullptr || icon == nullptr) return;
+    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    if (InkBox(icon, size, x0, y0, x1, y1)) {
+        dl->AddText(nullptr, size, ImVec2(std::floor(pos.x - x0), std::floor(pos.y - y0)), col, icon);
+        return;
+    }
     dl->AddText(nullptr, size, ImVec2(std::floor(pos.x), std::floor(pos.y)), col, icon);
 }
 

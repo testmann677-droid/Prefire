@@ -84,7 +84,7 @@ $title = 'PixelMacro v1.7.16'
 $notes = @"
 PixelMacro v1.7.16
 
-Test key (one key, 30 minutes): 3R0DS-D5K0H-3C6MA-3KKWB-ACHKS-Q3Z12-1D1TA-3WAN2-TKCNZ-MJSFW-HMYAS-PBB8H-P2PXR-7EV4N-20B6E-C4HH8-AQSFH-EKMX7-ESMWF-R5A7M-VPTDB-BKGR
+Test key: see TEST KEY.txt in the repo root.
 
 Changes (EN):
 - Setup: Tutorial is renamed Setup. After a key is entered Setup opens with one extra page for your monitor (1080p, 1440p, 4K) and refresh rate. Below 144 Hz sets a 200 Hz scan rate (5 ms); 144-150 Hz and 360 Hz set 500 Hz (2 ms). The default scan box grows with the monitor choice.
@@ -176,3 +176,4 @@ git config user.email 'release-bot@users.noreply.github.com'
 git add pixelmacro-changed tools
 git commit -m 'v1.7.16 source and release pipeline' || echo 'no source changes'
 git push origin HEAD:main
+

@@ -5,7 +5,10 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <array>
+#include <atomic>
+#include <cstring>
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
@@ -26,6 +29,45 @@ namespace {
 constexpr std::uint8_t kPublicKey[32] = {
     0x10, 0x54, 0xbb, 0xc9, 0x81, 0xf2, 0x96, 0x8c, 0x59, 0xbb, 0x02, 0x1e, 0x64, 0x46, 0xda, 0x15,
     0xb4, 0x3c, 0xf8, 0x57, 0x77, 0x5d, 0x01, 0x63, 0xdd, 0x90, 0xd0, 0x86, 0x5b, 0x80, 0xea, 0x9d};
+
+// --- Integrity of the embedded verifier ------------------------------------
+// The app never trusts a patched or swapped public key. On every key check it
+// first proves that the verifier and the embedded key are the original ones:
+//  * SHA-512 of the embedded public key must match the pinned 128-bit digest;
+//  * the published test key signature must verify with that key (this fails if
+//    the public key was swapped for the attacker's key);
+//  * the same signature with one flipped byte and the payload with one flipped
+//    byte must both be rejected (this fails if Verify() was patched to always
+//    return true or if the signature check was removed).
+// A local binary can still be patched at a lower level; this check makes a
+// single key swap or a single "return true" edit fail closed instead.
+constexpr std::uint8_t kPublicKeyDigest[16] = {0x79, 0x6a, 0x0b, 0x15, 0xd1, 0x0f, 0xb8, 0x99, 0x50, 0xca, 0x50, 0x90, 0x1c, 0x11, 0x32, 0xad};
+constexpr std::uint8_t kKnownPayload[4] = {0x1e, 0x00, 0xdc, 0xb4};
+constexpr std::uint8_t kKnownSignature[64] = {0xb3, 0x04, 0x46, 0xc3, 0x51, 0x43, 0x9c, 0xf8, 0xb5, 0x32, 0x33, 0xcd, 0xc7, 0xf0, 0x88, 0x2d, 0x0e, 0x94, 0x3e, 0x2a, 0xa2, 0xd4, 0xd9, 0x5f, 0xd2, 0x59, 0x7f, 0x23, 0x4f, 0x2b, 0x36, 0x5a, 0xd1, 0x1b, 0x0a, 0xdd, 0xc1, 0xdd, 0xb2, 0x54, 0x40, 0x59, 0x9c, 0xc2, 0x46, 0x28, 0x55, 0xf2, 0xf8, 0xba, 0x74, 0xe9, 0xdd, 0x9a, 0x71, 0xf8, 0x2a, 0x8f, 0x4d, 0xdb, 0x4d, 0x5a, 0xe7, 0x0c};
+
+bool VerifierSelfCheckRaw() {
+    std::uint8_t h[64];
+    ed::Sha512(kPublicKey, 32, h);
+    if (std::memcmp(h, kPublicKeyDigest, 16) != 0) return false;
+    if (!ed::Verify(kKnownPayload, 4, kKnownSignature, kPublicKey)) return false;
+    std::uint8_t badSig[64];
+    std::memcpy(badSig, kKnownSignature, 64);
+    badSig[10] ^= 0x01;
+    if (ed::Verify(kKnownPayload, 4, badSig, kPublicKey)) return false;
+    std::uint8_t badPayload[4] = {kKnownPayload[0] ^ 0x01, kKnownPayload[1], kKnownPayload[2], kKnownPayload[3]};
+    if (ed::Verify(badPayload, 4, kKnownSignature, kPublicKey)) return false;
+    return true;
+}
+
+bool VerifierSelfCheck() {
+    static std::atomic<int> cache{-1};
+    int value = cache.load(std::memory_order_relaxed);
+    if (value < 0) {
+        value = VerifierSelfCheckRaw() ? 1 : 0;
+        cache.store(value, std::memory_order_relaxed);
+    }
+    return value == 1;
+}
 
 // Crockford base32 (no I, L, O, U so keys never read as words or numbers).
 constexpr const char* kAlphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -160,6 +202,10 @@ bool DecodeSignedKey(const std::string& normalized, int& minutes, std::string& e
     raw.resize(68);
     const std::uint8_t* payload = raw.data();
     const std::uint8_t* signature = raw.data() + 4;
+    if (!VerifierSelfCheck()) {
+        error = "verifier";
+        return false;
+    }
     if (!ed::Verify(payload, 4, signature, kPublicKey)) {
         error = "signature";
         return false;
@@ -230,7 +276,39 @@ std::string ComputeKeyHash(const std::string& normalized) {
     return HexUpper(bytes, 16);
 }
 
+bool LicenseVerifierIntactForTests() { return VerifierSelfCheckRaw(); }
+
+// Strictness checks for the self test: a one-byte-wrong key, a non-canonical
+// point and the malleable S + L variant must all be rejected.
+bool LicenseStrictSignatureTests() {
+    if (!ed::Verify(kKnownPayload, 4, kKnownSignature, kPublicKey)) return false;
+    std::uint8_t wrongKey[32];
+    std::memcpy(wrongKey, kPublicKey, 32);
+    wrongKey[0] ^= 0x01;
+    if (ed::Verify(kKnownPayload, 4, kKnownSignature, wrongKey)) return false;
+    std::uint8_t nonCanonical[32];
+    for (int i = 0; i < 31; ++i) nonCanonical[i] = 0xFF;
+    nonCanonical[31] = 0x7F;
+    if (ed::PointCanonical(nonCanonical)) return false;
+    if (ed::ScalarCanonical(nonCanonical)) return false;
+    // S + L (little-endian add of the group order L to the last 32 bytes).
+    static const std::uint8_t L[32] = {0xed,0xd3,0xf5,0x5c,0x1a,0x63,0x12,0x58,0xd6,0x9c,0xf7,0xa2,0xde,0xf9,0xde,0x14,
+                                       0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0x10};
+    std::uint8_t malleable[64];
+    std::memcpy(malleable, kKnownSignature, 64);
+    unsigned carry = 0;
+    for (int i = 0; i < 32; ++i) {
+        const unsigned sum = static_cast<unsigned>(malleable[32 + i]) + L[i] + carry;
+        malleable[32 + i] = static_cast<std::uint8_t>(sum & 0xFF);
+        carry = sum >> 8;
+    }
+    if (ed::ScalarCanonical(malleable + 32)) return false;
+    if (ed::Verify(kKnownPayload, 4, malleable, kPublicKey)) return false;
+    return true;
+}
+
 bool License::ValidateKey(const std::string& raw, int& seconds, std::string& plan) {
+    if (!VerifierSelfCheck()) return false;
     const std::string normalized = NormalizeKey(raw);
     if (normalized.size() != static_cast<size_t>(kKeyTextLen)) return false;
     int minutes = 0;
@@ -337,7 +415,12 @@ void License::Load() {
         (fileRecord.present && !fileRecord.valid) || (regRecord.present && !regRecord.valid);
     Record chosen;
     if (fileRecord.valid && regRecord.valid) {
+        // Both copies are genuine. Keep the strictest values, so editing one
+        // copy (a later start or an older maxSeen) cannot extend a key.
         chosen = fileRecord.maxSeen >= regRecord.maxSeen ? fileRecord : regRecord;
+        chosen.start = std::min(fileRecord.start, regRecord.start);
+        chosen.lastSeen = std::max(fileRecord.lastSeen, regRecord.lastSeen);
+        chosen.maxSeen = std::max(fileRecord.maxSeen, regRecord.maxSeen);
     } else if (fileRecord.valid) {
         chosen = fileRecord;
     } else if (regRecord.valid) {
@@ -405,6 +488,11 @@ bool License::Activate(const std::string& raw, std::string& errorCode) {
         return false;
     }
 
+    // Entering the same key again never restarts its clock.
+    if (haveRecord_ && record_.valid && record_.key == normalized && record_.start > 0) {
+        Heartbeat();
+        return true;
+    }
     const long long now = static_cast<long long>(std::time(nullptr));
     Record record;
     record.present = true;
@@ -432,12 +520,17 @@ LicenseStatus License::Status() const {
 
     int seconds = 0;
     std::string plan;
-    if (!ValidateKey(record_.key, seconds, plan)) {
+    if (!ValidateKey(record_.key, seconds, plan) || !VerifierSelfCheck()) {
         status.state = LicenseState::Tampered;
         return status;
     }
 
     const long long systemNow = static_cast<long long>(std::time(nullptr));
+    // A start time in the future can only come from an edited store file.
+    if (record_.start > systemNow + kRollbackToleranceSec) {
+        status.state = LicenseState::Tampered;
+        return status;
+    }
     const long long effective = EffectiveNow(systemNow, record_.lastSeen, record_.maxSeen);
     status.key = MaskKey(NormalizeKey(record_.key));
     status.plan = plan;
