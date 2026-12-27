@@ -447,9 +447,7 @@ private:
 namespace {
 
 LRESULT CALLBACK OverlayWndProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
-    // The window carries WS_CAPTION | WS_THICKFRAME only so DWM treats it as
-    // a framed top-level window and rounds its corners smoothly. The client
-    // area still covers the whole window, so no system frame is visible.
+    // No system frame styles are used, so there is no non-client area to paint.
     if (message == WM_NCCALCSIZE && wParam) return 0;
     // Allow programmatic sizes larger than the monitor (UI audit captures a
     // 1280x760 window on a smaller test desktop). The resize grip still caps
@@ -488,10 +486,11 @@ int Run(HINSTANCE instance) {
     if (!RegisterClassExW(&windowClass)) return 1;
 
     const DWORD exStyle = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT;
-    // WS_THICKFRAME | WS_CAPTION give DWM the frame styles it asks for before
-    // it will round a window smoothly; WM_NCCALCSIZE and WM_NCHITTEST below
-    // remove the system frame itself.
-    const DWORD style = WS_POPUP | WS_THICKFRAME | WS_CAPTION;
+    // Plain pop-up window: no system frame, so Windows never paints its own
+    // resize grip or caption dots. DWM still rounds the corners through the
+    // corner preference set in ApplyWindowRounding. Resizing and dragging are
+    // done by the app itself (invisible edge zones and the top bar).
+    const DWORD style = WS_POPUP;
     HWND window = CreateWindowExW(exStyle, kWindowClass, kWindowTitle, style, 16, 16, 420, 180,
                                   nullptr, nullptr, instance, nullptr);
     if (!window) return 1;
@@ -2341,12 +2340,17 @@ void App::UpdatePanelFromWindow() {
             cfg_.analyzerX = rectangle.left;
             cfg_.analyzerY = rectangle.top;
         } else if (hudMode_) {
-            // The HUD keeps its own saved position.
+            // The HUD keeps its own saved position and size.
             cfg_.hudX = rectangle.left;
             cfg_.hudY = rectangle.top;
+            cfg_.hudW = std::max(1L, rectangle.right - rectangle.left);
+            cfg_.hudH = std::max(1L, rectangle.bottom - rectangle.top);
         } else {
+            // The menu keeps its own saved position and size.
             cfg_.panelX = rectangle.left;
             cfg_.panelY = rectangle.top;
+            cfg_.panelW = std::max(1L, rectangle.right - rectangle.left);
+            cfg_.panelH = std::max(1L, rectangle.bottom - rectangle.top);
         }
     }
 }

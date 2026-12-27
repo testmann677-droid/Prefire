@@ -977,31 +977,79 @@ void GUI::DrawResizeGrip(AppConfig& cfg, const GuiInputs& in, bool hud) {
     if (hud && cfg.hudLocked) return;
     if (!ImGui::IsMouseDown(0)) resizeDragging_ = false;
 
-    const float grip = 18.0f * scale_;
     const ImVec2 wp = ImGui::GetWindowPos();
     const ImVec2 ws = ImGui::GetWindowSize();
-    const ImVec2 gp(wp.x + ws.x - grip, wp.y + ws.y - grip);
-    ImGui::SetCursorScreenPos(gp);
-    ImGui::PushID(hud ? "##hud_resize" : "##menu_resize");
-    ImGui::InvisibleButton("##grip", ImVec2(grip, grip));
-    const bool hovered = ImGui::IsItemHovered();
-    const bool active = ImGui::IsItemActive();
-    if (ImGui::IsItemActivated()) {
-        GetCursorPos(&resizeCursor_);
-        resizeHud_ = hud;
-        resizeDragging_ = GetWindowRect(in.hwnd, &resizeStartRect_) != 0;
+    const float grip = 18.0f * scale_;
+    const float edge = 6.0f * scale_;
+    const float corner = 16.0f * scale_;
+    const float cornerHud = 16.0f * scale_;
+
+    // Invisible resize zones. The HUD has one visible corner grip; the menu
+    // has no visible grip at all, only eight invisible edge and corner zones
+    // so it can still be resized by dragging any edge or corner.
+    struct Zone {
+        const char* id;
+        float x0, y0, x1, y1;
+        int dir;
+        const char* cursorId;
+    };
+    Zone zones[8];
+    int zoneCount = 0;
+    if (hud) {
+        zones[zoneCount++] = {"##grip", ws.x - grip, ws.y - grip, ws.x, ws.y, 2 | 8, "br"};
+    } else {
+        zones[zoneCount++] = {"##rz_l", 0.0f, corner, edge, ws.y - corner, 1, "l"};
+        zones[zoneCount++] = {"##rz_r", ws.x - edge, corner, ws.x, ws.y - corner, 2, "r"};
+        zones[zoneCount++] = {"##rz_t", corner, 0.0f, ws.x - corner, edge, 4, "t"};
+        zones[zoneCount++] = {"##rz_b", corner, ws.y - edge, ws.x - corner, ws.y, 8, "b"};
+        zones[zoneCount++] = {"##rz_tl", 0.0f, 0.0f, corner, edge, 1 | 4, "tl"};
+        zones[zoneCount++] = {"##rz_tr", ws.x - corner, 0.0f, ws.x, edge, 2 | 4, "tr"};
+        zones[zoneCount++] = {"##rz_bl", 0.0f, ws.y - edge, corner, ws.y, 1 | 8, "bl"};
+        zones[zoneCount++] = {"##rz_br", ws.x - corner, ws.y - edge, ws.x, ws.y, 2 | 8, "br"};
+        (void)cornerHud;
     }
-    if (resizeDragging_ && active && ImGui::IsMouseDown(0)) {
+
+    bool anyActive = false;
+    ImGui::PushID(hud ? "##hud_resize" : "##menu_resize");
+    for (int i = 0; i < zoneCount; ++i) {
+        const Zone& z = zones[i];
+        ImGui::SetCursorScreenPos(ImVec2(wp.x + z.x0, wp.y + z.y0));
+        ImGui::SetNextItemAllowOverlap();
+        ImGui::PushID(z.id);
+        ImGui::InvisibleButton(z.id, ImVec2(std::max(1.0f, z.x1 - z.x0), std::max(1.0f, z.y1 - z.y0)));
+        const bool hovered = ImGui::IsItemHovered();
+        const bool active = ImGui::IsItemActive();
+        if (active) anyActive = true;
+        if (hovered || active) {
+            const int d = z.dir;
+            ImGuiMouseCursor cur = ImGuiMouseCursor_ResizeNWSE;
+            if (d == 1 || d == 2) cur = ImGuiMouseCursor_ResizeEW;
+            else if (d == 4 || d == 8) cur = ImGuiMouseCursor_ResizeNS;
+            else if (d == 5 || d == 10) cur = ImGuiMouseCursor_ResizeNWSE;
+            else if (d == 6 || d == 9) cur = ImGuiMouseCursor_ResizeNESW;
+            ImGui::SetMouseCursor(cur);
+        }
+        if (ImGui::IsItemActivated()) {
+            GetCursorPos(&resizeCursor_);
+            resizeHud_ = hud;
+            resizeEdge_ = z.dir;
+            resizeDragging_ = GetWindowRect(in.hwnd, &resizeStartRect_) != 0;
+        }
+        ImGui::PopID();
+    }
+    ImGui::PopID();
+
+    if (resizeDragging_ && ImGui::IsMouseDown(0)) {
         POINT cursor{};
         GetCursorPos(&cursor);
         const int dx = cursor.x - resizeCursor_.x;
         const int dy = cursor.y - resizeCursor_.y;
         const int startW = static_cast<int>(resizeStartRect_.right - resizeStartRect_.left);
         const int startH = static_cast<int>(resizeStartRect_.bottom - resizeStartRect_.top);
-        const int minW = hud ? std::max<int>(kMinHudW, static_cast<int>(std::lround(kMinHudW * scale_)))
-                             : std::max<int>(kMinPanelW, static_cast<int>(std::lround(kMinPanelW * scale_)));
-        const int minH = hud ? std::max<int>(kMinHudH, static_cast<int>(std::lround(kMinHudH * scale_)))
-                             : std::max<int>(kMinPanelH, static_cast<int>(std::lround(kMinPanelH * scale_)));
+        const int minW = resizeHud_ ? std::max<int>(kMinHudW, static_cast<int>(std::lround(kMinHudW * scale_)))
+                                    : std::max<int>(kMinPanelW, static_cast<int>(std::lround(kMinPanelW * scale_)));
+        const int minH = resizeHud_ ? std::max<int>(kMinHudH, static_cast<int>(std::lround(kMinHudH * scale_)))
+                                    : std::max<int>(kMinPanelH, static_cast<int>(std::lround(kMinPanelH * scale_)));
         // Use the work area of the monitor that holds this window so resizing
         // works on a second monitor (including negative coordinates).
         RECT work{};
@@ -1013,30 +1061,45 @@ void GUI::DrawResizeGrip(AppConfig& cfg, const GuiInputs& in, bool hud) {
         } else {
             SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
         }
-        const int maxW = std::max(minW, static_cast<int>(work.right - resizeStartRect_.left));
-        const int maxH = std::max(minH, static_cast<int>(work.bottom - resizeStartRect_.top));
-        const int newW = std::clamp(startW + dx, minW, maxW);
-        const int newH = std::clamp(startH + dy, minH, maxH);
-        SetWindowPos(in.hwnd, HWND_TOPMOST, resizeStartRect_.left, resizeStartRect_.top, newW, newH,
-                     SWP_NOACTIVATE | SWP_NOOWNERZORDER);
-        if (resizeHud_) {
-            cfg.hudW = newW;
-            cfg.hudH = newH;
-        } else {
-            cfg.panelW = newW;
-            cfg.panelH = newH;
+        int left = resizeStartRect_.left;
+        int top = resizeStartRect_.top;
+        int right = resizeStartRect_.right;
+        int bottom = resizeStartRect_.bottom;
+        if (resizeEdge_ & 1) left = std::clamp(left + dx, static_cast<int>(work.left), right - minW);
+        if (resizeEdge_ & 2) right = std::clamp(right + dx, left + minW, static_cast<int>(work.right));
+        if (resizeEdge_ & 4) top = std::clamp(top + dy, static_cast<int>(work.top), bottom - minH);
+        if (resizeEdge_ & 8) bottom = std::clamp(bottom + dy, top + minH, static_cast<int>(work.bottom));
+        if (!(resizeEdge_ & 1) && !(resizeEdge_ & 2)) { left = resizeStartRect_.left; right = resizeStartRect_.right; }
+        if (!(resizeEdge_ & 4) && !(resizeEdge_ & 8)) { top = resizeStartRect_.top; bottom = resizeStartRect_.bottom; }
+        const int newW = std::max(1, right - left);
+        const int newH = std::max(1, bottom - top);
+        if (newW != startW || newH != startH || left != resizeStartRect_.left || top != resizeStartRect_.top) {
+            SetWindowPos(in.hwnd, HWND_TOPMOST, left, top, newW, newH, SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+            if (resizeHud_) {
+                cfg.hudW = newW;
+                cfg.hudH = newH;
+                cfg.hudX = left;
+                cfg.hudY = top;
+            } else {
+                cfg.panelW = newW;
+                cfg.panelH = newH;
+                cfg.panelX = left;
+                cfg.panelY = top;
+            }
         }
     }
-    if (!active) resizeDragging_ = false;
+    if (!anyActive && !ImGui::IsMouseDown(0)) resizeDragging_ = false;
 
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    const ImU32 col = ImGui::GetColorU32(hovered || active ? kBorderHi : kMuted);
-    const ImVec2 br(wp.x + ws.x - 4.0f * scale_, wp.y + ws.y - 4.0f * scale_);
-    for (int i = 0; i < 3; ++i) {
-        const float off = static_cast<float>(i + 1) * 4.0f * scale_;
-        dl->AddLine(ImVec2(br.x - off, br.y), ImVec2(br.x, br.y - off), col, 1.3f * scale_);
+    // Only the HUD keeps the small visual corner lines. The menu shows none.
+    if (hud) {
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const ImU32 col = ImGui::GetColorU32(resizeDragging_ ? kBorderHi : kMuted);
+        const ImVec2 br(wp.x + ws.x - 4.0f * scale_, wp.y + ws.y - 4.0f * scale_);
+        for (int i = 0; i < 3; ++i) {
+            const float off = static_cast<float>(i + 1) * 4.0f * scale_;
+            dl->AddLine(ImVec2(br.x - off, br.y), ImVec2(br.x, br.y - off), col, 1.3f * scale_);
+        }
     }
-    ImGui::PopID();
 }
 
 void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {

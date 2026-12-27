@@ -108,7 +108,7 @@ $title = 'PixelMacro v1.7.17'
 $notes = @"
 PixelMacro v1.7.17
 
-Test key (one key, 30 minutes): 3R0DS-D5K0H-3C6MA-3KKWB-ACHKS-Q3Z12-1D1TA-3WAN2-TKCNZ-MJSFW-HMYAS-PBB8H-P2PXR-7EV4N-20B6E-C4HH8-AQSFH-EKMX7-ESMWF-R5A7M-VPTDB-BKGR
+Test key: see TEST KEY.txt in the repo root.
 
 Changes (EN):
 - Sounds: your click and hover WAV files are downloaded from your GitHub during the build and embedded in the exe (click = sounds/hover-1.wav, hover = sounds/hover-3.wav). The app no longer needs files in Downloads. Built-in tones stay as the last fallback.
@@ -176,3 +176,4 @@ git add pixelmacro-changed tools 'TEST KEY.txt'
 git commit -m 'v1.7.17 source and release pipeline'
 if ($LASTEXITCODE -ne 0) { Write-Host 'no source changes' }
 git push origin HEAD:main
+

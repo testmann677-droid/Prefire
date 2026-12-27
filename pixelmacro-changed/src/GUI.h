@@ -245,6 +245,7 @@ private:
     bool dragging_ = false;
     bool resizeDragging_ = false;
     bool resizeHud_ = false;
+    int resizeEdge_ = 0; // bit 1 left, 2 right, 4 top, 8 bottom
     POINT resizeCursor_{};
     RECT resizeStartRect_{};
     char keyInput_[64] = {};
