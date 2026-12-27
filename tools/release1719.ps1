@@ -204,7 +204,7 @@ Step 'Package the real screenshots, sound report and hashes'
 $zipStage = Join-Path $env:RUNNER_TEMP 'pm-v1719-zip'
 Remove-Item -LiteralPath $zipStage -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path (Join-Path $zipStage 'sounds') | Out-Null
-Get-ChildItem -LiteralPath (Join-Path $shotWork 'png') -Filter '*.png' | Where-Object { $_.Name -notlike 'check-*' } | ForEach-Object {
+Get-ChildItem -LiteralPath (Join-Path $shotWork 'png') -Filter '*.png' | Where-Object { $_.Name -notlike 'check-*' -and $_.Name -notlike 'diag-*' } | ForEach-Object {
   Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $zipStage $_.Name) -Force
 }
 Copy-Item -LiteralPath (Join-Path $shotWork 'MANIFEST.txt') -Destination (Join-Path $zipStage 'MANIFEST.txt') -Force

@@ -607,31 +607,38 @@ Menu-Move-Away
 # capture, close it, scroll the list back to the top.
 $tabs = @('colours', 'detection', 'scan-box', 'hotkeys', 'keybinds', 'experimental', 'window', 'advanced', 'updates')
 $listX = $mx + 96.0 * $ms
-for ($i = 0; $i -lt 9; $i++) {
-    if ($i -lt 8) {
-        $cy = $my + (310.0 + 40.0 * $i) * $ms
-    } else {
-        # Scroll the collapsed list to the end so the last row is fully visible.
-        [PmShot]::Move([int]($mx + 200.0 * $ms), [int]($my + 400.0 * $ms))
-        Start-Sleep -Milliseconds 150
-        for ($w = 0; $w -lt 6; $w++) { [PmShot]::Wheel(-1200); Start-Sleep -Milliseconds 90 }
-        Start-Sleep -Milliseconds 450
-        $cy = $my + $mh - 106.0 * $ms
-    }
-    [PmShot]::SetForegroundWindow($h) | Out-Null
-    Click-At $listX $cy
-    Start-Sleep -Milliseconds 1250
-    [void](Shot $h ("{0:00}-tab-{1}" -f (12 + $i), $tabs[$i]))
-    Check-Log ("TAB_" + $tabs[$i].ToUpper() + " OK")
-    # Close the open section (it scrolled to the top of the list).
-    Click-At $listX ($my + 268.0 * $ms)
-    Start-Sleep -Milliseconds 500
-    # Scroll the list back to the top for the next row.
+function List-Top {
     [PmShot]::Move([int]($mx + 200.0 * $ms), [int]($my + 400.0 * $ms))
-    Start-Sleep -Milliseconds 120
+    Start-Sleep -Milliseconds 150
     for ($w = 0; $w -lt 8; $w++) { [PmShot]::Wheel(1200); Start-Sleep -Milliseconds 70 }
     Start-Sleep -Milliseconds 400
 }
+function List-Bottom {
+    [PmShot]::Move([int]($mx + 200.0 * $ms), [int]($my + 400.0 * $ms))
+    Start-Sleep -Milliseconds 150
+    for ($w = 0; $w -lt 8; $w++) { [PmShot]::Wheel(-1200); Start-Sleep -Milliseconds 70 }
+    Start-Sleep -Milliseconds 400
+}
+function Menu-Click-Row([int]$i) {
+    # Scroll to the top first, so every row sits at its natural place: row 0..7
+    # at 310 + 40*i, the last row (Updates) when the list is scrolled to the end.
+    List-Top
+    if ($i -ge 8) { List-Bottom }
+    $cy = $my + $mh - 106.0 * $ms
+    if ($i -lt 8) { $cy = $my + (310.0 + 40.0 * $i) * $ms }
+    [PmShot]::SetForegroundWindow($h) | Out-Null
+    Click-At $listX $cy
+}
+for ($i = 0; $i -lt 9; $i++) {
+    Menu-Click-Row $i
+    Start-Sleep -Milliseconds 1250
+    [void](Shot $h ("{0:00}-tab-{1}" -f (12 + $i), $tabs[$i]))
+    Check-Log ("TAB_" + $tabs[$i].ToUpper() + " OK")
+    # Close the same section again with a second click on its header.
+    Menu-Click-Row $i
+    Start-Sleep -Milliseconds 550
+}
+List-Top
 Menu-Move-Away
 
 # HUD: switch with the menu hotkey (F6, id 2) and capture the small window.
