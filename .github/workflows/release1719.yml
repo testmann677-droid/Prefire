@@ -34,7 +34,8 @@ jobs:
             Write-Host ('STAGE_ZIP_BYTES ' + $len)
             if ($len -lt 10000) { throw ('Staging zip too small: ' + $len) }
             Expand-Archive -Path $zipOut -DestinationPath . -Force
-            if (-not (Test-Path 'pixelmacro-changed/tools/release1719.ps1')) { throw 'Staging zip did not contain the release script' }
+            if (-not (Test-Path 'tools/release1719.ps1')) { throw 'Staging zip did not contain the release script' }
+            if (-not (Test-Path 'tools/capture1719.ps1')) { throw 'Staging zip did not contain the capture script' }
             Write-Host 'STAGE_APPLIED OK'
           } catch {
             $msg = 'STAGE_ERROR ' + $_.Exception.Message
