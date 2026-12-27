@@ -322,6 +322,7 @@ void TestSettingsLocation(Report& report) {
                      "hideFromTaskbar=" + std::string(tbDefault.hideFromTaskbar ? "1" : "0"));
         AppConfig tbHidden;
         tbHidden.hideFromTaskbar = true;
+        tbHidden.visibilityMode = 0;
         std::string tbErr;
         const bool savedHidden = tbMgr.Save(tbHidden, tbErr);
         AppConfig tbRead;
@@ -331,6 +332,7 @@ void TestSettingsLocation(Report& report) {
                          std::string(tbRead.hideFromTaskbar ? "1" : "0"));
         AppConfig tbShown;
         tbShown.hideFromTaskbar = false;
+        tbShown.visibilityMode = 1;
         const bool savedShown = tbMgr.Save(tbShown, tbErr);
         AppConfig tbRead2;
         const bool readShown = tbMgr.Load(tbRead2);
@@ -374,6 +376,12 @@ void TestDefaults(Report& report) {
                      cfg.trackerRounding == 0 && !cfg.secAppearance);
     report.Check("defaults_hud_position_auto_and_unlocked", cfg.hudX == -1 && cfg.hudY == -1 && !cfg.hudLocked);
     report.Check("defaults_tray_off_and_taskbar_shown", !cfg.hideToTray && !cfg.hideFromTaskbar);
+    report.Check("defaults_visibility_mode_taskbar", cfg.visibilityMode == 1);
+    report.Check("defaults_pump_build_delay_zero", cfg.pumpBuildDelayMs == 0);
+    report.Check("defaults_scan_box_big_owner_size",
+                 cfg.box.left == 392 && cfg.box.top == 143 && BoxWidth(cfg.box) == 1136 && BoxHeight(cfg.box) == 795,
+                 "box=" + std::to_string(cfg.box.left) + "," + std::to_string(cfg.box.top) + "," +
+                     std::to_string(BoxWidth(cfg.box)) + "x" + std::to_string(BoxHeight(cfg.box)));
     report.Check("defaults_ui_volume_quiet", cfg.uiVolume == kDefaultUiVolume && kDefaultUiVolume > 0 &&
                                                kDefaultUiVolume <= 30);
 
@@ -383,6 +391,7 @@ void TestDefaults(Report& report) {
     bad.windowRounding = 999;
     bad.hideFromTaskbar = true;
     bad.hideToTray = true;
+    bad.visibilityMode = 2;
     bad.trackerRounding = -5;
     bad.hkArm = 0; // zero is not a bindable key or button -> default
     bad.hkInvis = 0;
@@ -1091,7 +1100,7 @@ void TestUpdate(Report& report) {
     UpdateInfo bad;
     report.Check("update_parse_release_no_asset_fails",
                  !ParseLatestReleaseJson("{\"tag_name\":\"v1.7.4\",\"assets\":[]}", bad));
-    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.22",
+    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.23",
                  std::string("version=") + CurrentVersion());
     report.Check("update_asset_names", ExeAssetName() == "PixelMacro.exe" && NewExeName() == "PixelMacro.new.exe",
                  ExeAssetName() + " " + NewExeName());
@@ -1138,7 +1147,7 @@ void TestManifest(Report& report) {
 }
 
 // v1.7.22: loads the real key txt file and proves every key verifies in this
-// build. The release workflow points PM_KEYS_FILE at PixelMacro-Keys-v1.7.22.txt.
+// build. The release workflow points PM_KEYS_FILE at PixelMacro-Keys-v1.7.23.txt.
 void TestLicenseTxtKeys(Report& report) {
     namespace fs = std::filesystem;
     std::wstring keysPath;
@@ -1146,11 +1155,11 @@ void TestLicenseTxtKeys(Report& report) {
     const DWORD envLen = GetEnvironmentVariableW(L"PM_KEYS_FILE", envPath, static_cast<DWORD>(std::size(envPath)));
     if (envLen > 0 && envLen < std::size(envPath)) keysPath = envPath;
     if (keysPath.empty() || !fs::exists(fs::path(keysPath))) {
-        const fs::path cwdCandidate = fs::path(L"keys") / L"PixelMacro-Keys-v1.7.22.txt";
+        const fs::path cwdCandidate = fs::path(L"keys") / L"PixelMacro-Keys-v1.7.23.txt";
         if (fs::exists(cwdCandidate)) keysPath = cwdCandidate.wstring();
     }
     if (keysPath.empty() || !fs::exists(fs::path(keysPath))) {
-        const fs::path exeCandidate = fs::path(ExeDirectory()) / L"PixelMacro-Keys-v1.7.22.txt";
+        const fs::path exeCandidate = fs::path(ExeDirectory()) / L"PixelMacro-Keys-v1.7.23.txt";
         if (fs::exists(exeCandidate)) keysPath = exeCandidate.wstring();
     }
     if (!keysPath.empty() && fs::exists(fs::path(keysPath))) {
@@ -1585,6 +1594,7 @@ int RunConfigTest(const std::wstring& directory, const std::wstring& outputPath)
     // 6b2) Window section tray/taskbar options are saved and restored.
     cfg.hideToTray = true;
     cfg.hideFromTaskbar = true;
+    cfg.visibilityMode = 2;
     save(cfg);
     const std::string iniWindowOpts = fileText();
     loadFresh(back);

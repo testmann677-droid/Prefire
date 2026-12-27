@@ -161,6 +161,15 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     bool buttonHovered = false;
     const int step = std::clamp(in.setupStep, 0, kSetupSteps - 1);
     const double now = ImGui::GetTime();
+    // Opening Setup again (after the key gate or from the menu) starts the
+    // page fade and slide from zero, so the change of window reads as one
+    // clean reveal instead of a hard cut.
+    static int s_lastSetupFrame = -1000;
+    if (ImGui::GetFrameCount() - s_lastSetupFrame > 3) {
+        setupShownStep_ = -1;
+        setupBar_ = 0.0f;
+    }
+    s_lastSetupFrame = ImGui::GetFrameCount();
     if (step != setupShownStep_) {
         setupShownStep_ = step;
         setupStepStart_ = now;
@@ -222,8 +231,8 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         }
     }
 
-    // Footer on every step: Back on the left, Redo in the centre, Next (or
-    // Finish on the last step) on the right. Enter/Backspace/R do the same.
+    // Footer: Back on the left, Next (Finish on the last step) on the right.
+    // Redo sits in the centre only on the last scan step.
     const float btnH = 36.0f * scale_;
     const float footerY = winPos.y + h - pad - btnH;
     const float contentTop = barY + barH + 16.0f * scale_;
@@ -242,13 +251,17 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             out.setupBack = true;
         }
         if (hov) buttonHovered = true;
-        ImGui::SetCursorScreenPos(ImVec2(cx - redoW * 0.5f, footerY));
-        hov = false;
-        if (AnimButton("##setup_redo", T(S_SETUP_REDO), icons::kReset, nullptr, ImVec2(redoW, btnH), 0, dt, false,
-                       nullptr, &hov)) {
-            out.setupRedo = true;
+        // Redo shows only on the last step (the damaged-wall scan). Earlier
+        // steps keep just Back and Next.
+        if (step == kSetupHalfScan) {
+            ImGui::SetCursorScreenPos(ImVec2(cx - redoW * 0.5f, footerY));
+            hov = false;
+            if (AnimButton("##setup_redo", T(S_SETUP_REDO), icons::kReset, nullptr, ImVec2(redoW, btnH), 0, dt, false,
+                           nullptr, &hov)) {
+                out.setupRedo = true;
+            }
+            if (hov) buttonHovered = true;
         }
-        if (hov) buttonHovered = true;
         ImGui::SetCursorScreenPos(ImVec2(innerX + innerW - nextW, footerY));
         hov = false;
         if (AnimButton("##setup_next", step == kSetupDone ? T(S_SETUP_FINISH) : T(S_SETUP_NEXT), nullptr,
@@ -349,7 +362,7 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             std::snprintf(id, sizeof(id), "##lang%d", i);
             bool hov = false;
             if (AnimButton(id, shown.c_str(), nullptr, selected ? icons::kCheck : nullptr, ImVec2(btnW, btnH),
-                           selected ? 3 : 0, dt, false, full.c_str(), &hov)) {
+                           selected ? 3 : 0, dt, false, nullptr, &hov)) {
                 cfg.language = lang;
                 SetLanguage(cfg.language);
                 out.setupClick = true;
@@ -462,7 +475,7 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             if (selected) {
                 const ImVec2 tc(p2.x - 14.0f * scale_, p.y + 14.0f * scale_);
                 dl->AddCircleFilled(tc, 9.0f * scale_, ColA(kAccent, alpha), 24);
-                icons::DrawCentered(dl, icons::kCheck, tc, 11.0f * scale_, ColA(ImVec4(0.040f, 0.040f, 0.040f, 1.0f), alpha));
+                icons::DrawCentered(dl, icons::kCheck, tc, 12.0f * scale_, ColA(ImVec4(0.040f, 0.040f, 0.040f, 1.0f), alpha));
             }
             if (clicked) {
                 cfg.setupDevice = i;
@@ -496,31 +509,46 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             y += padH + 10.0f * scale_;
             VigemEnsurePlugged();
             const bool driverReady = VigemDriverPresent();
-            const float iconSize = 17.0f * scale_;
-            icons::DrawCentered(dl, driverReady ? icons::kCircleCheck : icons::kCircleAlert,
-                                ImVec2(innerX + iconSize * 0.5f, y + fs * 0.7f), iconSize,
-                                ColA(driverReady ? kGreen : kAmber, alpha));
-            ImGui::SetCursorScreenPos(ImVec2(innerX + iconSize + 8.0f * scale_, y));
-            ImGui::PushTextWrapPos(innerX + innerW);
             if (driverReady) {
-                ImGui::TextColored(kGreen, "%s", T(S_VIGEM_OK));
+                const std::string okText = T(S_VIGEM_OK);
+                const float okFs = fs * 0.95f;
+                const float iconSize = 18.0f * scale_;
+                const float iconW = icons::Width(icons::kCircleCheck, iconSize);
+                const float textW = TxtWidth(okText, font, okFs);
+                const float startX = cx - (iconW + 8.0f * scale_ + textW) * 0.5f;
+                const float rowCy = y + okFs * 0.62f;
+                icons::DrawCentered(dl, icons::kCircleCheck, ImVec2(startX + iconW * 0.5f, rowCy), iconSize,
+                                    ColA(kGreen, alpha));
+                dl->AddText(font, okFs, ImVec2(std::floor(startX + iconW + 8.0f * scale_), std::floor(y)),
+                            ColA(kGreen, alpha), okText.c_str());
+                y += okFs + 8.0f * scale_;
             } else {
-                ImGui::TextColored(kBad, "%s", T(S_DRIVER_TITLE));
-                ImGui::TextColored(kMuted, "%s", T(S_DRIVER_HOWTO));
-            }
-            ImGui::PopTextWrapPos();
-            y = ImGui::GetItemRectMax().y + 6.0f * scale_;
-            if (!driverReady) {
-                ImGui::SetCursorScreenPos(ImVec2(innerX, y));
+                // Centred prompt: accent ring, title, short how-to and the
+                // install button, all on the vertical middle line of Setup.
+                const float ringR = 14.0f * scale_;
+                const ImVec2 ic(cx, y + ringR);
+                dl->AddCircleFilled(ic, ringR, ColA(kAmber, 0.12f * alpha), 40);
+                dl->AddCircle(ic, ringR, ColA(kAmber, 0.60f * alpha), 40, 1.6f * scale_);
+                icons::DrawCentered(dl, icons::kCircleAlert, ic, 17.0f * scale_, ColA(kAmber, alpha));
+                y += ringR * 2.0f + 6.0f * scale_;
+                const std::string dTitle = T(S_DRIVER_TITLE);
+                const float dTitleFs = fs * 1.02f;
+                const float tw = TxtWidth(dTitle, font, dTitleFs);
+                dl->AddText(font, dTitleFs, ImVec2(std::floor(cx - tw * 0.5f), std::floor(y)),
+                            ColA(kTextBright, alpha), dTitle.c_str());
+                y += dTitleFs + 2.0f * scale_;
+                y = DrawCenteredWrapped(dl, font, T(S_DRIVER_HOWTO), cx, y, fs * 0.90f, ColA(kMuted, alpha),
+                                        innerW * 0.88f);
+                y += 6.0f * scale_;
+                const float bw = std::min(innerW, 190.0f * scale_);
+                ImGui::SetCursorScreenPos(ImVec2(cx - bw * 0.5f, y));
                 bool hov = false;
                 if (AnimButton("##setup_driver", T(S_DRIVER_INSTALL), icons::kDownload, nullptr,
-                               ImVec2(std::min(innerW, 200.0f * scale_), 30.0f * scale_), 1, dt, false, nullptr, &hov)) {
+                               ImVec2(bw, 28.0f * scale_), 1, dt, false, nullptr, &hov)) {
                     out.openDriverPage = true;
                 }
                 if (hov) buttonHovered = true;
-                y += 36.0f * scale_;
-            } else {
-                y += 4.0f * scale_;
+                y += 32.0f * scale_;
             }
         }
         ImGui::SetCursorScreenPos(ImVec2(innerX, y));
@@ -640,6 +668,40 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
                     doneTitle.c_str());
         y += doneFs + 10.0f * scale_;
         DrawCenteredWrapped(dl, font, T(S_SETUP_DONE_BODY), cx, y, fs, ColA(kMuted, alpha), innerW * 0.88f);
+        y += 12.0f * scale_;
+        // New user visibility choice: taskbar (default), system tray or fully
+        // hidden. The choice is saved with the rest of the settings.
+        const std::string visQ = T(S_VIS_QUESTION);
+        const float visQF = fs * 0.95f;
+        const float visQW = TxtWidth(visQ, font, visQF);
+        dl->AddText(font, visQF, ImVec2(std::floor(cx - visQW * 0.5f), std::floor(y)), ColA(kMuted, alpha),
+                    visQ.c_str());
+        y += visQF + 7.0f * scale_;
+        const float visGap = 8.0f * scale_;
+        const float visW = std::max(1.0f, (innerW - visGap * 2.0f) / 3.0f);
+        const float visH = 34.0f * scale_;
+        const Str visIds[3] = {S_VIS_FULLY_HIDDEN, S_VIS_TASKBAR, S_VIS_TRAY};
+        {
+            for (int i = 0; i < 3; ++i) {
+                const float bx = innerX + static_cast<float>(i) * (visW + visGap);
+                ImGui::SetCursorScreenPos(ImVec2(bx, y));
+                char id[24]{};
+                std::snprintf(id, sizeof(id), "##vis%d", i);
+                const std::string full = T(visIds[i]);
+                const float vfs = fs * 0.92f;
+                const std::string shown = CutText(full, visW - 24.0f * scale_, font, vfs);
+                const bool selected = cfg.visibilityMode == i;
+                bool hov = false;
+                if (AnimButton(id, shown.c_str(), nullptr, selected ? icons::kCheck : nullptr, ImVec2(visW, visH),
+                               selected ? 3 : 0, dt, false, nullptr, &hov)) {
+                    cfg.visibilityMode = i;
+                    ApplyVisibilityMode(cfg);
+                    ClampConfig(cfg);
+                    out.setupClick = true;
+                }
+                if (hov) buttonHovered = true;
+            }
+        }
         ImGui::SetCursorScreenPos(innerStart);
     }
     ImGui::PopStyleVar(); // Alpha

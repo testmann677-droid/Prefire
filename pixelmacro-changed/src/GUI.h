@@ -270,7 +270,20 @@ private:
     double listScrollStart_ = 0.0;
     std::unordered_map<unsigned int, float> hoverAnims_;
     bool volumeDirty_ = false;
+    // Language is a normal collapsible tab like the others.
+    bool languageOpen_ = false;
+    // Clean fade/morph between gate, Setup, menu and HUD states (masks the
+    // first frame after a window resize).
+    int lastUiState_ = -1;
+    float uiFade_ = 0.0f;
+    // Update notice: scroll the list down once when the banner appears.
+    bool prevUpdateBanner_ = false;
+    bool bannerScrollPending_ = false;
     SectionUi sections_[11];
 };
+
+// Last-frame mouse position for hover detection that also catches a fast
+// pointer sweep across a widget.
+void GuiSetPrevMouse(const ImVec2& pos);
 
 } // namespace pm

@@ -294,6 +294,11 @@ enum Str : int {
     S_DRIVER_HOWTO,
     S_DRIVER_INSTALL,
     S_CONFIGURE_COLOURS,
+    // v1.7.23: Setup visibility choice (fully hidden / taskbar / system tray)
+    S_VIS_QUESTION,
+    S_VIS_FULLY_HIDDEN,
+    S_VIS_TASKBAR,
+    S_VIS_TRAY,
 S_COUNT
 };
 

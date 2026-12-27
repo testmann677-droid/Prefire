@@ -288,7 +288,7 @@ const char* kEn[] = {
     "1440p",
     "4K",
     "Below 144 Hz",
-    "144-150 Hz",
+    "144-165 Hz",
     "240 Hz",
     "360 Hz",
     "Scan rate: %d Hz",
@@ -296,7 +296,11 @@ const char* kEn[] = {
     "Controller output needs the free ViGEmBus driver.",
     "Open the page, download ViGEmBus_Setup.exe and run it. Then restart the app.",
     "Get driver",
-    "Configure wall colours (%s)"
+    "Configure wall colours (%s)",
+    "Show PixelMacro as",
+    "Fully hidden",
+    "Taskbar",
+    "System tray"
 };
 
 const char* kFr[] = {
@@ -575,7 +579,7 @@ const char* kFr[] = {
     "1440p",
     "4K",
     "Moins de 144 Hz",
-    "144-150 Hz",
+    "144-165 Hz",
     "240 Hz",
     "360 Hz",
     "Cadence d'analyse : %d Hz",
@@ -583,7 +587,11 @@ const char* kFr[] = {
     "La sortie manette a besoin du pilote gratuit ViGEmBus.",
     "Ouvrez la page, téléchargez ViGEmBus_Setup.exe et exécutez-le. Puis relancez l'application.",
     "Obtenir le pilote",
-    "Configurer les couleurs du mur (%s)"
+    "Configurer les couleurs du mur (%s)",
+    "Afficher PixelMacro dans",
+    "Entièrement caché",
+    "Barre des tâches",
+    "Zone de notification"
 };
 
 const char* kDe[] = {
@@ -862,7 +870,7 @@ const char* kDe[] = {
     "1440p",
     "4K",
     "Ниже 144 Гц",
-    "144-150 Гц",
+    "144-165 Гц",
     "240 Гц",
     "360 Гц",
     "Частота сканирования: %d Гц",
@@ -870,7 +878,11 @@ const char* kDe[] = {
     "Для работы контроллера нужен бесплатный драйвер ViGEmBus.",
     "Откройте страницу, скачайте ViGEmBus_Setup.exe и запустите его. Затем перезапустите приложение.",
     "Скачать драйвер",
-    "Настроить цвета стены (%s)"
+    "Настроить цвета стены (%s)",
+    "PixelMacro anzeigen in",
+    "Ganz versteckt",
+    "Taskleiste",
+    "System-Tray"
 };
 
 const char* kRu[] = {
@@ -1149,7 +1161,7 @@ const char* kRu[] = {
     "1440p",
     "4K",
     "Ниже 144 Гц",
-    "144-150 Гц",
+    "144-165 Гц",
     "240 Гц",
     "360 Гц",
     "Частота сканирования: %d Гц",
@@ -1157,7 +1169,11 @@ const char* kRu[] = {
     "Для работы контроллера нужен бесплатный драйвер ViGEmBus.",
     "Откройте страницу, скачайте ViGEmBus_Setup.exe и запустите его. Затем перезапустите приложение.",
     "Скачать драйвер",
-    "Настроить цвета стены (%s)"
+    "Настроить цвета стены (%s)",
+    "Где показывать PixelMacro",
+    "Полностью скрыто",
+    "Панель задач",
+    "Системный трей"
 };
 
 template <typename T, size_t N>

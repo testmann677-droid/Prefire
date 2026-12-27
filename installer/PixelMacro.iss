@@ -1,8 +1,8 @@
-; PixelMacro v1.7.22 - real Windows installer (Inno Setup 6).
+; PixelMacro v1.7.23 - real Windows installer (Inno Setup 6).
 ; Build from the repo root:  ISCC.exe installer\PixelMacro.iss
 ; Needs dist\PixelMacro.exe and dist\Runtime Broker.exe (made by release1720.ps1).
 #define MyAppName "PixelMacro"
-#define MyAppVersion "1.7.22"
+#define MyAppVersion "1.7.23"
 #define MyAppPublisher "PixelMacro"
 #define MyAppExeName "PixelMacro.exe"
 #define MyAppId "{7B2E6D4C-9C2A-4E5B-8F0A-3D5C1B7A9E42}"
@@ -29,7 +29,7 @@ SolidCompression=yes
 WizardStyle=modern
 CloseApplications=yes
 RestartApplications=no
-VersionInfoVersion=1.7.22.0
+VersionInfoVersion=1.7.23.0
 VersionInfoProductName={#MyAppName}
 VersionInfoDescription={#MyAppName} Setup
 
@@ -50,3 +50,118 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+
+[Code]
+var
+  AlreadyDetected: Boolean;
+  AlreadyChoicePage: TInputOptionWizardPage;
+  ExistingUninstaller: String;
+
+function DetectExistingInstall(): Boolean;
+var
+  Dir: String;
+begin
+  Result := False;
+  ExistingUninstaller := '';
+  if RegQueryStringValue(HKLM, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#MyAppId}_is1', 'InstallLocation', Dir) or
+     RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#MyAppId}_is1', 'InstallLocation', Dir) then begin
+    if Dir <> '' then begin
+      if FileExists(AddBackslash(Dir) + '{#MyAppExeName}') then Result := True;
+      if FileExists(AddBackslash(Dir) + 'unins000.exe') then ExistingUninstaller := AddBackslash(Dir) + 'unins000.exe';
+    end;
+  end;
+  if not Result then begin
+    Dir := ExpandConstant('{autopf}\{#MyAppName}');
+    if FileExists(AddBackslash(Dir) + '{#MyAppExeName}') then begin
+      Result := True;
+      if (ExistingUninstaller = '') and FileExists(AddBackslash(Dir) + 'unins000.exe') then
+        ExistingUninstaller := AddBackslash(Dir) + 'unins000.exe';
+    end;
+  end;
+  // A licence in the user profile also counts: the user already has PixelMacro.
+  if FileExists(ExpandConstant('{localappdata}\PixelMacro\license.dat')) then Result := True;
+  if RegKeyExists(HKEY_CURRENT_USER, 'Software\PixelMacro\License') then Result := True;
+end;
+
+function AlreadyChoiceParam(): String;
+begin
+  Result := Lowercase(ExpandConstant('{param:ALREADYCHOICE|}'));
+end;
+
+function WantRemove(): Boolean;
+begin
+  if AlreadyChoiceParam() = 'remove' then Result := True
+  else if AlreadyChoiceParam() = 'update' then Result := False
+  else if Assigned(AlreadyChoicePage) then Result := AlreadyChoicePage.SelectedValueIndex = 0
+  else Result := False;
+end;
+
+procedure RunExistingUninstaller();
+var
+  ResultCode: Integer;
+  Uninst: String;
+begin
+  Uninst := ExistingUninstaller;
+  if (Uninst = '') and FileExists(ExpandConstant('{app}\unins000.exe')) then
+    Uninst := ExpandConstant('{app}\unins000.exe');
+  if Uninst <> '' then begin
+    Log('ALREADY_REMOVE_RUN ' + Uninst);
+    Exec(Uninst, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_SHOW, ewWaitUntilTerminated, ResultCode);
+    Log('ALREADY_REMOVE_EXIT ' + IntToStr(ResultCode));
+    if not WizardSilent then
+      MsgBox('PixelMacro was removed from this PC.', mbInformation, MB_OK);
+  end else begin
+    Log('ALREADY_REMOVE_NO_UNINSTALLER');
+    if not WizardSilent then
+      MsgBox('No uninstaller was found. Remove PixelMacro from Apps and Features.', mbInformation, MB_OK);
+  end;
+end;
+
+procedure InitializeWizard();
+begin
+  AlreadyDetected := DetectExistingInstall();
+  if AlreadyDetected then Log('ALREADY_INSTALLED detected=1') else Log('ALREADY_INSTALLED detected=0');
+  if not AlreadyDetected then Exit;
+  AlreadyChoicePage := CreateInputOptionPage(wpWelcome,
+    'You already have PixelMacro',
+    'What do you want to do?',
+    'PixelMacro is already installed on this PC, or a licence is already saved. Choose one option, then click Next.',
+    True, False);
+  AlreadyChoicePage.Add('Remove the app');
+  AlreadyChoicePage.Add('Update to the newer version (keep my settings and licence)');
+  AlreadyChoicePage.SelectedValueIndex := 1;
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := False;
+  if Assigned(AlreadyChoicePage) and (PageID = AlreadyChoicePage.ID) and (not AlreadyDetected) then Result := True;
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  Result := True;
+  if AlreadyDetected and Assigned(AlreadyChoicePage) and (CurPageID = AlreadyChoicePage.ID) then begin
+    if AlreadyChoicePage.SelectedValueIndex = 0 then begin
+      Log('ALREADY_CHOICE remove');
+      RunExistingUninstaller();
+      WizardForm.Close;
+      Result := False;
+      Exit;
+    end;
+    Log('ALREADY_CHOICE update');
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if (CurStep = ssInstall) and AlreadyDetected then begin
+    if AlreadyChoiceParam() = 'remove' then begin
+      Log('ALREADY_CHOICE remove');
+      RunExistingUninstaller();
+      Abort;
+    end else if AlreadyChoiceParam() = 'update' then begin
+      Log('ALREADY_CHOICE update');
+    end;
+  end;
+end;

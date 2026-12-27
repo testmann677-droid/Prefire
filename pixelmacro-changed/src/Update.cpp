@@ -324,6 +324,84 @@ bool ParseLatestReleaseJson(const std::string& json, UpdateInfo& out) {
     return out.valid;
 }
 
+// Picks the newest release out of the GitHub "list releases" JSON array
+// (GET /repos/OWNER/REPO/releases?per_page=30). Drafts and prereleases are
+// skipped, and the highest version wins, so the app always jumps straight to
+// the newest update and not only to the next one after the installed build.
+bool ParseReleaseListJson(const std::string& json, UpdateInfo& out) {
+    out = UpdateInfo{};
+    bool found = false;
+    UpdateInfo best;
+    size_t pos = 0;
+    const std::string tagNeedle = "\"tag_name\":\"";
+    while (true) {
+        const size_t at = json.find(tagNeedle, pos);
+        if (at == std::string::npos) break;
+        const size_t objStart = json.rfind('{', at);
+        const size_t tagStart = at + tagNeedle.size();
+        const size_t tagEnd = json.find('"', tagStart);
+        if (objStart == std::string::npos || tagEnd == std::string::npos) break;
+        // Object text runs to the start of the next release object (or the
+        // end of the array).
+        size_t nextAt = json.find(tagNeedle, tagEnd);
+        size_t objEnd = nextAt == std::string::npos ? json.size() : json.rfind('{', nextAt);
+        if (objEnd == std::string::npos || objEnd <= objStart) objEnd = json.size();
+        const std::string object = json.substr(objStart, objEnd - objStart);
+        pos = tagEnd + 1;
+        const bool draft = object.find("\"draft\":true") != std::string::npos;
+        const bool prerelease = object.find("\"prerelease\":true") != std::string::npos;
+        if (draft || prerelease) continue;
+        UpdateInfo info;
+        info.tag = json.substr(tagStart, tagEnd - tagStart);
+        info.version = NormalizeVersion(info.tag);
+        if (info.version.empty()) continue;
+        size_t assetPos = 0;
+        const std::string urlNeedle = "\"browser_download_url\":\"";
+        while (true) {
+            const size_t ua = object.find(urlNeedle, assetPos);
+            if (ua == std::string::npos) break;
+            const size_t us = ua + urlNeedle.size();
+            const size_t ue = object.find('"', us);
+            if (ue == std::string::npos) break;
+            const std::string url = object.substr(us, ue - us);
+            assetPos = ue + 1;
+            const size_t slash = url.find_last_of('/');
+            std::string name = slash == std::string::npos ? url : url.substr(slash + 1);
+            const size_t query = name.find('?');
+            if (query != std::string::npos) name = name.substr(0, query);
+            std::string decoded;
+            for (size_t i = 0; i < name.size(); ++i) {
+                if (name[i] == '%' && i + 2 < name.size()) {
+                    const std::string hex = name.substr(i + 1, 2);
+                    decoded.push_back(static_cast<char>(std::strtol(hex.c_str(), nullptr, 16)));
+                    i += 2;
+                } else {
+                    decoded.push_back(name[i]);
+                }
+            }
+            const std::string lower = Lower(decoded);
+            if (lower == Lower(ExeAssetName()) || lower == Lower(NewExeName())) {
+                info.exeUrl = url;
+            } else if (lower.find("runtime") != std::string::npos && lower.size() >= 4 &&
+                       lower.substr(lower.size() - 4) == ".exe") {
+                info.hiddenUrl = url;
+            }
+        }
+        if (info.exeUrl.empty()) continue;
+        info.valid = true;
+        if (!found || CompareVersions(info.version, best.version) > 0) {
+            best = info;
+            found = true;
+        }
+    }
+    if (!found) {
+        out.error = "No usable release in release list";
+        return false;
+    }
+    out = best;
+    return true;
+}
+
 std::string ExeAssetName() { return AppBase() + ".exe"; }
 std::string NewExeName() { return AppBase() + ".new.exe"; }
 
@@ -372,8 +450,34 @@ bool FetchLatestRelease(UpdateInfo& out) {
         if (overrideUrl[0] != '\0') url = overrideUrl;
     }
 #endif
-    if (url.empty()) url = "https://api.github.com/repos/" PM_UPDATE_REPO_ASCII "/releases/latest";
-    if (!HttpGet(url, &json, L"", nullptr, error)) {
+    if (!url.empty()) {
+        if (!HttpGet(url, &json, L"", nullptr, error)) {
+            out = UpdateInfo{};
+            out.error = error;
+            return false;
+        }
+        if (!ParseLatestReleaseJson(json, out)) return false;
+        return true;
+    }
+    // Ask for the whole release list and take the highest version, so a user
+    // on an older build goes straight to the newest one.
+#if !PM_SECRET
+    // Normal app: read the newest releases and jump straight to the highest
+    // version, not only to the release after this build. A short list keeps
+    // the response and the memory small.
+    const std::string listUrl = "https://api.github.com/repos/" PM_UPDATE_REPO_ASCII "/releases?per_page=10";
+    if (HttpGet(listUrl, &json, L"", nullptr, error)) {
+        size_t first = json.find_first_not_of(" \r\n\t");
+        if (first != std::string::npos && json[first] == '[' && ParseReleaseListJson(json, out)) return true;
+    }
+#endif
+    // Hidden build (Runtime Broker) and list fallback: the latest release
+    // endpoint already returns the newest published release. Keeping it small
+    // keeps the hidden process memory low.
+    // Fallback: the single "latest" release endpoint.
+    out = UpdateInfo{};
+    const std::string latestUrl = "https://api.github.com/repos/" PM_UPDATE_REPO_ASCII "/releases/latest";
+    if (!HttpGet(latestUrl, &json, L"", nullptr, error)) {
         out = UpdateInfo{};
         out.error = error;
         return false;

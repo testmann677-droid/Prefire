@@ -136,6 +136,9 @@ struct AppConfig {
     // "Pull out pumpgun after every kill" (was Tap Shift after each shot).
     bool pumpAfterKill = kDefaultPumpAfterKill;
     int pumpDelayMs = kDefaultPumpDelayMs;
+    // Experimental builds: delay (0..200 ms) before pressing the pump key
+    // again after the building bind.
+    int pumpBuildDelayMs = 0;
     bool singleShot = kDefaultSingleShot;
     // Detection trigger mode: 0 = Hold (scan while the trigger key is held),
     // 1 = Toggle (press once to scan and shoot, press again to stop).
@@ -161,7 +164,8 @@ struct AppConfig {
     UINT autoWallKey = kDefaultAutoWallKey;   // Autoshoot + Wall key (Combo trigger)
     int wallDelayMs = kDefaultWallDelayMs;    // Shoot -> Wall delay, 0..100 ms
 
-    RECT box{470, 130, 1450, 951}; // X=470 Y=130 W=980 H=821 from settings.ini
+    // Big default scan box: X=392 Y=143 W=1136 H=795 on 1920x1080 (the owner's box).
+    RECT box{392, 143, 1528, 938};
     bool drawBox = false;
     bool configured = false;
     int panelX = 16;
@@ -239,6 +243,9 @@ struct AppConfig {
     // the taskbar; the choice is saved and kept after restart and update.
     bool hideToTray = false;
     bool hideFromTaskbar = false;
+    // New user visibility choice: 0 = fully hidden, 1 = taskbar (default),
+    // 2 = system tray only. Saved and restored with the other window options.
+    int visibilityMode = 1;
 
     // Collapsible section state.
     bool secColours = true;
@@ -494,11 +501,21 @@ inline RECT LegacyAnalyzerBox(int vx, int vy, int vw, int vh) {
 // is entered, and never closes until the user finishes or skips it.
 inline bool SetupAutoOpens(const AppConfig& c) { return !c.setupDone; }
 
+// Applies the Setup visibility choice (0 = fully hidden, 1 = taskbar,
+// 2 = system tray) to the window options. Mode 1 leaves the saved window
+// switches as they are, so the old two switches keep their own behaviour.
+inline void ApplyVisibilityMode(AppConfig& c) {
+    if (c.visibilityMode == 0) { c.hideFromTaskbar = true; c.hideToTray = false; }
+    else if (c.visibilityMode == 2) { c.hideFromTaskbar = true; c.hideToTray = true; }
+}
+
 inline void ClampConfig(AppConfig& c) {
     c.tolerance = std::clamp(c.tolerance, 0, 255);
     c.missThreshold = std::clamp(c.missThreshold, 1, 10);
     c.triggerDelayMs = std::clamp(c.triggerDelayMs, 0, kMaxTriggerDelayMs);
     c.pumpDelayMs = std::clamp(c.pumpDelayMs, 0, kMaxPumpDelayMs);
+    c.pumpBuildDelayMs = std::clamp(c.pumpBuildDelayMs, 0, 200);
+    c.visibilityMode = std::clamp(c.visibilityMode, 0, 2);
     c.wallDelayMs = std::clamp(c.wallDelayMs, 0, kMaxWallDelayMs);
     c.scanIntervalMs = std::clamp(c.scanIntervalMs, kMinScanIntervalMs, kMaxScanIntervalMs);
     c.boxThickness = std::clamp(c.boxThickness, 1, 16);
@@ -611,6 +628,7 @@ inline bool SameSettings(const AppConfig& a, const AppConfig& b) {
            a.missThresholdEnabled == b.missThresholdEnabled &&
            a.triggerDelayMs == b.triggerDelayMs &&
            a.pumpAfterKill == b.pumpAfterKill && a.pumpDelayMs == b.pumpDelayMs &&
+           a.pumpBuildDelayMs == b.pumpBuildDelayMs &&
            a.singleShot == b.singleShot && a.fireMode == b.fireMode && a.wallDelayMs == b.wallDelayMs &&
            a.shootKey == b.shootKey && a.wallKey == b.wallKey && a.placeKey == b.placeKey &&
            a.pumpKey == b.pumpKey && a.autoShootKey == b.autoShootKey && a.autoWallKey == b.autoWallKey &&
@@ -641,6 +659,7 @@ inline bool SameSettings(const AppConfig& a, const AppConfig& b) {
            a.hudX == b.hudX && a.hudY == b.hudY && a.hudLocked == b.hudLocked &&
            a.panelW == b.panelW && a.panelH == b.panelH && a.hudW == b.hudW && a.hudH == b.hudH &&
            a.hideToTray == b.hideToTray && a.hideFromTaskbar == b.hideFromTaskbar &&
+           a.visibilityMode == b.visibilityMode &&
            a.secColours == b.secColours && a.secDetection == b.secDetection &&
            a.secScanBox == b.secScanBox && a.secAdvanced == b.secAdvanced &&
            a.secHotkeys == b.secHotkeys && a.secKeybinds == b.secKeybinds &&

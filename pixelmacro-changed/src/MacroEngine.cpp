@@ -118,21 +118,14 @@ void MacroEngine::ThreadMain() {
     constexpr long long kBuildPauseMs = 320;
     long long pauseUntilMs = 0;
     bool buildDownLast[4] = {false, false, false, false};
+    // Memorized build chosen by the last build-key press while the combo
+    // trigger is held (Experimental mode). Default is Wall.
+    int rememberedBuildSlot = static_cast<int>(BuildSlot::Wall);
     // Detection fire mode: 0 = Hold (scan while the trigger key is held),
     // 1 = Toggle (press once to scan and shoot, press again to stop).
     int toggleLatch = 0; // 0 off, 1 click (shoot key), 2 combo (wall trigger key)
     bool prevShootDown = true;
     bool prevWallDown = true;
-    const auto tapPump = [&](const AppConfig& c) {
-        if (!c.pumpAfterKill || c.pumpKey == 0) return;
-        std::string error;
-        if (!TapBind(c.pumpKey, kDefaultPumpKey, error) || !error.empty()) {
-            std::lock_guard<std::mutex> lock(errorMutex_);
-            inputError_ = error;
-        }
-    };
-
-
     while (!stop_.load(std::memory_order_relaxed)) {
         // Controller buttons: refresh the pad snapshot in the scan loop itself
         // so a pad trigger is seen as fast as a keyboard trigger. Does nothing
@@ -217,10 +210,12 @@ void MacroEngine::ThreadMain() {
         }
         const bool comboDown = triggerPattern == MacroPattern::Combo;
 
-        // Experimental builds: press edges of the four build keys while the
-        // combo trigger is active. Any build key pauses the scan for a short
-        // moment. A non-Wall build key also cancels the pending shot, taps the
-        // pumpgun key at once and resets the scan, then scanning resumes.
+        // Experimental builds (memorized builds): while the combo trigger is
+        // held, a press of a build key (Wall, Stair, Cone or Floor) remembers
+        // that piece for the next detection and sends the memorized sequence:
+        // Pump -> the building key -> the same building key, with the user's
+        // 0..200 ms pump delay. Nothing is held (the place key 0 is not sent)
+        // while the player is only holding the trigger.
         {
             const bool expOn = comboDown && cfg.experimentalBuilds;
             bool pressedNow[4] = {false, false, false, false};
@@ -230,15 +225,43 @@ void MacroEngine::ThreadMain() {
                 pressedNow[slot] = down && !buildDownLast[slot];
                 buildDownLast[slot] = down;
             }
-            if (expOn) {
+            if (!expOn) {
+                rememberedBuildSlot = static_cast<int>(BuildSlot::Wall);
+            } else {
                 for (int slot = 0; slot < static_cast<int>(BuildSlot::Count); ++slot) {
                     if (!pressedNow[slot]) continue;
+                    rememberedBuildSlot = slot;
+                    const BuildSlot chosen = static_cast<BuildSlot>(slot);
+                    std::string buildError;
+                    if (cfg.pumpAfterKill && cfg.pumpKey != 0) {
+                        std::string pumpError;
+                        if (!TapBind(cfg.pumpKey, kDefaultPumpKey, pumpError) || !pumpError.empty()) {
+                            if (buildError.empty()) buildError = pumpError;
+                        }
+                    }
+                    const int pumpDelay = std::clamp(cfg.pumpBuildDelayMs, 0, 200);
+                    if (pumpDelay > 0) Sleep(static_cast<DWORD>(pumpDelay));
+                    const UINT buildKey = BuildOutputKey(cfg, chosen);
+                    const UINT buildDefault = BuildDefaultKey(chosen);
+                    std::string buildError1;
+                    if (!TapBind(buildKey, buildDefault, buildError1) || !buildError1.empty()) {
+                        if (buildError.empty()) buildError = buildError1;
+                    }
+                    std::string buildError2;
+                    if (!TapBind(buildKey, buildDefault, buildError2) || !buildError2.empty()) {
+                        if (buildError.empty()) buildError = buildError2;
+                    }
+                    if (!buildError.empty()) {
+                        std::lock_guard<std::mutex> lock(errorMutex_);
+                        inputError_ = buildError;
+                    }
+                    // Do not scan our own placement: pause briefly, drop the
+                    // armed state and continue from a clean scan.
                     pauseUntilMs = MsNow() + kBuildPauseMs;
                     armed = false;
                     missCount = 0;
                     pendingFireMs = -1;
                     haveFrame = false;
-                    if (slot != static_cast<int>(BuildSlot::Wall)) tapPump(cfg);
                     break; // one action per tick when two keys land together
                 }
             }
@@ -288,7 +311,7 @@ void MacroEngine::ThreadMain() {
             }
 
             std::unique_lock<std::mutex> lock(idleMutex_);
-            idleCv_.wait_for(lock, std::chrono::milliseconds(1), [this] {
+            idleCv_.wait_for(lock, std::chrono::milliseconds(2), [this] {
                 return stop_.load(std::memory_order_relaxed) || !enabled_.load(std::memory_order_relaxed);
             });
             continue;
@@ -426,10 +449,15 @@ void MacroEngine::ThreadMain() {
                             std::string inputError;
                             // Game output slots send a keyboard/mouse key. A
                             // controller button there keeps the slot's default
-                            // key (Windows cannot inject pad buttons). The
-                            // Combo build key is always Wall now: other build
-                            // keys abort the shot and swap back to the pumpgun.
-                            const UINT fireBuild = BuildBind(cfg, BuildSlot::Wall);
+                            // key (Windows cannot inject pad buttons). In
+                            // Experimental mode the remembered build piece is
+                            // used; otherwise the combo build key is Wall.
+                            BuildSlot fireSlot = BuildSlot::Wall;
+                            if (cfg.experimentalBuilds) {
+                                fireSlot = static_cast<BuildSlot>(
+                                    std::clamp(rememberedBuildSlot, 0, static_cast<int>(BuildSlot::Count) - 1));
+                            }
+                            const UINT fireBuild = BuildOutputKey(cfg, fireSlot);
                             const bool fired = FireMacro(pattern, cfg.shootKey, fireBuild, cfg.placeKey,
                                                          cfg.wallDelayMs, cfg.pumpAfterKill, cfg.pumpDelayMs,
                                                          cfg.pumpKey, inputError);

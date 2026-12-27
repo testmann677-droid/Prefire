@@ -163,10 +163,10 @@ bool ConfigManager::Load(AppConfig& cfg) const {
     if (!have1) loaded.target[0] = TargetColor{};
     if (!have2) loaded.target[1] = TargetColor{};
 
-    loaded.box.left = ReadInt(L"Scan", L"X", 470, path_);
-    loaded.box.top = ReadInt(L"Scan", L"Y", 130, path_);
-    loaded.box.right = loaded.box.left + ReadInt(L"Scan", L"Width", 980, path_);
-    loaded.box.bottom = loaded.box.top + ReadInt(L"Scan", L"Height", 821, path_);
+    loaded.box.left = ReadInt(L"Scan", L"X", 392, path_);
+    loaded.box.top = ReadInt(L"Scan", L"Y", 143, path_);
+    loaded.box.right = loaded.box.left + ReadInt(L"Scan", L"Width", 1136, path_);
+    loaded.box.bottom = loaded.box.top + ReadInt(L"Scan", L"Height", 795, path_);
     loaded.missThreshold = ReadInt(L"Scan", L"MissThreshold", kDefaultMissThreshold, path_);
     loaded.missThresholdEnabled = ReadInt(L"Scan", L"UseMissThreshold", kDefaultMissThresholdOn ? 1 : 0, path_) != 0;
     loaded.scanIntervalMs = ReadInt(L"Scan", L"ScanIntervalMs", kDefaultScanIntervalMs, path_);
@@ -177,6 +177,7 @@ bool ConfigManager::Load(AppConfig& cfg) const {
     const int oldShiftDelay = ReadInt(L"Input", L"ShiftDelayMs", kDefaultPumpDelayMs, path_);
     loaded.pumpAfterKill = ReadInt(L"Input", L"PumpAfterKill", oldShiftAfter, path_) != 0;
     loaded.pumpDelayMs = ReadInt(L"Input", L"PumpDelayMs", oldShiftDelay, path_);
+    loaded.pumpBuildDelayMs = ReadInt(L"Input", L"PumpBuildDelayMs", 0, path_);
     loaded.singleShot = ReadInt(L"Input", L"SingleShot", kDefaultSingleShot ? 1 : 0, path_) != 0;
     loaded.fireMode = std::clamp(ReadInt(L"Input", L"FireMode", 0, path_), 0, 1);
 
@@ -266,6 +267,7 @@ bool ConfigManager::Load(AppConfig& cfg) const {
     // is never overwritten by an upgrade, so it stays off after restart and
     // after an update.
     loaded.hideFromTaskbar = ReadInt(L"Ui", L"HideFromTaskbar", 0, path_) != 0;
+    loaded.visibilityMode = ReadInt(L"Ui", L"Visibility", loaded.hideToTray ? 2 : (loaded.hideFromTaskbar ? 0 : 1), path_);
     loaded.secColours = ReadInt(L"Ui", L"SecColours", 1, path_) != 0;
     loaded.secDetection = ReadInt(L"Ui", L"SecDetection", 1, path_) != 0;
     loaded.secScanBox = ReadInt(L"Ui", L"SecScanBox", 0, path_) != 0;
@@ -368,6 +370,7 @@ bool ConfigManager::Save(const AppConfig& cfg, std::string& error) const {
     writeInt(L"Input", L"TriggerDelayMs", state.triggerDelayMs);
     writeInt(L"Input", L"PumpAfterKill", state.pumpAfterKill ? 1 : 0);
     writeInt(L"Input", L"PumpDelayMs", state.pumpDelayMs);
+    writeInt(L"Input", L"PumpBuildDelayMs", state.pumpBuildDelayMs);
     writeInt(L"Input", L"SingleShot", state.singleShot ? 1 : 0);
     writeInt(L"Input", L"FireMode", state.fireMode);
     writeInt(L"Input", L"ShootKey", static_cast<int>(state.shootKey));
@@ -417,6 +420,7 @@ bool ConfigManager::Save(const AppConfig& cfg, std::string& error) const {
     writeInt(L"Ui", L"HudH", state.hudH);
     writeInt(L"Ui", L"HideToTray", state.hideToTray ? 1 : 0);
     writeInt(L"Ui", L"HideFromTaskbar", state.hideFromTaskbar ? 1 : 0);
+    writeInt(L"Ui", L"Visibility", state.visibilityMode);
     writeInt(L"Ui", L"SecColours", state.secColours ? 1 : 0);
     writeInt(L"Ui", L"SecDetection", state.secDetection ? 1 : 0);
     writeInt(L"Ui", L"SecScanBox", state.secScanBox ? 1 : 0);

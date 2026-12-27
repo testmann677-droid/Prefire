@@ -289,19 +289,57 @@ bool ValidateLettersAt(const std::string& letters, size_t offset, int& seconds, 
     return true;
 }
 
+// Quick check of the first 32 payload bits at a letter offset (4 bytes = 7
+// base32 letters, 35 bits; the minutes field is the top 32 bits). This skips
+// the signature check for offsets that cannot hold a valid duration.
+bool PlausibleMinutesAt(const std::string& letters, size_t offset) {
+    unsigned int bits = 0;
+    unsigned long long value = 0;
+    for (size_t i = 0; i < 7; ++i) {
+        const int v = Base32Value(letters[offset + i]);
+        if (v < 0) return false;
+        value = (value << 5) | static_cast<unsigned long long>(v);
+        bits += 5;
+    }
+    // The key stream starts with the payload bytes in order, and the minutes
+    // field is a little-endian u32 in those bytes, so byte-swap the 32 bits.
+    const std::uint32_t be = static_cast<std::uint32_t>((value >> (bits - 32)) & 0xFFFFFFFFull);
+    const std::uint32_t minutes = ((be & 0x000000FFu) << 24) | ((be & 0x0000FF00u) << 8) |
+                                  ((be & 0x00FF0000u) >> 8) | ((be & 0xFF000000u) >> 24);
+    if (minutes == kLifetimeMinutes) return true;
+    return minutes > 0 && minutes <= kMaxMinutes;
+}
+
 // Finds a valid key inside raw text. A clean key (with or without spaces,
-// dashes or line breaks) is one check; text with a header line is scanned in
-// 120-letter windows, so extra words around the key do not break the entry.
+// dashes or line breaks) is one check; text with a header line, pasted
+// twice, or a whole pasted key list is scanned in 120-letter windows, so
+// extra text around the key never breaks the entry. When several keys are
+// present, the last valid one wins (the key at the end of a pasted line).
 bool FindKeyInText(const std::string& raw, std::string& canonical, int& seconds, std::string& plan) {
     if (!VerifierSelfCheck()) return false;
-    const std::string letters = KeyLettersOnly(raw, 65536);
+    const std::string letters = KeyLettersOnly(raw, 1000000);
     if (letters.size() < static_cast<size_t>(kKeyChars)) return false;
     const size_t lastOffset = letters.size() - static_cast<size_t>(kKeyChars);
-    const size_t maxOffset = std::min<size_t>(lastOffset, 520);
-    for (size_t offset = 0; offset <= maxOffset; ++offset) {
-        if (ValidateLettersAt(letters, offset, seconds, plan, &canonical)) return true;
+    bool found = false;
+    std::string bestKey;
+    std::string bestPlan;
+    int bestSeconds = 0;
+    for (size_t offset = 0; offset <= lastOffset; ++offset) {
+        if (!PlausibleMinutesAt(letters, offset)) continue;
+        std::string key;
+        std::string keyPlan;
+        int keySeconds = 0;
+        if (!ValidateLettersAt(letters, offset, keySeconds, keyPlan, &key)) continue;
+        found = true;
+        bestKey = key;
+        bestPlan = keyPlan;
+        bestSeconds = keySeconds;
     }
-    return false;
+    if (!found) return false;
+    canonical = bestKey;
+    plan = bestPlan;
+    seconds = bestSeconds;
+    return true;
 }
 
 } // namespace

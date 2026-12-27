@@ -588,6 +588,7 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
             pm::AppConfig config;
             manager.Load(config);
             config.hideFromTaskbar = std::wstring(argv[2]) == L"1";
+            config.hideToTray = false;
             std::string error;
             const bool ok = manager.Save(config, error);
             LocalFree(argv);
@@ -668,6 +669,7 @@ bool App::Initialize(HINSTANCE instance, HWND window) {
     if (!g_launch.configPath.empty()) config_.SetPath(g_launch.configPath);
     taskbarCreatedMsg_ = RegisterWindowMessageW(L"TaskbarCreated");
     if (!config_.Load(cfg_)) cfg_ = AppConfig{};
+    ApplyVisibilityMode(cfg_);
     ClampConfig(cfg_);
     SetLanguage(cfg_.language);
     lastSaved_ = cfg_;
@@ -1283,6 +1285,11 @@ void App::ApplyTrayState() {
         if (!trayHidden_) {
             trayHidden_ = true;
             AddTrayIcon();
+            LONG_PTR exStyle = GetWindowLongPtrW(hwnd_, GWL_EXSTYLE);
+            if (cfg_.hideFromTaskbar) exStyle |= WS_EX_TOOLWINDOW;
+            else exStyle &= ~static_cast<LONG_PTR>(WS_EX_TOOLWINDOW);
+            SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, exStyle);
+            appliedHideFromTaskbar_ = cfg_.hideFromTaskbar;
             ShowWindow(hwnd_, SW_HIDE);
         }
     } else {
@@ -1953,8 +1960,8 @@ void App::UpdateSetup() {
         }
         return;
     }
-    if (redoReq) {
-        // Redo restarts the current step exactly as it was first shown.
+    if (redoReq && step == kSetupHalfScan) {
+        // Redo restarts the last step exactly as it was first shown.
         PlayUiSound(0);
         StartSetupStep(step);
         return;
@@ -2512,6 +2519,13 @@ void App::Tick() {
     PadSetLayout(cfg_.padLayout);
     PadTick(hwnd_);
     ProcessHotkeys();
+    // Hide / invis / tray hotkeys take effect at once: do not draw a frame
+    // after the window was hidden.
+    if (invis_ || trayHidden_ || (hidden_ && !cfg_.drawBox)) {
+        UpdateScanBox();
+        WaitForMessages(PadConnected() ? 24 : 1000);
+        return;
+    }
     ProcessAnalyzerKeys();
     // Wake rate with a pad connected: fast (8 ms) only while the Auto Pick
     // card is open or a pad button is a macro trigger and the macro is armed.

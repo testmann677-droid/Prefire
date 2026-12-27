@@ -75,36 +75,50 @@ void ScanFrame(const std::uint8_t* pixels, int width, int height, int stride,
     const bool useB = b.enabled;
     if (!useA && !useB) return;
 
-    // Desktop Duplication produces BGRA8. The common path checks four pixels at
-    // once with SSE2 and leaves early once both target colours have been seen.
-    const bool vectorPath = useA && useB;
+    if (useA && !useB) foundB = true;
+    if (useB && !useA) foundA = true;
+
+    // Desktop Duplication produces BGRA8. The common path checks 16 pixels per
+    // step (four SSE2 loads in parallel) and leaves as soon as both target
+    // colours have been seen. A static row is pure memory bandwidth; the
+    // unrolled loop cuts loop overhead and stops as early as possible.
     const __m128i zero = _mm_setzero_si128();
     const __m128i lowA = _mm_set1_epi32(static_cast<int>(PackLow(a)));
     const __m128i spanA = _mm_set1_epi32(static_cast<int>(PackSpan(a)));
     const __m128i lowB = _mm_set1_epi32(static_cast<int>(PackLow(b)));
     const __m128i spanB = _mm_set1_epi32(static_cast<int>(PackSpan(b)));
 
+    auto matchA = [&](const __m128i px) {
+        return AnyRgbMatch(_mm_movemask_epi8(
+            _mm_cmpeq_epi8(_mm_subs_epu8(_mm_sub_epi8(px, lowA), spanA), zero)));
+    };
+    auto matchB = [&](const __m128i px) {
+        return AnyRgbMatch(_mm_movemask_epi8(
+            _mm_cmpeq_epi8(_mm_subs_epu8(_mm_sub_epi8(px, lowB), spanB), zero)));
+    };
+
     for (int y = 0; y < height; ++y) {
         const std::uint8_t* row = pixels + static_cast<size_t>(y) * static_cast<size_t>(stride);
         int x = 0;
 
-        if (vectorPath) {
-            for (; x + 4 <= width; x += 4) {
-                const __m128i px =
-                    _mm_loadu_si128(reinterpret_cast<const __m128i*>(row + static_cast<size_t>(x) * 4));
-
-                if (!foundA) {
-                    const __m128i diff = _mm_sub_epi8(px, lowA);
-                    const __m128i over = _mm_subs_epu8(diff, spanA);
-                    if (AnyRgbMatch(_mm_movemask_epi8(_mm_cmpeq_epi8(over, zero)))) foundA = true;
-                }
-                if (!foundB) {
-                    const __m128i diff = _mm_sub_epi8(px, lowB);
-                    const __m128i over = _mm_subs_epu8(diff, spanB);
-                    if (AnyRgbMatch(_mm_movemask_epi8(_mm_cmpeq_epi8(over, zero)))) foundB = true;
-                }
-                if (foundA && foundB) return;
+        for (; x + 16 <= width; x += 16) {
+            const __m128i p0 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(row + static_cast<size_t>(x) * 4));
+            const __m128i p1 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(row + static_cast<size_t>(x + 4) * 4));
+            const __m128i p2 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(row + static_cast<size_t>(x + 8) * 4));
+            const __m128i p3 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(row + static_cast<size_t>(x + 12) * 4));
+            if (useA && !foundA) {
+                if (matchA(p0) || matchA(p1) || matchA(p2) || matchA(p3)) foundA = true;
             }
+            if (useB && !foundB) {
+                if (matchB(p0) || matchB(p1) || matchB(p2) || matchB(p3)) foundB = true;
+            }
+            if (foundA && foundB) return;
+        }
+        for (; x + 4 <= width; x += 4) {
+            const __m128i px = _mm_loadu_si128(reinterpret_cast<const __m128i*>(row + static_cast<size_t>(x) * 4));
+            if (useA && !foundA && matchA(px)) foundA = true;
+            if (useB && !foundB && matchB(px)) foundB = true;
+            if (foundA && foundB) return;
         }
 
         for (; x < width; ++x) {

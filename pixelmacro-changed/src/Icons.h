@@ -90,11 +90,34 @@ inline bool InkBox(const char* icon, float size, float& x0, float& y0, float& x1
     if (baked == nullptr) return false;
     ImFontGlyph* g = baked->FindGlyphNoFallback(static_cast<ImWchar>(cp));
     if (g == nullptr || !g->Visible) return false;
-    x0 = g->X0;
-    y0 = g->Y0;
-    x1 = g->X1;
-    y1 = g->Y1;
+    // RenderText scales glyph offsets by size / baked->Size, so do the same
+    // here. Without it the ink box is wrong whenever the baked size differs
+    // from the requested size (fractional DPI scales), and icons drawn in a
+    // circle land off-centre.
+    const float scale = baked->Size > 0.0f ? size / baked->Size : 1.0f;
+    x0 = g->X0 * scale;
+    y0 = g->Y0 * scale;
+    x1 = g->X1 * scale;
+    y1 = g->Y1 * scale;
     return true;
+}
+
+// Optical centring: a glyph's ink box is not always its visual centre. A
+// diagonal tick reads slightly low-left, a cone reads high-right, arrows read
+// better a touch forward. Values are a small fraction of the icon size.
+inline void OpticalNudge(const char* icon, float& nx, float& ny) {
+    nx = 0.01f;
+    ny = 0.0f;
+    const int cp = FirstCodepoint(icon);
+    if (cp == FirstCodepoint(kScan)) { nx = 0.0f; ny = 0.02f; }
+    else if (cp == FirstCodepoint(kScanLine) || cp == FirstCodepoint(kScanSearch)) { nx = 0.0f; ny = 0.0f; }
+    else if (cp == FirstCodepoint(kCheck)) { nx = 0.03f; ny = 0.0f; }
+    else if (cp == FirstCodepoint(kParty)) { nx = -0.02f; ny = 0.02f; }
+    else if (cp == FirstCodepoint(kKey)) { nx = 0.0f; ny = 0.01f; }
+    else if (cp == FirstCodepoint(kArrowRight)) { nx = 0.03f; ny = 0.0f; }
+    else if (cp == FirstCodepoint(kArrowLeft)) { nx = -0.03f; ny = 0.0f; }
+    else if (cp == FirstCodepoint(kDownload)) { nx = 0.0f; ny = 0.02f; }
+    else if (cp == FirstCodepoint(kMouse) || cp == FirstCodepoint(kMouseClick)) { nx = 0.0f; ny = 0.02f; }
 }
 
 // Width of the icon ink at `size`. Use it for layout so the gap between an
@@ -124,17 +147,21 @@ inline void Draw(ImDrawList* dl, const char* icon, const ImVec2& pos, float size
     dl->AddText(nullptr, size, ImVec2(std::floor(pos.x), std::floor(pos.y)), col, icon);
 }
 
-// Draws an icon so its ink box is centred on `centre`.
+// Draws an icon so its ink box is centred on `centre`, with a small optical
+// correction for glyphs whose visual weight is not in the middle of the ink.
 inline void DrawCentered(ImDrawList* dl, const char* icon, const ImVec2& centre, float size, ImU32 col) {
     if (dl == nullptr || icon == nullptr) return;
+    float nx = 0.0f, ny = 0.0f;
+    OpticalNudge(icon, nx, ny);
+    const ImVec2 c(centre.x + nx * size, centre.y + ny * size);
     float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
     if (InkBox(icon, size, x0, y0, x1, y1)) {
         dl->AddText(nullptr, size,
-                    ImVec2(std::floor(centre.x - (x0 + x1) * 0.5f), std::floor(centre.y - (y0 + y1) * 0.5f)), col, icon);
+                    ImVec2(std::floor(c.x - (x0 + x1) * 0.5f), std::floor(c.y - (y0 + y1) * 0.5f)), col, icon);
         return;
     }
     const ImVec2 sz = Measure(icon, size);
-    dl->AddText(nullptr, size, ImVec2(std::floor(centre.x - sz.x * 0.5f), std::floor(centre.y - sz.y * 0.5f)), col, icon);
+    dl->AddText(nullptr, size, ImVec2(std::floor(c.x - sz.x * 0.5f), std::floor(c.y - sz.y * 0.5f)), col, icon);
 }
 
 // Draws an icon with its ink left edge at `leftX` and its ink vertically

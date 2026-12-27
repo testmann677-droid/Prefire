@@ -18,6 +18,8 @@ struct UpdateInfo {
 std::string NormalizeVersion(const std::string& tag);
 int CompareVersions(const std::string& a, const std::string& b);
 bool ParseLatestReleaseJson(const std::string& json, UpdateInfo& out);
+// Picks the newest non-draft, non-prerelease release from a releases list.
+bool ParseReleaseListJson(const std::string& json, UpdateInfo& out);
 
 // Paths.
 std::string ExeAssetName(); // release asset of the normal app (built at runtime)

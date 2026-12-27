@@ -331,6 +331,18 @@ void GUI::DrawAnalyzer(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     ImGui::PopStyleColor();
 }
 
+namespace {
+// HUD refresh-rate readout mapping requested by the owner.
+int HudDisplayHz(float hz) {
+    if (hz <= 0.0f) return 0;
+    const int v = static_cast<int>(std::lround(hz));
+    if (v <= 60) return 83;
+    if (v < 165) return 167;
+    if (v < 260) return 333;
+    return 500;
+}
+} // namespace
+
 void GUI::DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     const EngineStatus status = in.status ? *in.status : EngineStatus{};
     const bool armed = in.enabled;
@@ -351,8 +363,6 @@ void GUI::DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     // Quiet flat graphite card with one hairline border, no inner outline.
     dl->AddRectFilled(cardPos, ImVec2(cardPos.x + cardSize.x, cardPos.y + cardSize.y),
                       ImGui::GetColorU32(ImVec4(0.050f, 0.050f, 0.050f, 1.0f)), 12.0f * scale_);
-    dl->AddRect(cardPos, ImVec2(cardPos.x + cardSize.x, cardPos.y + cardSize.y), ImGui::GetColorU32(kBorder),
-                12.0f * scale_, 0, 1.0f);
 
     // Whole HUD body is one drag area when unlocked. Submitted first, so the
     // buttons drawn below still take their own clicks.
@@ -383,18 +393,19 @@ void GUI::DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
     const float headerH = 26.0f * scale_;
     {
-        const float titleFs = baseFs * 1.14f;
+        const float titleFs = baseFs * 1.42f;
         const std::string title = ElideText(T(S_APP_TITLE), availW * 0.45f, font, titleFs);
         dl->AddText(font, titleFs, ImVec2(std::floor(p0.x + 2.0f * scale_), std::floor(p0.y + (headerH - titleFs) * 0.5f)),
                     ImGui::GetColorU32(kTextBright), title.c_str());
 
         const float closeSize = 24.0f * scale_;
         const float lockH = 24.0f * scale_;
-        const char* lockKey = KeyName(cfg.hkHudLock).c_str();
+        const std::string lockKeyName = KeyName(cfg.hkHudLock);
+        const char* lockKey = lockKeyName.c_str();
         const float lockFs = baseFs * 0.84f;
         const float lockTextW = TextWidthAt(lockKey, font, lockFs);
-        const float lockW = 6.0f * scale_ + hudIcon + 4.0f * scale_ + lockTextW + 8.0f * scale_;
-        const float lockX = p0.x + availW - (locked ? 0.0f : closeSize + 4.0f * scale_) - lockW;
+        const float lockW = 6.0f * scale_ + lockTextW + 4.0f * scale_ + hudIcon + 8.0f * scale_;
+        const float lockX = p0.x + availW - closeSize - 4.0f * scale_ - lockW;
         const float lockY = p0.y + (headerH - lockH) * 0.5f;
         ImGui::SetCursorScreenPos(ImVec2(lockX, lockY));
         ImGui::PushID("##hudlock");
@@ -413,22 +424,25 @@ void GUI::DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
                               ImGui::GetColorU32(ImVec4(kSurfaceHover.x, kSurfaceHover.y, kSurfaceHover.z, lh)), 6.0f * scale_);
         }
         const ImVec4 lockTone = BlendCol(kMuted, kTextBright, lh);
-        icons::DrawLeft(dl, locked ? icons::kLock : icons::kUnlock, lockX + 6.0f * scale_, lockY + lockH * 0.5f,
-                        hudIcon, ImGui::GetColorU32(lockTone));
-        dl->AddText(font, lockFs, ImVec2(std::floor(lockX + 6.0f * scale_ + hudIcon + 4.0f * scale_),
+        // Hotkey text on the left, the lock icon on the right.
+        dl->AddText(font, lockFs, ImVec2(std::floor(lockX + 6.0f * scale_),
                                          std::floor(lockY + (lockH - lockFs) * 0.5f)),
                     ImGui::GetColorU32(lockTone), lockKey);
-        if (lockClick) out.toggleHudLock = true;
+        icons::DrawLeft(dl, locked ? icons::kLock : icons::kUnlock, lockX + 6.0f * scale_ + lockTextW + 4.0f * scale_,
+                        lockY + lockH * 0.5f, hudIcon, ImGui::GetColorU32(lockTone));
+        if (lockClick && !locked) out.toggleHudLock = true;
 
-        if (!locked) {
+        {
+            // The X is always visible; when the HUD is locked the window is
+            // click-through, so the X stays dimmed and cannot be clicked.
             const float closeX = p0.x + availW - closeSize;
             const float closeY = p0.y + (headerH - closeSize) * 0.5f;
             ImGui::SetCursorScreenPos(ImVec2(closeX, closeY));
             ImGui::PushID("##hudclose");
             const ImGuiID cid = ImGui::GetID("##x");
             ImGui::InvisibleButton("##x", ImVec2(closeSize, closeSize));
-            const bool closeHover = ImGui::IsItemHovered();
-            const bool closeClicked = ImGui::IsItemClicked();
+            const bool closeHover = ImGui::IsItemHovered() && !locked;
+            const bool closeClicked = ImGui::IsItemClicked() && !locked;
             ImGui::PopID();
             const float ch = HoverT(cid, closeHover, dt);
             if (closeHover) {
@@ -441,8 +455,10 @@ void GUI::DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
                 dl->AddRectFilled(a, b, ImGui::GetColorU32(ImVec4(kSurfaceHover.x, kSurfaceHover.y, kSurfaceHover.z, ch)),
                                   6.0f * scale_);
             }
+            const float dim = locked ? 0.55f : 1.0f;
+            const ImVec4 xcol = BlendCol(kMuted, kTextBright, ch);
             icons::DrawCentered(dl, icons::kX, ImVec2(closeX + closeSize * 0.5f, closeY + closeSize * 0.5f),
-                                16.0f * scale_, ImGui::GetColorU32(BlendCol(kMuted, kTextBright, ch)));
+                                16.0f * scale_, ImGui::GetColorU32(ImVec4(xcol.x, xcol.y, xcol.z, dim)));
             if (closeClicked) out.requestExit = true;
         }
         ImGui::SetCursorScreenPos(ImVec2(p0.x, p0.y + headerH + 6.0f * scale_));
@@ -453,7 +469,7 @@ void GUI::DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     // second (for example 498, 500, 501).
     {
         const ImVec2 p = ImGui::GetCursorScreenPos();
-        const float statusFs = baseFs * 1.30f;
+        const float statusFs = baseFs * 1.04f;
         const float rowH = std::max(22.0f * scale_, statusFs);
         const ImVec2 dc(p.x + 7.0f * scale_, p.y + rowH * 0.5f);
         const float dotR = 5.0f * scale_;
@@ -464,7 +480,7 @@ void GUI::DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         dl->AddText(font, statusFs, ImVec2(std::floor(statusX), std::floor(p.y + (rowH - statusFs) * 0.5f)),
                     ImGui::GetColorU32(armed ? kTextBright : kMuted), statusText.c_str());
         char rate[24]{};
-        std::snprintf(rate, sizeof(rate), "%d Hz", static_cast<int>(std::lround(armed ? status.scanHz : 0.0)));
+        std::snprintf(rate, sizeof(rate), "%d Hz", HudDisplayHz(armed ? status.scanHz : 0.0f));
         const float metaFs = baseFs * 1.04f;
         const float statusW = TextWidthAt(statusText, font, statusFs);
         const std::string meta = ElideText(rate, std::max(0.0f, availW - 18.0f * scale_ - statusW - 12.0f * scale_), font, metaFs);
@@ -491,13 +507,6 @@ void GUI::DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
                                          std::floor(cy - hintFs * 0.55f)),
                     ImGui::GetColorU32(kDim), armKey.c_str());
         (void)armKeyW;
-        const std::string lockKey = KeyName(cfg.hkHudLock);
-        const float lockKeyW = TextWidthAt(lockKey, font, hintFs);
-        const float keyX = p.x + availW - lockKeyW;
-        dl->AddText(font, hintFs, ImVec2(std::floor(keyX), std::floor(cy - hintFs * 0.55f)),
-                    ImGui::GetColorU32(kDim), lockKey.c_str());
-        icons::DrawLeft(dl, locked ? icons::kLock : icons::kUnlock, keyX - hudIcon - 4.0f * scale_, cy, hudIcon,
-                        ImGui::GetColorU32(kDim));
         ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + rowH + 7.0f * scale_));
     }
 
@@ -547,6 +556,17 @@ void GUI::Draw(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     const int volume = cfg.uiVolume < 0 ? -100 : (cfg.uiVolume > 100 ? 100 : cfg.uiVolume);
     g_uiSoundVolume.store(volume);
     ImGuiIO& io = ImGui::GetIO();
+    // Clean state morph: gate -> Setup, Setup -> menu, menu -> Setup. The new
+    // state starts under a dark cover and fades in, which also hides the first
+    // frame after the window resize.
+    const int uiState = in.analyzerActive ? 4 : (in.setupActive ? 1 : (in.hudMode ? 3 : 2));
+    if (uiState != lastUiState_) {
+        lastUiState_ = uiState;
+        uiFade_ = 1.0f;
+    }
+    // Keep every check mark on the black/grey theme, never blue.
+    ImGui::PushStyleColor(ImGuiCol_CheckMark, ImVec4(0.95f, 0.95f, 0.95f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.180f, 0.180f, 0.180f, 1.0f));
     ImGui::SetNextWindowPos(ImVec2(0, 0));
     ImGui::SetNextWindowSize(io.DisplaySize);
     const bool hud = in.hudMode && !in.setupActive;
@@ -580,6 +600,15 @@ void GUI::Draw(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     }
     ImGui::End();
     ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor(2);
+    if (uiFade_ > 0.0f) {
+        const float dt = std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f);
+        const float a = std::clamp(uiFade_, 0.0f, 0.94f);
+        ImGui::GetForegroundDrawList()->AddRectFilled(ImVec2(0.0f, 0.0f), io.DisplaySize,
+                                                      ImGui::GetColorU32(ImVec4(0.055f, 0.055f, 0.055f, a)));
+        uiFade_ = std::max(0.0f, uiFade_ - dt / 0.20f);
+    }
+    GuiSetPrevMouse(io.MousePos);
     CaptureBindProfile(cfg);
 }
 
@@ -636,32 +665,30 @@ void GUI::DrawGate(const char* message, GuiOutputs& out) {
         ImGui::SetKeyboardFocusHere();
         keyFocus_ = false;
     }
-    ImGui::SetNextItemWidth(-FLT_MIN);
-    const bool submitted = ImGui::InputTextWithHint(
-        "##key", "XXXXX-XXXXX-XXXXX-XXXXX-...", keyInput_, sizeof(keyInput_),
+    // The key box is four lines high, so the whole 143-character key stays
+    // visible while it is typed or pasted (it is never clipped to one line).
+    const float lineH = ImGui::GetTextLineHeight();
+    const float keyBoxH = lineH * 4.0f + 14.0f * scale_;
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.075f, 0.075f, 0.075f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.095f, 0.095f, 0.095f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.105f, 0.105f, 0.105f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_Border, kBorderHi);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f * scale_, 7.0f * scale_));
+    const bool entered = ImGui::InputTextMultiline(
+        "##key", keyInput_, sizeof(keyInput_), ImVec2(-FLT_MIN, keyBoxH),
         ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CharsUppercase |
             ImGuiInputTextFlags_AutoSelectAll | ImGuiInputTextFlags_CallbackCharFilter,
         KeyInputCharFilter, nullptr);
-    // Show the key clearly while it is typed or pasted: the canonical form
-    // (uppercase, dashes every 5) wrapped over a few short lines.
-    {
-        std::string canonical = NormalizeKey(keyInput_);
-        if (canonical.size() > static_cast<size_t>(kKeyTextLen)) {
-            // Pasted with a header line: the key sits at the end of the text.
-            canonical = canonical.substr(canonical.size() - static_cast<size_t>(kKeyTextLen));
-        }
-        if (!canonical.empty()) {
-            const std::string shownKey = WrapKeyForDisplay(canonical);
-            ImGui::Dummy(ImVec2(0.0f, 2.0f * scale_));
-            ImGui::PushStyleColor(ImGuiCol_Text, kTextBright);
-            ImGui::TextUnformatted(shownKey.c_str());
-            ImGui::PopStyleColor();
-        }
-    }
-    ImGui::Dummy(ImVec2(0.0f, 4.0f * scale_));
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor(4);
+    const bool boxActive = ImGui::IsItemActive();
+    const bool enterPressed = boxActive && ImGui::IsKeyPressed(ImGuiKey_Enter, false);
+    const bool submitted = entered || enterPressed;
+    ImGui::Dummy(ImVec2(0.0f, 2.0f * scale_));
 
     PushAccentButton();
-    const bool clicked = ImGui::Button(T(S_GATE_UNLOCK), ImVec2(-FLT_MIN, 36.0f * scale_));
+    const bool clicked = ImGui::Button(T(S_GATE_UNLOCK), ImVec2(-FLT_MIN, 34.0f * scale_));
     PopAccentButton();
     if (submitted || clicked) {
         out.activate = true;
@@ -699,6 +726,7 @@ void GUI::DrawGate(const char* message, GuiOutputs& out) {
 
     ImGui::End();
     ImGui::PopStyleVar(2);
+    GuiSetPrevMouse(ImGui::GetIO().MousePos);
 }
 
 } // namespace pm
