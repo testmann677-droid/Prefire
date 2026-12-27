@@ -1,0 +1,44 @@
+name: Release 1.7.19
+
+on:
+  workflow_dispatch:
+    inputs:
+      page:
+        description: tmpfiles page URL of the staging zip
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 55
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download and extract staging
+        shell: pwsh
+        run: |
+          $html = (Invoke-WebRequest -Uri "${{ inputs.page }}" -UseBasicParsing).Content
+          $m = [regex]::Match($html, 'https://tmpfiles\.org/dl/[^"''<> ]+')
+          if (-not $m.Success) { throw "No direct download link on page" }
+          $direct = $m.Value -replace 'tmpfiles\.org/dl/', 'tmpfiles.org/dl/'
+          Invoke-WebRequest -Uri $direct -OutFile stage.zip -UseBasicParsing
+          Expand-Archive -Path stage.zip -DestinationPath . -Force
+      - name: Run release 1.7.19
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          try {
+            ./tools/release1719.ps1 *>&1 | Tee-Object -FilePath release.log
+            if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) { throw ("release script exit code " + $LASTEXITCODE) }
+          } catch {
+            Write-Host ('RELEASE_ERROR ' + $_.Exception.Message)
+            Get-Content release.log -Tail 30 -ErrorAction SilentlyContinue
+            exit 1
+          }
