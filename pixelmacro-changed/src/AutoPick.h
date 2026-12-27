@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ColorMatcher.h"
 #include "Types.h"
 #include <cstdint>
 #include <string>
@@ -29,6 +30,20 @@ struct AutoPickResult {
 // `roiOverride` is given (frame pixel coordinates), only that area is scanned.
 bool DetectHealthBar(const std::uint8_t* pixels, int width, int height, int stride, AutoPickResult& out,
                      const RECT* roiOverride = nullptr);
+
+// Live scan for the macro engine. It applies the same picking rule as
+// DetectHealthBar to a whole frame (the scan box): find the green health bar
+// and the orange health bar, go to the bar's top-left corner (the first green
+// or orange bar pixel, top to bottom then left to right), move 3 pixels right
+// and 3 pixels down, and read that pixel. The offset pixel is compared with
+// the stored wall colours: greenTarget for the green bar, orangeTarget for the
+// orange bar. No other pixel in the frame can set foundGreen or foundOrange.
+// When one target colour is not set, its flag mirrors the old ScanFrame rule
+// (always true while the other target is enabled). The scan never uses the
+// corner pixel itself and does not allocate memory.
+void ScanTargets(const std::uint8_t* pixels, int width, int height, int stride,
+                 const ColorBounds& greenTarget, const ColorBounds& orangeTarget,
+                 bool& foundGreen, bool& foundOrange);
 
 // Takes one screenshot of the virtual desktop (DXGI Desktop Duplication, with
 // a GDI BitBlt fallback when DXGI is unavailable). Output is top-down BGRA8.

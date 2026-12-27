@@ -18,39 +18,43 @@ namespace {
 
 using namespace gui;
 
-// Last-frame mouse position: a fast pointer sweep across a widget still
-// counts as a hover, so the hover animation and the hover sound never miss.
+// Hover is decided from the exact current pointer position only. The old
+// version interpolated the path from the previous frame and marked every
+// widget the pointer crossed as hovered, so hover sounds and animations played
+// late, after the pointer had already left the tab. Exact testing keeps sound
+// and animation on the widget under the pointer right now.
 ImVec2 g_prevMouse(-1.0e9f, -1.0e9f);
 std::unordered_map<unsigned int, bool> g_hoverWas;
 
 bool FastHover(const ImVec2& a, const ImVec2& b) {
     if (ImGui::GetStyle().Alpha < 0.5f) return false;
     const ImVec2 cur = ImGui::GetIO().MousePos;
-    const auto inside = [&](const ImVec2& q) {
-        return q.x >= a.x && q.x <= b.x && q.y >= a.y && q.y <= b.y;
-    };
-    if (inside(cur)) return true;
-    if (g_prevMouse.x < -1.0e8f) return false;
-    const float dx = cur.x - g_prevMouse.x;
-    const float dy = cur.y - g_prevMouse.y;
-    if (std::fabs(dx) + std::fabs(dy) > 1200.0f) return false;
-    for (int i = 1; i < 6; ++i) {
-        const float t = static_cast<float>(i) / 6.0f;
-        if (inside(ImVec2(g_prevMouse.x + dx * t, g_prevMouse.y + dy * t))) return true;
-    }
-    return false;
+    return cur.x >= a.x && cur.x <= b.x && cur.y >= a.y && cur.y <= b.y;
 }
 
+// One clean hover tick per frame: if two widgets both report a hover start in
+// the same frame (layout moved under the pointer), only the first one sounds.
+// The edge is stored per widget, so moving fast across a row of tabs plays one
+// tick per tab, instantly, and never after the pointer has left.
 void EdgeHoverSound(ImGuiID id, bool hovered) {
     if (id == 0) return;
-    const bool was = g_hoverWas[id];
-    if (hovered && !was) PlayUiSound(6);
-    g_hoverWas[id] = hovered;
+    static int s_lastSoundFrame = -1;
+    auto it = g_hoverWas.find(id);
+    const bool was = it != g_hoverWas.end() && it->second;
+    if (hovered) g_hoverWas[id] = true;
+    else if (it != g_hoverWas.end()) it->second = false;
+    if (!hovered || was) return;
+    const int frame = ImGui::GetFrameCount();
+    if (s_lastSoundFrame == frame) return;
+    s_lastSoundFrame = frame;
+    PlayUiSound(6);
 }
+
+void HoverSoundHere() { EdgeHoverSound(ImGui::GetItemID(), ImGui::IsItemHovered()); }
 
 constexpr float kKeybindRowH = 34.0f; // logical pixels (taller rows)
 constexpr float kSectionAnimSeconds = 0.0f; // tabs open instantly
-constexpr float kSectionScrollSeconds = 0.14f;
+constexpr float kSectionScrollSeconds = 0.0f; // and scroll instantly: no delay/freeze on open
 
 // Rounded, collapsible section. Height is measured once per language with an
 // invisible pass, then the body child slides open/closed to that height.
@@ -150,8 +154,9 @@ void DrawSection(SectionUi& s, const char* bodyId, const char* title, bool& open
     s.headerContentY = (p.y - ImGui::GetWindowPos().y) + ImGui::GetScrollY();
     s.title = title;
 
-    // Hover colour fades in and out, so a section header lights up softly.
-    s.hover = AnimApproach(s.hover, hovered ? 1.0f : 0.0f, dt, 0.09f);
+    // Hover colour fades in and out fast (55 ms), so a quick sweep across the
+    // tabs tracks the pointer without lag or a stuck highlight.
+    s.hover = AnimApproach(s.hover, hovered ? 1.0f : 0.0f, dt, 0.055f);
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float rounding = 10.0f * scale;
@@ -342,11 +347,17 @@ void ScanColourBlock(const char* label, std::uint8_t& r, std::uint8_t& g, std::u
 
 void GUI::Initialize(float scale) { scale_ = scale > 0.0f ? scale : 1.0f; }
 
+void GUI::HoverTick(ImGuiID id, bool hovered) { EdgeHoverSound(id, hovered); }
+
 // Smooth hover value 0..1 for a widget. Stored per ImGui ID so the fade keeps
 // running while the pointer moves on or leaves.
 float GUI::HoverT(ImGuiID id, bool hovered, float dt, float speed) {
     float& value = hoverAnims_[id];
-    value = AnimApproach(value, hovered ? 1.0f : 0.0f, std::clamp(dt, 0.0f, 0.1f), speed);
+    // Fast, time-based fade (default 55 ms). A large frame delta jumps straight
+    // to the target, so a fast sweep never shows a late or stuck hover.
+    const float d = std::clamp(dt, 0.0f, 0.1f);
+    value = AnimApproach(value, hovered ? 1.0f : 0.0f, d, speed);
+    if (!hovered && d >= speed) value = 0.0f;
     if (value < 0.002f && !hovered) value = 0.0f;
     return value;
 }
@@ -374,7 +385,7 @@ bool GUI::AnimButton(const char* id, const char* label, const char* icon, const 
     if (hoveredOut != nullptr) *hoveredOut = hovered && !disabled;
     EdgeHoverSound(hid, hovered && !disabled);
     if (clicked && !disabled) PlayUiSound(0);
-    const float hover = HoverT(hid, hovered && !disabled, dt);
+    const float hover = HoverT(hid, hovered && !disabled, dt, 0.055f);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImFont* font = ImGui::GetFont();
     const float fs = ImGui::GetFontSize();
@@ -1250,13 +1261,19 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     // Wheel input cancels the smooth scroll that follows a section opening.
     if (listScrollAnim_ && ImGui::GetIO().MouseWheel != 0.0f) listScrollAnim_ = false;
     if (listScrollAnim_) {
-        const float t = std::clamp(static_cast<float>((ImGui::GetTime() - listScrollStart_) / kSectionScrollSeconds),
-                                   0.0f, 1.0f);
-        const float ease = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
-        ImGui::SetScrollY(std::max(0.0f, listScrollFrom_ + (listScrollTo_ - listScrollFrom_) * ease));
-        if (t >= 1.0f) {
-            listScrollAnim_ = false;
+        if (kSectionScrollSeconds <= 0.0f) {
+            // Instant jump: no animated scroll, so opening a tab never stutters.
             ImGui::SetScrollY(listScrollTo_);
+            listScrollAnim_ = false;
+        } else {
+            const float t = std::clamp(static_cast<float>((ImGui::GetTime() - listScrollStart_) / kSectionScrollSeconds),
+                                       0.0f, 1.0f);
+            const float ease = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
+            ImGui::SetScrollY(std::max(0.0f, listScrollFrom_ + (listScrollTo_ - listScrollFrom_) * ease));
+            if (t >= 1.0f) {
+                listScrollAnim_ = false;
+                ImGui::SetScrollY(listScrollTo_);
+            }
         }
     }
 
@@ -1282,31 +1299,21 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     // 1) Colours: Auto Pick is the main way to set the wall colours. Only the
     //    set / not set state is shown here; the colour value and swatch live
     //    in Advanced Settings with the manual picker.
-    // 1) Wall colours: no colour list here. Only the detected state, a hint
-    //    and the Rescan button (F1 does the same).
+    // 1) Wall detection: clean tab. No colour values and no explanation text;
+    //    only the Rescan button. Rescan and F1 run the Setup tutorial's wall
+    //    scan (Enter scans, Backspace goes back) - handled in the main loop.
     DrawSection(sections_[0], "##body_colours", T(S_SEC_COLOURS), cfg.secColours, scale_, [&]() {
         const float availW = std::max(1.0f, ImGui::GetContentRegionAvail().x);
-        const bool detected = cfg.target[0].set && cfg.target[1].set;
-        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + availW);
-        ImGui::TextColored(detected ? kTextBright : kWarn, "%s",
-                           detected ? "Your walls are detected." : "Your walls are not detected yet.");
-        ImGui::TextColored(kMuted, "%s",
-                           detected ? "If it looks inconsistent, you can rescan."
-                                    : "Press Rescan to detect your walls (same as F1).");
-        ImGui::PopTextWrapPos();
-        ImGui::Dummy(ImVec2(0.0f, 6.0f * scale_));
-        const std::string autoFull = Fmt1(S_CONFIGURE_COLOURS, KeyName(cfg.hkAutoPick));
         const std::string rescanLabel = std::string("Rescan (") + KeyName(cfg.hkAutoPick) + ")";
         PushAccentButton();
         if (ImGui::Button(ElideText(rescanLabel.c_str(), std::max(1.0f, availW - 14.0f * scale_)).c_str(),
-                          ImVec2(availW, 32.0f * scale_)))
+                          ImVec2(availW, 32.0f * scale_))) {
+            PlayUiSound(0);
             out.autoPick = true;
+        }
         PopAccentButton();
-        EdgeHoverSound(ImGui::GetItemID(),
-                       ImGui::IsItemHovered() || FastHover(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()));
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", autoFull.c_str());
-    }, static_cast<unsigned int>(cfg.target[0].set) + 2u * static_cast<unsigned int>(cfg.target[1].set) +
-           static_cast<unsigned int>(cfg.hkAutoPick));
+        HoverSoundHere();
+    }, static_cast<unsigned int>(cfg.hkAutoPick));
 
     // 2) Detection. Height can change when the Arm hotkey label changes the
     // single-shot radio option length.
@@ -1606,11 +1613,18 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         }
     });
 
-    // 6b) Experimental: memorized builds. Enable toggle plus the Stair, Cone
-    //     and Floor keybinds (same binds as the Keybinds tab).
+    // 6b) Experimental: OFF and disabled in this version. It fired constantly
+    //     on the real game, so the toggle is locked off and cannot be enabled.
     DrawSection(sections_[10], "##body_experimental", T(S_SEC_EXPERIMENTAL), cfg.secExperimental, scale_, [&]() {
-        CheckboxFit(T(S_EXPERIMENTAL_ENABLE), &cfg.experimentalBuilds);
+        bool expOff = false; // always shown unchecked, even if an old settings file had it on
+        ImGui::BeginDisabled();
+        CheckboxFit(T(S_EXPERIMENTAL_ENABLE), &expOff);
+        ImGui::EndDisabled();
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x);
+        ImGui::TextColored(kMuted, "%s", "Experimental mode is off in this version.");
+        ImGui::PopTextWrapPos();
         ImGui::Dummy(ImVec2(0.0f, 4.0f * scale_));
+        ImGui::BeginDisabled();
         DrawKeybindRow(cfg, T(S_STAIR_KEY), cfg.stairKey, 19, false, in, true, nullptr, nullptr);
         DrawKeybindRow(cfg, T(S_CONE_KEY), cfg.coneKey, 20, false, in, true, nullptr, nullptr);
         DrawKeybindRow(cfg, T(S_FLOOR_KEY), cfg.floorKey, 21, false, in, true, nullptr, nullptr);
@@ -1622,6 +1636,7 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         if (LabeledSlider("Pump delay after build bind", "##pumpBuildDelay", &pumpBuild, 0, 200, pumpBuildText,
                           kMuted, scale_))
             cfg.pumpBuildDelayMs = std::clamp(pumpBuild, 0, 200);
+        ImGui::EndDisabled();
     });
 
     // 7) Window: Invis state and Invis hotkey. PixelMacro has no open/close animation.

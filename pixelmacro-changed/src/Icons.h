@@ -106,18 +106,24 @@ inline bool InkBox(const char* icon, float size, float& x0, float& y0, float& x1
 // diagonal tick reads slightly low-left, a cone reads high-right, arrows read
 // better a touch forward. Values are a small fraction of the icon size.
 inline void OpticalNudge(const char* icon, float& nx, float& ny) {
+    // Lucide glyphs carry a little more ink below the middle of their ink box,
+    // so every icon gets a small downward nudge. Icons in circles and ticks
+    // read slightly high without it.
     nx = 0.01f;
-    ny = 0.0f;
+    ny = 0.025f;
     const int cp = FirstCodepoint(icon);
-    if (cp == FirstCodepoint(kScan)) { nx = 0.0f; ny = 0.02f; }
-    else if (cp == FirstCodepoint(kScanLine) || cp == FirstCodepoint(kScanSearch)) { nx = 0.0f; ny = 0.0f; }
-    else if (cp == FirstCodepoint(kCheck)) { nx = 0.03f; ny = 0.0f; }
-    else if (cp == FirstCodepoint(kParty)) { nx = -0.02f; ny = 0.02f; }
-    else if (cp == FirstCodepoint(kKey)) { nx = 0.0f; ny = 0.01f; }
-    else if (cp == FirstCodepoint(kArrowRight)) { nx = 0.03f; ny = 0.0f; }
-    else if (cp == FirstCodepoint(kArrowLeft)) { nx = -0.03f; ny = 0.0f; }
-    else if (cp == FirstCodepoint(kDownload)) { nx = 0.0f; ny = 0.02f; }
-    else if (cp == FirstCodepoint(kMouse) || cp == FirstCodepoint(kMouseClick)) { nx = 0.0f; ny = 0.02f; }
+    if (cp == FirstCodepoint(kScan) || cp == FirstCodepoint(kScanLine) || cp == FirstCodepoint(kScanSearch)) { nx = 0.0f; ny = 0.04f; }
+    else if (cp == FirstCodepoint(kCheck)) { nx = 0.02f; ny = 0.04f; }
+    else if (cp == FirstCodepoint(kCircleCheck) || cp == FirstCodepoint(kCircleAlert) || cp == FirstCodepoint(kCircleX)) { nx = 0.0f; ny = 0.035f; }
+    else if (cp == FirstCodepoint(kParty)) { nx = -0.02f; ny = 0.035f; }
+    else if (cp == FirstCodepoint(kKey)) { nx = 0.0f; ny = 0.03f; }
+    else if (cp == FirstCodepoint(kArrowRight)) { nx = 0.03f; ny = 0.02f; }
+    else if (cp == FirstCodepoint(kArrowLeft)) { nx = -0.03f; ny = 0.02f; }
+    else if (cp == FirstCodepoint(kDownload)) { nx = 0.0f; ny = 0.04f; }
+    else if (cp == FirstCodepoint(kMouse) || cp == FirstCodepoint(kMouseClick)) { nx = 0.0f; ny = 0.04f; }
+    else if (cp == FirstCodepoint(kKeyboard) || cp == FirstCodepoint(kGamepad) || cp == FirstCodepoint(kMonitor)) { nx = 0.0f; ny = 0.03f; }
+    else if (cp == FirstCodepoint(kAppWindow) || cp == FirstCodepoint(kEye)) { nx = 0.0f; ny = 0.03f; }
+    else if (cp == FirstCodepoint(kX)) { nx = 0.0f; ny = 0.03f; }
 }
 
 // Width of the icon ink at `size`. Use it for layout so the gap between an

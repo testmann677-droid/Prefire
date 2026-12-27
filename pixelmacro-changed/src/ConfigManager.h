@@ -30,6 +30,10 @@ public:
     // does not exist yet. Returns true when a copy was made.
     static bool MigrateLegacyFile(const std::wstring& legacyPath, const std::wstring& newPath);
 
+    // Settings path for an exe folder: the app's own folder (portable run) when
+    // the folder is writable user space, otherwise %APPDATA%\PixelMacro.
+    static std::wstring ResolvePathForExeDirForTests(const std::wstring& exeDir);
+
 private:
     void ResolvePath();
     std::wstring dir_;

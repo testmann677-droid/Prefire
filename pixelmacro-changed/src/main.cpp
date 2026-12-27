@@ -365,6 +365,7 @@ private:
     bool invis_ = false;
     bool hudMode_ = false;
     bool setupActive_ = false;
+    bool setupRescan_ = false; // Setup opened from F1 / Rescan: wall scan part only
     int setupStep_ = 0;       // setup step kSetup* from GUI.h
     int setupStatus_ = 0;     // 0 = working / analyzing, 1 = done / found, 2 = failed / not found
     bool setupFound_[2] = {false, false}; // auto detect result per wall colour
@@ -393,7 +394,12 @@ private:
     bool trayHidden_ = false;
     bool trayAdded_ = false;
     bool appliedHideToTray_ = false;
+    bool appliedVisibility_ = -1;
     bool appliedHideFromTaskbar_ = false;
+    bool winAnim_ = false;
+    RECT winFrom_{};
+    RECT winTo_{};
+    std::chrono::steady_clock::time_point winAnimStart_{};
     UINT taskbarCreatedMsg_ = 0;
     HICON trayIcon_ = nullptr;
     bool resizePending_ = false;
@@ -587,8 +593,10 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
             pm::ConfigManager manager;
             pm::AppConfig config;
             manager.Load(config);
-            config.hideFromTaskbar = std::wstring(argv[2]) == L"1";
+            const bool hideTaskbar = std::wstring(argv[2]) == L"1";
+            config.hideFromTaskbar = hideTaskbar;
             config.hideToTray = false;
+            config.visibilityMode = hideTaskbar ? 0 : 1;
             std::string error;
             const bool ok = manager.Save(config, error);
             LocalFree(argv);
@@ -919,7 +927,25 @@ void App::ApplyWindowLayout() {
         }
     }
 
-    SetWindowPos(hwnd_, HWND_TOPMOST, x, y, width, height, SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
+    // v1.7.24: smooth morph between key entry, Setup and the menu. When the
+    // window is already visible and the target size/position differs, the
+    // frame loop interpolates the window rectangle over ~170 ms.
+    const bool visibleNow = IsWindowVisible(hwnd_) != FALSE;
+    RECT currentRect{};
+    const bool haveRect = GetWindowRect(hwnd_, &currentRect) != FALSE;
+    const bool sizeMoved = !haveRect || std::abs(currentRect.left - x) > 24 ||
+                           std::abs(currentRect.top - y) > 24 ||
+                           std::abs((currentRect.right - currentRect.left) - width) > 24 ||
+                           std::abs((currentRect.bottom - currentRect.top) - height) > 24;
+    if (visibleNow && haveRect && sizeMoved) {
+        winFrom_ = currentRect;
+        winTo_ = RECT{x, y, x + width, y + height};
+        winAnimStart_ = std::chrono::steady_clock::now();
+        winAnim_ = true;
+    } else {
+        winAnim_ = false;
+        SetWindowPos(hwnd_, HWND_TOPMOST, x, y, width, height, SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
+    }
     resizePending_ = true;
     ApplyWindowRounding();
     ShowWindow(hwnd_, SW_SHOWNORMAL);
@@ -1026,6 +1052,7 @@ void App::StartFeatures() {
     invis_ = false;
     trayHidden_ = false;
     hudMode_ = g_launch.hudMode;
+    setupRescan_ = false;
     analyzerActive_ = false;
     analyzerStep_ = 0;
     analyzerStatus_ = kWcPrompt1;
@@ -1281,7 +1308,17 @@ void App::RemoveTrayIcon() {
 // option both ways. While hidden to the tray nothing renders (0 frames).
 void App::ApplyTrayState() {
     if (!hwnd_) return;
-    if (cfg_.hideToTray && !invis_ && !hidden_ && !locked_) {
+    const bool canShow = !invis_ && !hidden_ && !locked_;
+    const bool windowHide = cfg_.hideToTray && canShow;
+    // v1.7.24: System tray (visibilityMode 2) keeps the tray icon and removes
+    // the taskbar button, but the menu window stays open and visible.
+    const bool trayIconWanted = (windowHide || (cfg_.visibilityMode == 2 && canShow)) && !trayHidden_;
+    if (trayIconWanted) {
+        AddTrayIcon();
+    } else if (!trayHidden_) {
+        RemoveTrayIcon();
+    }
+    if (windowHide) {
         if (!trayHidden_) {
             trayHidden_ = true;
             AddTrayIcon();
@@ -1292,20 +1329,18 @@ void App::ApplyTrayState() {
             appliedHideFromTaskbar_ = cfg_.hideFromTaskbar;
             ShowWindow(hwnd_, SW_HIDE);
         }
-    } else {
-        RemoveTrayIcon();
-        if (trayHidden_) {
-            trayHidden_ = false;
-            if (!hidden_ && !invis_ && !locked_) ApplyWindowLayout();
-        }
+    } else if (trayHidden_) {
+        trayHidden_ = false;
+        if (!hidden_ && !invis_ && !locked_) ApplyWindowLayout();
     }
     appliedHideToTray_ = cfg_.hideToTray;
+    appliedVisibility_ = cfg_.visibilityMode;
 }
 
 void App::ShowFromTray() {
     cfg_.hideToTray = false;
     appliedHideToTray_ = false;
-    RemoveTrayIcon();
+    if (cfg_.visibilityMode != 2) RemoveTrayIcon();
     trayHidden_ = false;
     SaveConfig(false);
     if (!hidden_ && !invis_ && !locked_) {
@@ -1716,26 +1751,27 @@ void PlayUiSound(int kind) {
 // the same scan saves the damaged wall colours. Then "Saved. You can close
 // this now."
 void App::TriggerAnalyzer() {
-    if (locked_ || invis_ || setupActive_) return;
-    if (!analyzerActive_) {
-        if (trayHidden_) {
-            RemoveTrayIcon();
-            trayHidden_ = false;
-        }
-        hidden_ = false;
-        analyzerActive_ = true;
-        analyzerStep_ = 0;
-        analyzerStatus_ = kWcPrompt1;
-        analyzerFound_ = false;
-        analyzerStartMs_ = MsNow();
-        ResetAnalyzerKeyEdges();
-        ApplyWindowLayout();
-        UpdateScanBox();
+    if (locked_ || invis_) return;
+    if (setupActive_) {
+        // Setup is already open: F1 / Rescan starts the scan on a scan page,
+        // exactly like Enter does.
+        if (SetupIsScanStep(setupStep_) && (setupStatus_ == 0 || setupStatus_ == 3)) StartSetupDetect();
         return;
     }
-    // F1 (or the Scan button) starts a scan from every waiting state: the
-    // first prompt, the failure message of step 1, step 2 and its failure.
-    if (AnalyzerScanStart(analyzerStatus_)) StartAnalyzerScan();
+    if (trayHidden_) {
+        RemoveTrayIcon();
+        trayHidden_ = false;
+    }
+    hidden_ = false;
+    analyzerActive_ = false;
+    setupRescan_ = true;
+    setupActive_ = true;
+    hudMode_ = false;
+    ApplyWindowLayout();
+    // v1.7.24: Rescan is the Setup tutorial wall scan, 1 to 1: the same
+    // position and scan pages, Enter scans, Backspace goes back, Finish or the
+    // last scan returns to the menu.
+    StartSetupStep(kSetupFullPos);
 }
 
 // F2 (or the Continue button): "Wall detected" -> step 2 "Damage your wall
@@ -1766,10 +1802,16 @@ bool App::RunAnalyzerScan() {
     const bool macroWasEnabled = engine_.Enabled();
     if (macroWasEnabled) engine_.SetEnabled(false);
     engine_.Stop();
-    if (wasVisible) ShowWindow(hwnd_, SW_HIDE);
+    // Keep the window open while analyzing: make it transparent for the short
+    // capture instead of hiding or minimizing it.
+    const LONG_PTR oldEx = GetWindowLongPtrW(hwnd_, GWL_EXSTYLE);
+    if (wasVisible) {
+        SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, oldEx | WS_EX_LAYERED);
+        SetLayeredWindowAttributes(hwnd_, 0, 0, LWA_ALPHA);
+    }
     analyzerBox_.SetVisible(false);
     DwmFlush();
-    Sleep(90);
+    Sleep(45);
 
     int originX = 0, originY = 0, width = 0, height = 0, stride = 0;
     std::vector<std::uint8_t> pixels;
@@ -1782,10 +1824,13 @@ bool App::RunAnalyzerScan() {
         DetectHealthBar(pixels.data(), width, height, stride, result, &roi);
     }
 
-    if (wasVisible && !hidden_) {
-        ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
-        SetForegroundWindow(hwnd_);
-        SetFocus(hwnd_);
+    if (wasVisible) {
+        SetLayeredWindowAttributes(hwnd_, 0, 255, LWA_ALPHA);
+        if (!clickThrough_) SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, oldEx);
+        if (!hidden_) {
+            SetForegroundWindow(hwnd_);
+            SetFocus(hwnd_);
+        }
     }
 
     // Step 1 looks for the green health bar pixel; step 2 also accepts the
@@ -1858,8 +1903,10 @@ void App::StartSetupStep(int step) {
         SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
         const int workW = std::max(240, static_cast<int>(work.right - work.left));
         const int workH = std::max(240, static_cast<int>(work.bottom - work.top));
-        const int bw = std::min(workW, static_cast<int>(std::lround(520.0 * scale_)));
-        const int bh = std::min(workH, static_cast<int>(std::lround(260.0 * scale_)));
+        // v1.7.24: the Setup scan box is 50 % wider and 150 % taller than
+        // before (520x260 -> 780x650 at 100 % scale), capped to the work area.
+        const int bw = std::min(workW, static_cast<int>(std::lround(780.0 * scale_)));
+        const int bh = std::min(workH, static_cast<int>(std::lround(650.0 * scale_)));
         const int cx = static_cast<int>(work.left) + workW / 2;
         const int cy = static_cast<int>(work.top) + workH / 2;
         cfg_.analyzerBox = RECT{cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2};
@@ -1891,10 +1938,17 @@ void App::RunSetupPick() {
     const bool macroWasEnabled = engine_.Enabled();
     if (macroWasEnabled) engine_.SetEnabled(false);
     engine_.Stop();
-    if (wasVisible) ShowWindow(hwnd_, SW_HIDE);
+    // v1.7.24: do not close or minimize the window while analyzing. It stays
+    // open in place; it is only transparent for the short capture so the
+    // health bar behind it is read.
+    const LONG_PTR oldEx = GetWindowLongPtrW(hwnd_, GWL_EXSTYLE);
+    if (wasVisible) {
+        SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, oldEx | WS_EX_LAYERED);
+        SetLayeredWindowAttributes(hwnd_, 0, 0, LWA_ALPHA);
+    }
     analyzerBox_.SetVisible(false);
     DwmFlush();
-    Sleep(90);
+    Sleep(45);
 
     int originX = 0, originY = 0, width = 0, height = 0, stride = 0;
     std::vector<std::uint8_t> pixels;
@@ -1907,9 +1961,12 @@ void App::RunSetupPick() {
         DetectHealthBar(pixels.data(), width, height, stride, result, &roi);
     }
 
-    if (wasVisible && !hidden_) {
-        ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
-        SetForegroundWindow(hwnd_);
+    if (wasVisible) {
+        SetLayeredWindowAttributes(hwnd_, 0, 255, LWA_ALPHA);
+        if (!clickThrough_) SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, oldEx);
+        if (!hidden_) {
+            SetForegroundWindow(hwnd_);
+        }
     }
 
     const bool slotOk = setupColor_ == 0 ? result.slot == 0 : true;
@@ -1954,6 +2011,13 @@ void App::UpdateSetup() {
 
     const int step = setupStep_;
     if (backReq) {
+        if (setupRescan_ && step == kSetupFullPos) {
+            // Rescan flow: Backspace on the first scan page leaves the flow
+            // and returns to the menu.
+            PlayUiSound(0);
+            CloseSetup(false);
+            return;
+        }
         if (step > kSetupIntro) {
             PlayUiSound(0);
             StartSetupStep(step - 1);
@@ -1991,7 +2055,12 @@ void App::UpdateSetup() {
             }
         }
         if (setupStatus_ == 2 && (MsNow() - setupDoneMs_ >= 900 || nextReq)) {
-            StartSetupStep(step == kSetupFullScan ? kSetupHalfPos : kSetupDone);
+            if (setupRescan_) {
+                // Rescan finished the damaged-wall scan: back to the menu.
+                CloseSetup(false);
+                return;
+            }
+            StartSetupStep(step == kSetupFullScan ? kSetupHalfPos : kSetupVis);
         }
         return;
     }
@@ -2018,6 +2087,7 @@ void App::ApplyBestSettings() {
 
 void App::CloseSetup(bool finished) {
     if (finished) ApplyBestSettings();
+    setupRescan_ = false;
     setupActive_ = false;
     setupPickQueued_ = false;
     cfg_.setupDone = true;
@@ -2362,7 +2432,12 @@ void App::ApplyGuiOutputs(const GuiOutputs& outputs) {
         if (outputs.setupBack) reqSetupBack_ = true;
         if (outputs.setupRedo) reqSetupRedo_ = true;
     }
-    if (outputs.setupClick) PlayUiSound(0);
+    if (outputs.setupClick) {
+        PlayUiSound(0);
+        // Save a Setup choice at once (language, monitor, visibility), so the
+        // choice is on disk even before Finish/Skip.
+        SaveConfig(false);
+    }
     if (outputs.setupSkip) CloseSetup(false);
     if (outputs.pickColorSlot >= 0) {
         OpenColorPicker(outputs.pickColorSlot);
@@ -2557,7 +2632,7 @@ void App::Tick() {
         return;
     }
 
-    if (appliedHideToTray_ != cfg_.hideToTray) {
+    if (appliedHideToTray_ != cfg_.hideToTray || appliedVisibility_ != cfg_.visibilityMode) {
         ApplyTrayState();
         if (trayHidden_ || invis_) return;
     }
@@ -2571,6 +2646,7 @@ void App::Tick() {
     if (cfg_.windowRounding != appliedWindowRounding_) ApplyWindowRounding();
 
     if (gui_.TakeSetupRequest()) {
+        setupRescan_ = false;
         setupActive_ = true;
         hudMode_ = false;
         ApplyWindowLayout();
@@ -2591,6 +2667,30 @@ void App::Tick() {
     }
     if (dirtySinceMs_ != 0 && MsNow() - dirtySinceMs_ > 600) {
         SaveConfig(false);
+    }
+
+    // Smooth window morph between key entry, Setup and the menu: move and size
+    // the window over ~170 ms with an ease-out curve while drawing at 60+ fps.
+    if (winAnim_) {
+        const float raw = static_cast<float>(
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - winAnimStart_).count() / 0.17);
+        const float t = std::clamp(raw, 0.0f, 1.0f);
+        const float e = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
+        const int ax = static_cast<int>(std::lround(winFrom_.left + (winTo_.left - winFrom_.left) * e));
+        const int ay = static_cast<int>(std::lround(winFrom_.top + (winTo_.top - winFrom_.top) * e));
+        const int aw = static_cast<int>(std::lround((winFrom_.right - winFrom_.left) +
+                                                    ((winTo_.right - winTo_.left) - (winFrom_.right - winFrom_.left)) * e));
+        const int ah = static_cast<int>(std::lround((winFrom_.bottom - winFrom_.top) +
+                                                    ((winTo_.bottom - winTo_.top) - (winFrom_.bottom - winFrom_.top)) * e));
+        SetWindowPos(hwnd_, HWND_TOPMOST, ax, ay, std::max(1, aw), std::max(1, ah),
+                     SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+        resizePending_ = true;
+        if (t >= 1.0f) {
+            winAnim_ = false;
+            SetWindowPos(hwnd_, HWND_TOPMOST, winTo_.left, winTo_.top, winTo_.right - winTo_.left,
+                         winTo_.bottom - winTo_.top, SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+            resizePending_ = true;
+        }
     }
 
     const EngineStatus status = engine_.Status();
@@ -2618,11 +2718,17 @@ void App::Tick() {
     const auto renderNow = std::chrono::steady_clock::now();
     const bool inputNow = renderNow < uiActiveUntil_;
     const bool smoothNow = setupActive_ || analyzerActive_ || gui_.RecordingKey() || gui_.Animating() ||
-                           inputNow || triggerHeld;
-    const auto minFrame = inputNow ? std::chrono::milliseconds(11)
-                                   : (smoothNow ? std::chrono::milliseconds(16)
-                                                : (renderNow < uiWarmUntil_ ? std::chrono::milliseconds(100)
-                                                                            : std::chrono::milliseconds(5000)));
+                           inputNow || triggerHeld || winAnim_;
+    // v1.7.24: the menu may use a little more CPU for smooth animations:
+    // ~120 fps while the mouse/keyboard is active, 16 ms while Setup/HUD moves.
+    // Hidden and HUD-only states keep the same low frame counts as before.
+    const bool hudQuiet = hudMode_ && !inputNow;
+    const auto minFrame = winAnim_ ? std::chrono::milliseconds(8)
+                                   : (inputNow && !hudQuiet ? std::chrono::milliseconds(8)
+                                                            : (smoothNow ? std::chrono::milliseconds(16)
+                                                                         : (renderNow < uiWarmUntil_
+                                                                                ? std::chrono::milliseconds(100)
+                                                                                : std::chrono::milliseconds(5000))));
     if (lastRender_.time_since_epoch().count() != 0 && renderNow - lastRender_ < minFrame) {
         const long long remainMs =
             std::chrono::duration_cast<std::chrono::milliseconds>(minFrame - (renderNow - lastRender_)).count();
@@ -2700,7 +2806,7 @@ bool App::HandleMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam,
         return true;
     }
     if (taskbarCreatedMsg_ != 0 && message == taskbarCreatedMsg_) {
-        if (cfg_.hideToTray) {
+        if (cfg_.hideToTray || cfg_.visibilityMode == 2) {
             trayAdded_ = false;
             AddTrayIcon();
         }

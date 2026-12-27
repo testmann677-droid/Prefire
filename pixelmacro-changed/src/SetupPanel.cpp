@@ -357,17 +357,31 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             const Lang lang = static_cast<Lang>(i);
             const bool selected = cfg.language == lang;
             const std::string full = LanguageName(lang);
-            const std::string shown = CutText(full, btnW - 44.0f * scale_, font, fs);
-            char id[24]{};
-            std::snprintf(id, sizeof(id), "##lang%d", i);
-            bool hov = false;
-            if (AnimButton(id, shown.c_str(), nullptr, selected ? icons::kCheck : nullptr, ImVec2(btnW, btnH),
-                           selected ? 3 : 0, dt, false, nullptr, &hov)) {
-                cfg.language = lang;
-                SetLanguage(cfg.language);
-                out.setupClick = true;
+            ImVec2 btnPos(0.0f, 0.0f);
+            {
+                // Reserve the check circle width in the label so the check never
+                // overlaps the language name.
+                const std::string shown = CutText(full, btnW - (selected ? 54.0f : 30.0f) * scale_, font, fs);
+                char id[24]{};
+                std::snprintf(id, sizeof(id), "##lang%d", i);
+                bool hov = false;
+                if (AnimButton(id, shown.c_str(), nullptr, nullptr, ImVec2(btnW, btnH),
+                               selected ? 3 : 0, dt, false, nullptr, &hov)) {
+                    cfg.language = lang;
+                    SetLanguage(cfg.language);
+                    out.setupClick = true;
+                }
+                if (hov) buttonHovered = true;
+                btnPos = ImVec2(bx, by);
             }
-            if (hov) buttonHovered = true;
+            if (selected) {
+                // Check in a round white/grey badge, optically centred on the
+                // button (the old trailing glyph sat too high).
+                const ImVec2 tc(btnPos.x + btnW - 21.0f * scale_, btnPos.y + btnH * 0.5f);
+                const float tr = 10.0f * scale_;
+                dl->AddCircleFilled(tc, tr, ColA(kTextBright, alpha), 28);
+                icons::DrawCentered(dl, icons::kCheck, tc, 13.0f * scale_, ColA(kInk, alpha));
+            }
         }
         ImGui::SetCursorScreenPos(innerStart);
     } else if (step == kSetupDisplay) {
@@ -651,6 +665,62 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             }
         }
         ImGui::SetCursorScreenPos(innerStart);
+    } else if (step == kSetupVis) {
+        // Own step: where should the app be? Taskbar (default), System tray
+        // or None. Three cards in one row above the footer.
+        const float afterQ = drawPageTitle(S_VIS_QUESTION, S_VIS_BODY, true);
+        const float gap = 10.0f * scale_;
+        const float cardW = std::max(1.0f, (innerW - gap * 2.0f) / 3.0f);
+        const float cardH = 92.0f * scale_;
+        float y = std::max(afterQ + 26.0f * scale_, contentTop + slide + 76.0f * scale_);
+        y = std::min(y, contentBottom - cardH - 4.0f * scale_);
+        const Str visIds[3] = {S_VIS_TASKBAR, S_VIS_TRAY, S_VIS_FULLY_HIDDEN};
+        const char* visIcons[3] = {icons::kAppWindow, icons::kEye, icons::kCircleX};
+        const int visModes[3] = {1, 2, 0}; // 1 = taskbar, 2 = system tray, 0 = none
+        for (int i = 0; i < 3; ++i) {
+            const ImVec2 p(innerX + static_cast<float>(i) * (cardW + gap), y);
+            ImGui::SetCursorScreenPos(ImVec2(p.x, y));
+            ImGui::PushID(500 + i);
+            const ImGuiID hid = ImGui::GetID("##vis");
+            ImGui::InvisibleButton("##vis", ImVec2(cardW, cardH));
+            const bool hovered = ImGui::IsItemHovered();
+            const bool clicked = ImGui::IsItemClicked();
+            ImGui::PopID();
+            if (hovered) buttonHovered = true;
+            HoverTick(hid, hovered);
+            const float hov = HoverT(hid, hovered, dt);
+            const bool selected = cfg.visibilityMode == visModes[i];
+            const ImVec2 p2(p.x + cardW, p.y + cardH);
+            const ImVec4 fill = selected ? MixCol(kTabActive, kSurfaceHover, hov)
+                                         : MixCol(kSurfaceHi, kSurfaceHover, hov);
+            const ImVec4 border = selected ? kTextBright : MixCol(kBorder, kBorderHi, hov);
+            dl->AddRectFilled(p, p2, ColA(fill, alpha), 12.0f * scale_);
+            dl->AddRect(p, p2, ColA(border, alpha), 12.0f * scale_, 0,
+                        selected ? 1.6f * scale_ : 1.0f * scale_);
+            const ImVec2 ic(p.x + cardW * 0.5f, p.y + 36.0f * scale_);
+            icons::DrawCentered(dl, visIcons[i], ic, 28.0f * scale_,
+                                ColA(selected ? kTextBright : MixCol(kMuted, kText, hov), alpha));
+            const std::string full = T(visIds[i]);
+            const std::string shown = CutText(full, cardW - 16.0f * scale_, font, fs * 0.95f);
+            const float tw = TxtWidth(shown, font, fs * 0.95f);
+            dl->AddText(font, fs * 0.95f,
+                        ImVec2(std::floor(p.x + (cardW - tw) * 0.5f), std::floor(p.y + cardH - 27.0f * scale_)),
+                        ColA(selected ? kTextBright : kText, alpha), shown.c_str());
+            if (selected) {
+                const ImVec2 tc(p2.x - 14.0f * scale_, p.y + 14.0f * scale_);
+                dl->AddCircleFilled(tc, 9.0f * scale_, ColA(kTextBright, alpha), 24);
+                icons::DrawCentered(dl, icons::kCheck, tc, 12.0f * scale_, ColA(kInk, alpha));
+            }
+            if (clicked) {
+                PlayUiSound(0);
+                cfg.visibilityMode = visModes[i];
+                ApplyVisibilityMode(cfg);
+                ClampConfig(cfg);
+                out.setupClick = true;
+            }
+            if (shown != full && hovered) ImGui::SetTooltip("%s", full.c_str());
+        }
+        ImGui::SetCursorScreenPos(innerStart);
     } else {
         // Done page: big green check that pops in, "All set!" and the summary.
         const float pop = 0.72f + 0.28f * ease;
@@ -669,39 +739,6 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         y += doneFs + 10.0f * scale_;
         DrawCenteredWrapped(dl, font, T(S_SETUP_DONE_BODY), cx, y, fs, ColA(kMuted, alpha), innerW * 0.88f);
         y += 12.0f * scale_;
-        // New user visibility choice: taskbar (default), system tray or fully
-        // hidden. The choice is saved with the rest of the settings.
-        const std::string visQ = T(S_VIS_QUESTION);
-        const float visQF = fs * 0.95f;
-        const float visQW = TxtWidth(visQ, font, visQF);
-        dl->AddText(font, visQF, ImVec2(std::floor(cx - visQW * 0.5f), std::floor(y)), ColA(kMuted, alpha),
-                    visQ.c_str());
-        y += visQF + 7.0f * scale_;
-        const float visGap = 8.0f * scale_;
-        const float visW = std::max(1.0f, (innerW - visGap * 2.0f) / 3.0f);
-        const float visH = 34.0f * scale_;
-        const Str visIds[3] = {S_VIS_FULLY_HIDDEN, S_VIS_TASKBAR, S_VIS_TRAY};
-        {
-            for (int i = 0; i < 3; ++i) {
-                const float bx = innerX + static_cast<float>(i) * (visW + visGap);
-                ImGui::SetCursorScreenPos(ImVec2(bx, y));
-                char id[24]{};
-                std::snprintf(id, sizeof(id), "##vis%d", i);
-                const std::string full = T(visIds[i]);
-                const float vfs = fs * 0.92f;
-                const std::string shown = CutText(full, visW - 24.0f * scale_, font, vfs);
-                const bool selected = cfg.visibilityMode == i;
-                bool hov = false;
-                if (AnimButton(id, shown.c_str(), nullptr, selected ? icons::kCheck : nullptr, ImVec2(visW, visH),
-                               selected ? 3 : 0, dt, false, nullptr, &hov)) {
-                    cfg.visibilityMode = i;
-                    ApplyVisibilityMode(cfg);
-                    ClampConfig(cfg);
-                    out.setupClick = true;
-                }
-                if (hov) buttonHovered = true;
-            }
-        }
         ImGui::SetCursorScreenPos(innerStart);
     }
     ImGui::PopStyleVar(); // Alpha

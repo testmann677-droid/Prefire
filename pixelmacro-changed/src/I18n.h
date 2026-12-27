@@ -299,7 +299,10 @@ enum Str : int {
     S_VIS_FULLY_HIDDEN,
     S_VIS_TASKBAR,
     S_VIS_TRAY,
-S_COUNT
+    // v1.7.24: own Setup step for the visibility choice
+    S_VIS_BODY,
+    S_EXPERIMENTAL_DISABLED,
+    S_COUNT
 };
 
 const char* Tr(Lang lang, Str id);

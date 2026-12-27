@@ -4,6 +4,8 @@
 
 #include <windows.h>
 
+#include <emmintrin.h>
+
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -261,6 +263,192 @@ int CaptureWithGdiGuarded(int originX, int originY, int width, int height, std::
 }
 
 } // namespace
+
+namespace {
+
+// Frame-level health bar detector used by the macro engine (ScanTargets).
+// It applies the exact picking rule of DetectHealthBar without heap use:
+// a bar is a horizontal run of green or orange pixels, at least minRun wide,
+// rebuilt row by row; the bar's top-left corner is the first pixel of its
+// first row, and the picked pixel is corner + (3, 3).
+
+struct LiveBar {
+    BarKind kind = BarKind::None;
+    int left = 0;
+    int right = 0;
+    int top = 0;
+    int bottom = 0;
+    int lastRow = -1;
+    int width() const { return right - left; }
+    int height() const { return bottom - top; }
+};
+
+inline bool IsKindPixel(std::uint8_t r, std::uint8_t g, std::uint8_t b, BarKind kind) {
+    if (kind == BarKind::Green) return g >= 115 && g - r >= 35 && g - b >= 35;
+    if (kind == BarKind::Orange) {
+        return r >= 150 && g >= 65 && g <= 215 && r - g >= 35 && g - b >= 35 && r - b >= 90 && r >= g;
+    }
+    return false;
+}
+
+// Fast necessary-condition check for a whole row: both bar colours need
+// g >= 65 and g - b >= 35. Rows that fail it cannot hold a bar pixel, so they
+// are skipped with SSE2 before any scalar run scan runs.
+inline bool RowHasBarCandidate(const std::uint8_t* row, int width) {
+    const __m128i mask = _mm_set1_epi32(0x000000FF);
+    const __m128i c65 = _mm_set1_epi8(65);
+    const __m128i c35 = _mm_set1_epi8(35);
+    int x = 0;
+    for (; x + 4 <= width; x += 4) {
+        const __m128i p = _mm_loadu_si128(reinterpret_cast<const __m128i*>(row + static_cast<size_t>(x) * 4u));
+        const __m128i b = _mm_and_si128(p, mask);
+        const __m128i g = _mm_and_si128(_mm_srli_epi32(p, 8), mask);
+        const __m128i gOk = _mm_cmpeq_epi8(_mm_max_epu8(g, c65), g);
+        const __m128i d = _mm_subs_epu8(g, b);
+        const __m128i dOk = _mm_cmpeq_epi8(_mm_max_epu8(d, c35), d);
+        if ((_mm_movemask_epi8(_mm_and_si128(gOk, dOk)) & 0x1111) != 0) return true;
+    }
+    for (; x < width; ++x) {
+        const std::uint8_t* q = row + static_cast<size_t>(x) * 4u;
+        if (q[1] >= 65 && static_cast<int>(q[1]) - static_cast<int>(q[0]) >= 35) return true;
+    }
+    return false;
+}
+
+// Adds every qualifying run of one kind on row y into the fixed bar table,
+// with the same gap bridging (HP text over the bar) and vertical merge rules
+// as DetectHealthBar.
+void CollectRowBars(const std::uint8_t* row, int y, int width, BarKind kind, int minRun, int maxGap,
+                    int maxBarH, LiveBar* bars, int& barCount, int maxBars) {
+    int x = 0;
+    while (x < width) {
+        while (x < width && !IsKindPixel(row[x * 4 + 2], row[x * 4 + 1], row[x * 4], kind)) ++x;
+        if (x >= width) break;
+        const int runStart = x;
+        while (x < width && IsKindPixel(row[x * 4 + 2], row[x * 4 + 1], row[x * 4], kind)) ++x;
+        // Bridge neutral pixels (HP text, separator) into the next run of the
+        // same colour. The run start never moves, so the bar's left edge stays
+        // the true first pixel of the bar.
+        for (;;) {
+            int g = x;
+            while (g < width && g - x < maxGap) {
+                const std::uint8_t* q = row + static_cast<size_t>(g) * 4u;
+                const BarKind bridge = KindOf(q[2], q[1], q[0]);
+                if (bridge == kind) break;
+                if (bridge != BarKind::None) { g = x; break; }
+                const int rr = q[2], gg = q[1], bb = q[0];
+                const int mn = std::min(rr, std::min(gg, bb));
+                const int mx = std::max(rr, std::max(gg, bb));
+                if (mx - mn > 110) { g = x; break; }
+                ++g;
+            }
+            if (g >= width || g - x >= maxGap) break;
+            if (!IsKindPixel(row[g * 4 + 2], row[g * 4 + 1], row[g * 4], kind)) break;
+            while (g < width && IsKindPixel(row[g * 4 + 2], row[g * 4 + 1], row[g * 4], kind)) ++g;
+            x = g;
+        }
+        const int runEnd = x;
+        if (runEnd - runStart < minRun) continue;
+        LiveBar* match = nullptr;
+        for (int i = 0; i < barCount; ++i) {
+            LiveBar& bar = bars[i];
+            if (bar.kind != kind || bar.lastRow != y - 1) continue;
+            if (bar.height() >= maxBarH) continue;
+            if (std::abs(bar.left - runStart) > 10 || std::abs(bar.right - runEnd) > 14) continue;
+            match = &bar;
+            break;
+        }
+        if (match) {
+            match->lastRow = y;
+            match->bottom = y + 1;
+        } else if (barCount < maxBars) {
+            LiveBar bar;
+            bar.kind = kind;
+            bar.left = runStart;
+            bar.right = runEnd;
+            bar.top = y;
+            bar.bottom = y + 1;
+            bar.lastRow = y;
+            bars[barCount++] = bar;
+        }
+    }
+}
+
+inline bool InRangeByte(std::uint8_t value, std::uint8_t low, std::uint8_t span) {
+    return static_cast<std::uint8_t>(value - low) <= span;
+}
+
+inline bool BoundsMatch(const std::uint8_t* p, const ColorBounds& b) {
+    return InRangeByte(p[2], b.loR, b.spanR) && InRangeByte(p[1], b.loG, b.spanG) && InRangeByte(p[0], b.loB, b.spanB);
+}
+
+} // namespace
+
+void ScanTargets(const std::uint8_t* pixels, int width, int height, int stride,
+                 const ColorBounds& greenTarget, const ColorBounds& orangeTarget,
+                 bool& foundGreen, bool& foundOrange) {
+    foundGreen = false;
+    foundOrange = false;
+    const bool useG = greenTarget.enabled;
+    const bool useO = orangeTarget.enabled;
+    if (!useG && !useO) return;
+    // Same rule as the old ScanFrame when one target colour is not set.
+    if (!useO) foundOrange = true;
+    if (!useG) foundGreen = true;
+    // The picked pixel is corner + (3, 3), so a frame smaller than 4x4 can
+    // never yield a valid pick.
+    if (!pixels || width < kAutoPickOffsetX + 1 || height < kAutoPickOffsetY + 1 || stride < width * 4) return;
+
+    const int minRun = std::max(12, width / 80);
+    const int maxGap = std::clamp(width / 45, 12, 64);
+    const int maxBarH = std::clamp(height / 8, 12, 80);
+
+    constexpr int kMaxBars = 48;
+    LiveBar bars[kMaxBars];
+    int barCount = 0;
+
+    // Row by row, top to bottom. Only rows that can hold a bar pixel are
+    // scanned in detail. The whole frame is inside the scan box, so there is
+    // no inner middle-area crop here.
+    for (int y = 0; y < height; ++y) {
+        const std::uint8_t* row = pixels + static_cast<size_t>(y) * static_cast<size_t>(stride);
+        if (!RowHasBarCandidate(row, width)) continue;
+        if (useG) CollectRowBars(row, y, width, BarKind::Green, minRun, maxGap, maxBarH, bars, barCount, kMaxBars);
+        if (useO) CollectRowBars(row, y, width, BarKind::Orange, minRun, maxGap, maxBarH, bars, barCount, kMaxBars);
+    }
+
+    const LiveBar* bestG = nullptr;
+    const LiveBar* bestO = nullptr;
+    long long areaG = 0;
+    long long areaO = 0;
+    for (int i = 0; i < barCount; ++i) {
+        const LiveBar& bar = bars[i];
+        const int w = bar.width();
+        const int h = bar.height();
+        if (h < kAutoPickOffsetY + 1) continue;   // corner + 3 down must be inside the bar
+        if (w < minRun || w * 2 < h * 3) continue; // a horizontal bar, not a block
+        if (w > width * 95 / 100) continue;       // not a full-width strip
+        const long long area = static_cast<long long>(w) * h;
+        if (bar.kind == BarKind::Green) {
+            if (useG && area > areaG) { areaG = area; bestG = &bar; }
+        } else if (bar.kind == BarKind::Orange) {
+            if (useO && area > areaO) { areaO = area; bestO = &bar; }
+        }
+    }
+
+    // Scan first (corner of the bar), then act (pixel 3 right and 3 down).
+    auto pick = [&](const LiveBar* bar, const ColorBounds& target) -> bool {
+        if (bar == nullptr) return false;
+        const int sx = bar->left + kAutoPickOffsetX;
+        const int sy = bar->top + kAutoPickOffsetY;
+        if (sx < 0 || sy < 0 || sx >= width || sy >= height) return false;
+        const std::uint8_t* sample =
+            pixels + static_cast<size_t>(sy) * static_cast<size_t>(stride) + static_cast<size_t>(sx) * 4u;
+        return BoundsMatch(sample, target);
+    };
+    if (useG) foundGreen = pick(bestG, greenTarget);
+    if (useO) foundOrange = pick(bestO, orangeTarget);
+}
 
 bool CaptureScreenForAutoPick(int& originX, int& originY, int& width, int& height,
                               std::vector<std::uint8_t>& pixels, int& stride, std::string& error) {

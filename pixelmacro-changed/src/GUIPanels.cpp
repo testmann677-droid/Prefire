@@ -279,6 +279,7 @@ void GUI::DrawAnalyzer(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             const bool held = ImGui::IsItemActive();
             if (hovered) buttonHovered = true;
             if (ImGui::IsItemClicked() && !b.disabled) clicked = i;
+            HoverTick(ImGui::GetID("##cardbtn"), hovered && !b.disabled);
             ImGui::PopID();
             const float alpha = b.disabled ? 0.60f : 1.0f;
             const float hoverT =
@@ -418,6 +419,7 @@ void GUI::DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             buttonHovered = true;
             ImGui::SetTooltip("%s", T(locked ? S_HUD_UNLOCK : S_HUD_LOCK));
         }
+        HoverTick(lid, lockHover);
         const float lh = HoverT(lid, lockHover, dt);
         if (lh > 0.01f) {
             dl->AddRectFilled(ImVec2(lockX, lockY), ImVec2(lockX + lockW, lockY + lockH),
@@ -444,6 +446,7 @@ void GUI::DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             const bool closeHover = ImGui::IsItemHovered() && !locked;
             const bool closeClicked = ImGui::IsItemClicked() && !locked;
             ImGui::PopID();
+            HoverTick(cid, closeHover);
             const float ch = HoverT(cid, closeHover, dt);
             if (closeHover) {
                 buttonHovered = true;
@@ -564,14 +567,30 @@ void GUI::Draw(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         lastUiState_ = uiState;
         uiFade_ = 1.0f;
     }
-    // Keep every check mark on the black/grey theme, never blue.
+    // Experimental mode is locked off in this version: ignore any stored value.
+    cfg.experimentalBuilds = false;
+    // Every check mark stays on the black/grey theme, never blue: override all
+    // widget colours that ImGui could otherwise draw in its default blue.
     ImGui::PushStyleColor(ImGuiCol_CheckMark, ImVec4(0.95f, 0.95f, 0.95f, 1.0f));
     ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.180f, 0.180f, 0.180f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.090f, 0.090f, 0.090f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.140f, 0.140f, 0.140f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.190f, 0.190f, 0.190f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.070f, 0.070f, 0.070f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.115f, 0.115f, 0.115f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0.095f, 0.095f, 0.095f, 1.0f));
+    // Smooth reveal: the content slides up a few pixels while the dark cover
+    // eases out, for gate -> Setup, Setup -> menu and menu -> Setup. Time based
+    // (ease-out over 280 ms), so it never looks choppy.
+    const float fadeT = std::clamp(uiFade_, 0.0f, 1.0f);
+    const float slide = fadeT * fadeT * 12.0f * scale_;
+    // HUD and hidden mode keep the old minimal spacing and fade (only 60 ms).
+    const float fadeSeconds = in.hudMode ? 0.06f : 0.28f;
     ImGui::SetNextWindowPos(ImVec2(0, 0));
     ImGui::SetNextWindowSize(io.DisplaySize);
     const bool hud = in.hudMode && !in.setupActive;
     const float pad = hud ? 8.0f * scale_ : 16.0f * scale_;
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, hud ? pad : 12.0f * scale_));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, (hud ? pad : 12.0f * scale_) + (hud ? 0.0f : slide)));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
 
     // The setup window is resized to the card by the main loop. If a very
@@ -600,13 +619,15 @@ void GUI::Draw(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     }
     ImGui::End();
     ImGui::PopStyleVar(2);
-    ImGui::PopStyleColor(2);
+    ImGui::PopStyleColor(8);
     if (uiFade_ > 0.0f) {
         const float dt = std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f);
-        const float a = std::clamp(uiFade_, 0.0f, 0.94f);
+        // Ease-out cover: dark at first, then quickly clears so the new page
+        // appears smoothly instead of a hard cut.
+        const float a = fadeT * fadeT * 0.92f;
         ImGui::GetForegroundDrawList()->AddRectFilled(ImVec2(0.0f, 0.0f), io.DisplaySize,
-                                                      ImGui::GetColorU32(ImVec4(0.055f, 0.055f, 0.055f, a)));
-        uiFade_ = std::max(0.0f, uiFade_ - dt / 0.20f);
+                                                      ImGui::GetColorU32(ImVec4(0.040f, 0.040f, 0.040f, a)));
+        uiFade_ = std::max(0.0f, uiFade_ - dt / fadeSeconds);
     }
     GuiSetPrevMouse(io.MousePos);
     CaptureBindProfile(cfg);
@@ -687,9 +708,9 @@ void GUI::DrawGate(const char* message, GuiOutputs& out) {
     const bool submitted = entered || enterPressed;
     ImGui::Dummy(ImVec2(0.0f, 2.0f * scale_));
 
-    PushAccentButton();
-    const bool clicked = ImGui::Button(T(S_GATE_UNLOCK), ImVec2(-FLT_MIN, 34.0f * scale_));
-    PopAccentButton();
+    const float gateDt = std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f);
+    const bool clicked = AnimButton("gate_unlock", T(S_GATE_UNLOCK), nullptr, nullptr,
+                                   ImVec2(ImGui::GetContentRegionAvail().x, 34.0f * scale_), 1, gateDt);
     if (submitted || clicked) {
         out.activate = true;
         out.activationKey = keyInput_;
@@ -718,7 +739,7 @@ void GUI::DrawGate(const char* message, GuiOutputs& out) {
     const float pinnedY = avail.y - ImGui::GetStyle().WindowPadding.y - exitH;
     const float exitY = std::max(ImGui::GetCursorPosY() + 8.0f * scale_, pinnedY);
     ImGui::SetCursorPosY(exitY);
-    if (ImGui::Button(exitText, ImVec2(exitW, exitH))) out.requestExit = true;
+    if (AnimButton("gate_exit", exitText, nullptr, nullptr, ImVec2(exitW, exitH), 0, gateDt)) out.requestExit = true;
 
     ImGui::EndChild();
     ImGui::PopStyleVar(2);

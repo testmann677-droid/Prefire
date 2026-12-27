@@ -1,5 +1,6 @@
 #include "MacroEngine.h"
 
+#include "AutoPick.h"
 #include "ColorMatcher.h"
 #include "InputSimulator.h"
 #include "ScreenCapture.h"
@@ -187,6 +188,11 @@ void MacroEngine::ThreadMain() {
             std::lock_guard<std::mutex> lock(configMutex_);
             cfg = config_;
         }
+        // v1.7.24: Experimental mode is disabled in the engine. It fired
+        // constantly and broke the app, so the engine always runs the normal
+        // Combo flow (build key Wall) and never sends the experimental build
+        // key sequence, even when an old settings file has the flag set.
+        cfg.experimentalBuilds = false;
 
         // Effective trigger: Hold reads the keys directly, Toggle uses the
         // latched mode (press once to start, press the same key again to stop).
@@ -359,7 +365,12 @@ void MacroEngine::ThreadMain() {
             if (state == CaptureState::Frame) {
                 const ColorBounds bounds1 = MakeBounds(cfg.target[0], cfg.tolerance);
                 const ColorBounds bounds2 = MakeBounds(cfg.target[1], cfg.tolerance);
-                ScanFrame(view.pixels, view.width, view.height, view.stride, bounds1, bounds2, color1, color2);
+                // Picking rule (same as Setup / Rescan): find the green and
+                // orange health bars in the scan box, go to the bar's top-left
+                // corner, move 3 right and 3 down and compare that pixel with
+                // the stored green / orange wall colour. The corner pixel and
+                // unrelated pixels never arm or fire the macro.
+                ScanTargets(view.pixels, view.width, view.height, view.stride, bounds1, bounds2, color1, color2);
                 if (testSource) {
                     testSource->EndFrame();
                 } else {

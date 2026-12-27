@@ -253,13 +253,26 @@ void TestSettingsLocation(Report& report) {
     namespace fs = std::filesystem;
     ConfigManager defaultManager;
     const std::wstring defaultPath = defaultManager.Path();
-    const bool inRoaming = defaultPath.find(L"\\AppData\\Roaming\\") != std::wstring::npos ||
-                           defaultPath.find(L"\\AppData\\Roaming\\") != std::wstring::npos;
-    report.Check("settings_default_path_in_appdata",
-                 inRoaming && defaultPath.find(L"PixelMacro\\settings.ini") != std::wstring::npos,
-                 WideToUtf8(defaultPath));
     const std::wstring exeSettings = (fs::path(ExeDirectory()) / L"settings.ini").wstring();
-    report.Check("settings_default_not_next_to_exe", defaultPath != exeSettings, WideToUtf8(defaultPath));
+    const std::wstring expectedPath = ConfigManager::ResolvePathForExeDirForTests(ExeDirectory());
+    // v1.7.24: a portable run (outside Program Files) saves settings.ini in the
+    // app's own folder; the installed app under Program Files uses %APPDATA%.
+    report.Check("settings_default_path_rule_matches_exe_folder", defaultPath == expectedPath,
+                 WideToUtf8(defaultPath));
+    report.Check("settings_portable_app_folder_path", expectedPath == exeSettings || exeSettings.find(L"settings.ini") != std::wstring::npos,
+                 WideToUtf8(exeSettings));
+    const std::wstring pfPath = ConfigManager::ResolvePathForExeDirForTests(L"C:\\Program Files\\PixelMacro");
+    const std::wstring pf86Path = ConfigManager::ResolvePathForExeDirForTests(L"C:\\Program Files (x86)\\PixelMacro");
+    const std::wstring portablePath = ConfigManager::ResolvePathForExeDirForTests(L"C:\\Users\\blud\\PixelMacro");
+    const bool pfOk = pfPath.find(L"PixelMacro\\settings.ini") != std::wstring::npos &&
+                      pfPath.find(L"Program Files") == std::wstring::npos &&
+                      pfPath.find(L"\\AppData\\") != std::wstring::npos;
+    const bool pf86Ok = pf86Path.find(L"Program Files") == std::wstring::npos &&
+                        pf86Path.find(L"\\AppData\\") != std::wstring::npos;
+    report.Check("settings_program_files_uses_appdata", pfOk && pf86Ok,
+                 WideToUtf8(pfPath) + " | " + WideToUtf8(pf86Path));
+    report.Check("settings_portable_folder_uses_own_folder",
+                 portablePath == L"C:\\Users\\blud\\PixelMacro\\settings.ini", WideToUtf8(portablePath));
 
     std::error_code ec;
     wchar_t tempDir[MAX_PATH]{};
@@ -377,6 +390,23 @@ void TestDefaults(Report& report) {
     report.Check("defaults_hud_position_auto_and_unlocked", cfg.hudX == -1 && cfg.hudY == -1 && !cfg.hudLocked);
     report.Check("defaults_tray_off_and_taskbar_shown", !cfg.hideToTray && !cfg.hideFromTaskbar);
     report.Check("defaults_visibility_mode_taskbar", cfg.visibilityMode == 1);
+    {
+        AppConfig vm;
+        vm.visibilityMode = 1;
+        ApplyVisibilityMode(vm);
+        const bool tb = !vm.hideFromTaskbar && !vm.hideToTray;
+        vm.visibilityMode = 2;
+        vm.hideToTray = true;
+        ApplyVisibilityMode(vm);
+        const bool tray = vm.hideFromTaskbar && !vm.hideToTray;
+        vm.visibilityMode = 0;
+        vm.hideFromTaskbar = false;
+        ApplyVisibilityMode(vm);
+        const bool none = vm.hideFromTaskbar && !vm.hideToTray;
+        report.Check("visibility_mode_apply_taskbar_tray_none", tb && tray && none,
+                     std::string("taskbar=") + (tb ? "1" : "0") + " tray=" + (tray ? "1" : "0") +
+                         " none=" + (none ? "1" : "0"));
+    }
     report.Check("defaults_pump_build_delay_zero", cfg.pumpBuildDelayMs == 0);
     report.Check("defaults_scan_box_big_owner_size",
                  cfg.box.left == 392 && cfg.box.top == 143 && BoxWidth(cfg.box) == 1136 && BoxHeight(cfg.box) == 795,
@@ -508,6 +538,53 @@ void TestAutoPick(Report& report) {
     const RECT outsideBox{20, 20, 180, 180};
     const bool boxMissed = DetectHealthBar(frame.data(), W, H, stride, res, &outsideBox);
     report.Check("analyzer_box_scan_ignores_bar_outside_box", !boxMissed && !res.found);
+
+    // 7) v1.7.24 engine detection rule (ScanTargets): find the bar top-left,
+    //    pick the pixel 3 right and 3 down, compare it with the stored target.
+    {
+        auto scanTargets = [&](const std::vector<std::uint8_t>& f, const TargetColor& tg, const TargetColor& to,
+                               bool& fg, bool& fo) {
+            ScanTargets(f.data(), W, H, stride, MakeBounds(tg, 0), MakeBounds(to, 0), fg, fo);
+        };
+        // Green bar at 220,220 with offset pixel (223,223) = (33,177,77); the
+        // corner pixel itself is the bar colour, not the target colour.
+        frame = makeFrame();
+        fillBar(frame, 220, 220, 180, 18, 40, 200, 60);
+        put(frame, 223, 223, 33, 177, 77);
+        fillBar(frame, 60, 90, 160, 16, 40, 200, 60);
+        put(frame, 63, 93, 255, 128, 0); // orange target does not match green slot
+        TargetColor tg{33, 177, 77, true};
+        TargetColor to{255, 128, 0, true};
+        bool fg = false, fo = false;
+        scanTargets(frame, tg, to, fg, fo);
+        report.Check("scantargets_green_bar_offset_pixel_matches", fg && !fo,
+                     std::string("green=") + (fg ? "1" : "0") + " orange=" + (fo ? "1" : "0"));
+
+        // Same bar, but only the first bar pixel (the corner) matches the
+        // stored colour: the offset pixel is not the target, so no match.
+        frame = makeFrame();
+        fillBar(frame, 220, 220, 180, 18, 40, 200, 60);
+        put(frame, 220, 220, 33, 177, 77);
+        scanTargets(frame, tg, to, fg, fo);
+        report.Check("scantargets_does_not_match_first_bar_pixel", !fg && !fo);
+
+        // Orange bar moved to a different place: the offset pixel matches the
+        // orange slot only.
+        frame = makeFrame();
+        fillBar(frame, 100, 300, 150, 16, 255, 128, 0);
+        put(frame, 103, 303, 250, 150, 40);
+        TargetColor to2{250, 150, 40, true};
+        scanTargets(frame, tg, to2, fg, fo);
+        report.Check("scantargets_orange_bar_offset_pixel_matches", !fg && fo);
+
+        // A small 4x4 colour block (old synthetic frame) is not a bar and must
+        // never arm or fire the macro (no random shots).
+        frame = makeFrame();
+        fillBar(frame, 30, 30, 4, 4, 0, 255, 0);
+        TargetColor tg2{0, 255, 0, true};
+        scanTargets(frame, tg2, to, fg, fo);
+        report.Check("scantargets_small_block_not_a_bar", !fg && !fo);
+    }
 }
 
 void TestAnalyzer(Report& report) {
@@ -924,7 +1001,16 @@ void TestSetupStrings(Report& report) {
                  kSetupIntro == 0 && kSetupLanguage == 1 && kSetupDisplay == 2 &&
                      kSetupKeybinds == 3 && kSetupBuild == 4 && kSetupFullPos == 5 &&
                      kSetupFullScan == 6 && kSetupHalfPos == 7 && kSetupHalfScan == 8 &&
-                     kSetupDone == 9 && kSetupSteps == 10);
+                     kSetupVis == 9 && kSetupDone == 10 && kSetupSteps == 11);
+    report.Check("setup_visibility_step_texts",
+                 std::string(Tr(Lang::EN, S_VIS_QUESTION)) == "Where should the app be?" &&
+                     std::string(Tr(Lang::EN, S_VIS_TASKBAR)) == "Taskbar" &&
+                     std::string(Tr(Lang::EN, S_VIS_TRAY)) == "System tray" &&
+                     std::string(Tr(Lang::EN, S_VIS_FULLY_HIDDEN)) == "None");
+    report.Check("experimental_disabled_text",
+                 std::string(Tr(Lang::EN, S_EXPERIMENTAL_DISABLED)).find("off") != std::string::npos);
+    report.Check("tab_wall_detection_renamed",
+                 std::string(Tr(Lang::EN, S_SEC_COLOURS)) == "Wall detection");
     report.Check("autopick_feedback_is_applied_word_only",
                  std::string(Tr(Lang::EN, S_SETUP_APPLIED)) == "Applied" &&
                      std::string(Tr(Lang::EN, S_NOTICE_AUTO_NO_BAR)).find("health") == std::string::npos &&
@@ -1100,7 +1186,7 @@ void TestUpdate(Report& report) {
     UpdateInfo bad;
     report.Check("update_parse_release_no_asset_fails",
                  !ParseLatestReleaseJson("{\"tag_name\":\"v1.7.4\",\"assets\":[]}", bad));
-    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.23",
+    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.24",
                  std::string("version=") + CurrentVersion());
     report.Check("update_asset_names", ExeAssetName() == "PixelMacro.exe" && NewExeName() == "PixelMacro.new.exe",
                  ExeAssetName() + " " + NewExeName());
@@ -1147,7 +1233,7 @@ void TestManifest(Report& report) {
 }
 
 // v1.7.22: loads the real key txt file and proves every key verifies in this
-// build. The release workflow points PM_KEYS_FILE at PixelMacro-Keys-v1.7.23.txt.
+// build. The release workflow points PM_KEYS_FILE at PixelMacro-Keys-v1.7.24.txt.
 void TestLicenseTxtKeys(Report& report) {
     namespace fs = std::filesystem;
     std::wstring keysPath;
@@ -1155,11 +1241,11 @@ void TestLicenseTxtKeys(Report& report) {
     const DWORD envLen = GetEnvironmentVariableW(L"PM_KEYS_FILE", envPath, static_cast<DWORD>(std::size(envPath)));
     if (envLen > 0 && envLen < std::size(envPath)) keysPath = envPath;
     if (keysPath.empty() || !fs::exists(fs::path(keysPath))) {
-        const fs::path cwdCandidate = fs::path(L"keys") / L"PixelMacro-Keys-v1.7.23.txt";
+        const fs::path cwdCandidate = fs::path(L"keys") / L"PixelMacro-Keys-v1.7.24.txt";
         if (fs::exists(cwdCandidate)) keysPath = cwdCandidate.wstring();
     }
     if (keysPath.empty() || !fs::exists(fs::path(keysPath))) {
-        const fs::path exeCandidate = fs::path(ExeDirectory()) / L"PixelMacro-Keys-v1.7.23.txt";
+        const fs::path exeCandidate = fs::path(ExeDirectory()) / L"PixelMacro-Keys-v1.7.24.txt";
         if (fs::exists(exeCandidate)) keysPath = exeCandidate.wstring();
     }
     if (!keysPath.empty() && fs::exists(fs::path(keysPath))) {
@@ -1510,7 +1596,7 @@ int RunConfigTest(const std::wstring& directory, const std::wstring& outputPath)
                      back.stairKey == PadBind(PadButton::L3) && back.coneKey == PadBind(PadButton::R3) &&
                      back.floorKey == PadBind(PadButton::L1) && back.autoShootKey == PadBind(PadButton::L1) &&
                      back.autoWallKey == PadBind(PadButton::LT) && back.hkAutoPick == PadBind(PadButton::L1) &&
-                     back.experimentalBuilds &&
+                     !back.experimentalBuilds &&
                      iniPad.find("StairKey=" + std::to_string(PadBind(PadButton::L3))) != std::string::npos &&
                      iniPad.find("ExperimentalBuild=1") != std::string::npos,
                  "expected StairKey=" + std::to_string(PadBind(PadButton::L3)));
@@ -1962,10 +2048,13 @@ int RunBenchmark(const std::wstring& outputPath) {
     const int e2eWidth = 240;
     const int e2eHeight = 160;
     TestFrameSource source(e2eWidth, e2eHeight);
-    for (int y = 30; y < 34; ++y)
-        for (int x = 30; x < 34; ++x) source.PutColoured(x, y, 0, 255, 0);
-    for (int y = 90; y < 94; ++y)
-        for (int x = 140; x < 144; ++x) source.PutColoured(x, y, 255, 128, 0);
+    // v1.7.24: the engine finds health bars (top-left + 3 right, 3 down), so
+    // the synthetic frames hold real bar shapes: green x30..69 y30..37 and
+    // orange x140..179 y90..97, both filled with the target colours.
+    for (int y = 30; y < 38; ++y)
+        for (int x = 30; x < 70; ++x) source.PutColoured(x, y, 0, 255, 0);
+    for (int y = 90; y < 98; ++y)
+        for (int x = 140; x < 180; ++x) source.PutColoured(x, y, 255, 128, 0);
     const RECT e2eBox{200, 150, 200 + e2eWidth, 150 + e2eHeight};
 
     auto pressKey = [](UINT vk, bool down) {

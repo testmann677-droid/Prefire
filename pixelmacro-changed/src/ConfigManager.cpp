@@ -96,8 +96,52 @@ UINT ReadHotkey(const wchar_t* section, const wchar_t* key, UINT fallback, const
 
 ConfigManager::ConfigManager() { ResolvePath(); }
 
+namespace {
+std::wstring LowerCopy(std::wstring text) {
+    for (wchar_t& ch : text) {
+        if (ch >= L'A' && ch <= L'Z') ch = static_cast<wchar_t>(ch - L'A' + L'a');
+    }
+    return text;
+}
+bool IsProgramFilesLikeDir(const std::wstring& dir) {
+    const std::wstring low = LowerCopy(dir);
+    return low.find(L":\\program files") != std::wstring::npos || low.rfind(L"c:\\windows", 0) == 0 ||
+           low.find(L"\\windows\\system32") != std::wstring::npos;
+}
+std::wstring ResolveSettingsInDir(const std::wstring& exeDir) {
+    if (!exeDir.empty() && !IsProgramFilesLikeDir(exeDir)) {
+        return (fs::path(exeDir) / L"settings.ini").wstring();
+    }
+    wchar_t appData[MAX_PATH]{};
+    const DWORD appLen = GetEnvironmentVariableW(L"APPDATA", appData, static_cast<DWORD>(std::size(appData)));
+    if (appLen > 0 && appLen < std::size(appData)) {
+        return (fs::path(appData) / PM_DATA_DIR / L"settings.ini").wstring();
+    }
+    wchar_t localAppData[MAX_PATH]{};
+    const DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, static_cast<DWORD>(std::size(localAppData)));
+    if (length > 0 && length < std::size(localAppData)) {
+        return (fs::path(localAppData) / PM_DATA_DIR / L"settings.ini").wstring();
+    }
+    return L"settings.ini";
+}
+} // namespace
+
+std::wstring ConfigManager::ResolvePathForExeDirForTests(const std::wstring& exeDir) {
+    return ResolveSettingsInDir(exeDir);
+}
+
 void ConfigManager::ResolvePath() {
-    // Default: %APPDATA%\PixelMacro\settings.ini (roaming per-user data).
+    // v1.7.24: when the app runs from its own writable folder (portable run,
+    // including a fresh copy where Setup runs), settings.ini is saved in the
+    // app's own folder next to the exe. An installed copy under Program Files
+    // is not writable for the normal user, so it keeps %APPDATA%\PixelMacro.
+    const std::wstring exeDir = ExeDirectory();
+    if (!exeDir.empty() && !IsProgramFilesLikeDir(exeDir)) {
+        dir_ = exeDir;
+        path_ = (fs::path(exeDir) / L"settings.ini").wstring();
+        return;
+    }
+    // Default for installed runs: %APPDATA%\PixelMacro\settings.ini.
     wchar_t appData[MAX_PATH]{};
     const DWORD appLen = GetEnvironmentVariableW(L"APPDATA", appData, static_cast<DWORD>(std::size(appData)));
     if (appLen > 0 && appLen < std::size(appData)) {
@@ -219,6 +263,9 @@ bool ConfigManager::Load(AppConfig& cfg) const {
         loaded.autoWallKey = kDefaultAutoWallKey;
         loaded.experimentalBuilds = false;
     }
+    // v1.7.24: Experimental mode is off for good. Old settings files that
+    // still say ExperimentalBuild=1 are read, but the flag is never turned on.
+    loaded.experimentalBuilds = false;
     loaded.wallDelayMs = ReadInt(L"Input", L"WallDelayMs", kDefaultWallDelayMs, path_);
 
     loaded.drawBox = ReadInt(L"Ui", L"DrawBox", 0, path_) != 0;

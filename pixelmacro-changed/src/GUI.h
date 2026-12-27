@@ -126,8 +126,9 @@ constexpr int kSetupFullPos = 5;
 constexpr int kSetupFullScan = 6;
 constexpr int kSetupHalfPos = 7;
 constexpr int kSetupHalfScan = 8;
-constexpr int kSetupDone = 9;
-constexpr int kSetupSteps = 10;
+constexpr int kSetupVis = 9;  // where should the app be: taskbar, tray or none
+constexpr int kSetupDone = 10;
+constexpr int kSetupSteps = 11;
 
 inline bool SetupIsScanStep(int step) { return step == kSetupFullScan || step == kSetupHalfScan; }
 inline bool SetupIsPositionStep(int step) { return step == kSetupFullPos || step == kSetupHalfPos; }
@@ -203,7 +204,9 @@ public:
     }
 
     // Smooth hover value (0..1) for custom-drawn widgets, keyed by ImGui ID.
-    float HoverT(ImGuiID id, bool hovered, float dt, float speed = 0.10f);
+    float HoverT(ImGuiID id, bool hovered, float dt, float speed = 0.055f);
+    // Hover sound tick for custom-drawn widgets (one clean tick per hover start).
+    void HoverTick(ImGuiID id, bool hovered);
     // Shared button look: kind 0 neutral, 1 accent primary, 2 ghost link,
     // 3 selected option.
     bool AnimButton(const char* id, const char* label, const char* icon, const char* trailingIcon,

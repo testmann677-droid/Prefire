@@ -504,9 +504,15 @@ inline bool SetupAutoOpens(const AppConfig& c) { return !c.setupDone; }
 // Applies the Setup visibility choice (0 = fully hidden, 1 = taskbar,
 // 2 = system tray) to the window options. Mode 1 leaves the saved window
 // switches as they are, so the old two switches keep their own behaviour.
+// Applies the Setup visibility choice (0 = none, 1 = taskbar, 2 = system
+// tray) to the window options. None and System tray both remove the taskbar
+// button; System tray keeps the tray icon and never hides or closes the menu.
+// Taskbar puts the button back. The legacy "hide to tray" window switch is
+// cleared by the visibility choice.
 inline void ApplyVisibilityMode(AppConfig& c) {
     if (c.visibilityMode == 0) { c.hideFromTaskbar = true; c.hideToTray = false; }
-    else if (c.visibilityMode == 2) { c.hideFromTaskbar = true; c.hideToTray = true; }
+    else if (c.visibilityMode == 2) { c.hideFromTaskbar = true; c.hideToTray = false; }
+    else { c.hideFromTaskbar = false; c.hideToTray = false; }
 }
 
 inline void ClampConfig(AppConfig& c) {
