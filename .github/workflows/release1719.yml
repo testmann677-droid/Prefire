@@ -63,7 +63,17 @@ jobs:
             git config user.name 'PixelMacro release bot'
             git config user.email 'release-bot@users.noreply.github.com'
             git checkout -b releaselog 2>$null
-            git add release-failure.txt
+            $diagSrc = Join-Path $env:RUNNER_TEMP 'pm-shots-v1719'
+            if (Test-Path -LiteralPath $diagSrc) {
+              New-Item -ItemType Directory -Force -Path diag | Out-Null
+              Get-ChildItem -LiteralPath $diagSrc -Recurse -File | Where-Object { $_.Extension -eq '.png' -or $_.Name -eq 'MANIFEST.txt' } | ForEach-Object {
+                Copy-Item -LiteralPath $_.FullName -Destination (Join-Path (Join-Path (Get-Location) 'diag') $_.Name) -Force -ErrorAction SilentlyContinue
+              }
+            }
+            if (Test-Path -LiteralPath 'dist\sounds\sounds-analysis.txt') { Copy-Item -LiteralPath 'dist\sounds\sounds-analysis.txt' -Destination 'dist-sounds-analysis.txt' -Force }
+            git add release-failure.txt 2>$null
+            git add diag 2>$null
+            git add dist-sounds-analysis.txt 2>$null
             git commit -m 'release failure log' 2>$null
             git push -f origin HEAD:refs/heads/releaselog 2>$null
             exit 1
