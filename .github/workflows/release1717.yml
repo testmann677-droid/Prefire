@@ -14,6 +14,9 @@ permissions:
 jobs:
   release:
     runs-on: windows-latest
+    timeout-minutes: 55
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,14 +32,4 @@ jobs:
           Expand-Archive -Path stage.zip -DestinationPath . -Force
       - name: Run release 1.7.17
         shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Continue'
-          ./tools/release1717.ps1 *> release.log
-          $code = $LASTEXITCODE
-          if ($code -ne 0) {
-            Write-Host ("RELEASE_EXIT=" + $code)
-            Get-Content release.log -Tail 25 | ForEach-Object { Write-Host ("TAIL " + $_) }
-            exit $code
-          }
-          Write-Host "RELEASE_OK"
-          Get-Content release.log -Tail 8
+        run: ./tools/release1717.ps1
