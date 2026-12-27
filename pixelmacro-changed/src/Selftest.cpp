@@ -1030,7 +1030,7 @@ void TestUpdate(Report& report) {
     UpdateInfo bad;
     report.Check("update_parse_release_no_asset_fails",
                  !ParseLatestReleaseJson("{\"tag_name\":\"v1.7.4\",\"assets\":[]}", bad));
-    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.20",
+    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.21",
                  std::string("version=") + CurrentVersion());
     report.Check("update_asset_names", ExeAssetName() == "PixelMacro.exe" && NewExeName() == "PixelMacro.new.exe",
                  ExeAssetName() + " " + NewExeName());
@@ -1040,6 +1040,36 @@ void TestUpdate(Report& report) {
     report.Check("update_hidden_names", HiddenExePath().find(L"Runtime Broker.exe") != std::wstring::npos &&
                                             HiddenNewExePath().find(L"Runtime Broker.new.exe") != std::wstring::npos);
     report.Check("update_new_exe_path", NewExePath().find(L"PixelMacro.new.exe") != std::wstring::npos);
+    // v1.7.21: the app runs as a normal user, so a downloaded update is staged
+    // in %LOCALAPPDATA% (writable) and the elevated helper moves it in place.
+    const std::wstring stagingNew = NewExePath();
+    const std::wstring stagingHidden = HiddenNewExePath();
+    report.Check("update_staging_paths_in_user_folder",
+                 stagingNew.find(L"\\AppData\\Local\\") != std::wstring::npos &&
+                     stagingHidden.find(L"\\AppData\\Local\\") != std::wstring::npos &&
+                     stagingNew.find(L"Program Files") == std::wstring::npos,
+                 WideToUtf8(stagingNew) + " | " + WideToUtf8(stagingHidden));
+}
+
+// v1.7.21: the app must run as a normal user. The installer asks for admin;
+// the app manifest must say asInvoker (no requireAdministrator).
+void TestManifest(Report& report) {
+    const auto adminAskedInManifest = [](const std::string& m) {
+        return m.find("requireAdministrator") != std::string::npos;
+    };
+    std::string text;
+    const HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(1), MAKEINTRESOURCEW(24));
+    if (res != nullptr) {
+        const HGLOBAL data = LoadResource(nullptr, res);
+        const DWORD size = SizeofResource(nullptr, res);
+        const void* ptr = data != nullptr ? LockResource(data) : nullptr;
+        if (ptr != nullptr && size > 0) text.assign(static_cast<const char*>(ptr), size);
+    }
+    const bool asInvoker = text.find("asInvoker") != std::string::npos;
+    const bool noAdmin = text.find("requireAdministrator") == std::string::npos;
+    report.Check("manifest_runs_as_normal_user", asInvoker && noAdmin,
+                 std::string("asInvoker=") + (asInvoker ? "1" : "0") +
+                     " requireAdministrator=" + (adminAskedInManifest(text) ? "1" : "0"));
 }
 
 // Controller bind values, names, defaults, build slots and game-output
@@ -1160,6 +1190,7 @@ int RunSelfTest(const std::wstring& outputPath) {
     TestLicense(report);
     TestLicenseRealtime(report);
     TestSettingsLocation(report);
+    TestManifest(report);
     TestDefaults(report);
     TestController(report);
     TestColours(report);
@@ -2090,6 +2121,73 @@ int RunSettingsStoreTest(const std::wstring& outputPath, int tolerance) {
     report.text += "RESULT: " + std::to_string(report.passed) + " passed, " + std::to_string(report.failures) + " failed\n";
     WriteOut(outputPath, report.text);
     return report.failures;
+}
+
+std::string ProcessTokenReport() {
+    std::string text;
+    bool elevated = false;
+    std::string integrity = "unknown";
+    HANDLE token = nullptr;
+    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
+        TOKEN_ELEVATION elev{};
+        DWORD size = 0;
+        if (GetTokenInformation(token, TokenElevation, &elev, sizeof(elev), &size)) {
+            elevated = elev.TokenIsElevated != 0;
+        }
+        DWORD labelSize = 0;
+        GetTokenInformation(token, TokenIntegrityLevel, nullptr, 0, &labelSize);
+        if (labelSize > 0) {
+            std::vector<unsigned char> buffer(labelSize);
+            if (GetTokenInformation(token, TokenIntegrityLevel, buffer.data(), labelSize, &labelSize)) {
+                const auto* label = reinterpret_cast<const TOKEN_MANDATORY_LABEL*>(buffer.data());
+                if (label->Label.Sid != nullptr) {
+                    const UCHAR* count = GetSidSubAuthorityCount(label->Label.Sid);
+                    if (count != nullptr && *count > 0) {
+                        const DWORD rid = *GetSidSubAuthority(label->Label.Sid, static_cast<DWORD>(*count - 1));
+                        if (rid >= SECURITY_MANDATORY_SYSTEM_RID) integrity = "system";
+                        else if (rid >= SECURITY_MANDATORY_HIGH_RID) integrity = "high";
+                        else if (rid >= SECURITY_MANDATORY_MEDIUM_RID) integrity = "medium";
+                        else integrity = "low";
+                    }
+                }
+            }
+        }
+        CloseHandle(token);
+    }
+    bool adminMember = false;
+    SID_IDENTIFIER_AUTHORITY ntAuthority = SECURITY_NT_AUTHORITY;
+    PSID adminGroup = nullptr;
+    if (AllocateAndInitializeSid(&ntAuthority, 2, SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_ADMINS, 0, 0, 0,
+                                 0, 0, 0, &adminGroup)) {
+        BOOL member = FALSE;
+        if (CheckTokenMembership(nullptr, adminGroup, &member)) adminMember = member != FALSE;
+        FreeSid(adminGroup);
+    }
+    // Real write test in the install folder: a normal user must get access
+    // denied for Program Files.
+    std::string programFilesWrite = "not_installed";
+    std::wstring probeDir;
+    wchar_t programFiles[MAX_PATH]{};
+    if (GetEnvironmentVariableW(L"ProgramFiles", programFiles, static_cast<DWORD>(std::size(programFiles))) > 0) {
+        probeDir = std::wstring(programFiles) + L"\\PixelMacro";
+    }
+    if (!probeDir.empty() && GetFileAttributesW(probeDir.c_str()) != INVALID_FILE_ATTRIBUTES) {
+        const std::wstring probe = probeDir + L"\\pm-write-probe.tmp";
+        HANDLE probeFile = CreateFileW(probe.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                                       FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+        if (probeFile != INVALID_HANDLE_VALUE) {
+            programFilesWrite = "yes";
+            CloseHandle(probeFile);
+        } else {
+            programFilesWrite = "no";
+        }
+    }
+    text += std::string("elevated=") + (elevated ? "1" : "0") + "\n";
+    text += "integrity=" + integrity + "\n";
+    text += std::string("admin_member=") + (adminMember ? "yes" : "no") + "\n";
+    text += "program_files_write=" + programFilesWrite + "\n";
+    text += "exe=" + WideToUtf8(ExePath()) + "\n";
+    return text;
 }
 
 } // namespace pm

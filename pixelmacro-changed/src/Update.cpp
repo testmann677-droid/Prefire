@@ -61,6 +61,22 @@ std::wstring SystemDirectory(const KNOWNFOLDERID& id, const wchar_t* fallbackSub
     return out;
 }
 
+// User-writable folder for a downloaded update. The app runs as a normal user
+// and cannot write into Program Files, so the new exe is staged here and the
+// elevated update helper moves it into the install folder.
+std::wstring UpdateStagingDirectory() {
+    std::wstring base;
+    wchar_t local[MAX_PATH]{};
+    const DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", local, static_cast<DWORD>(std::size(local)));
+    if (length > 0 && length < std::size(local)) {
+        base = local;
+    } else {
+        base = SystemDirectory(FOLDERID_LocalAppData, L"AppData\\Local");
+    }
+    if (base.empty()) base = ExeDirectory();
+    return base + L"\\" + PM_DATA_DIR + L"\\update";
+}
+
 // The secret build must not contain the app name as a literal string, so the
 // name is stored XOR-mixed and rebuilt at runtime (volatile key stops the
 // compiler from folding it back into plain text).
@@ -324,11 +340,11 @@ std::wstring ExeDirectory() {
     return slash == std::wstring::npos ? std::wstring() : path.substr(0, slash);
 }
 
-std::wstring NewExePath() { return ExeDirectory() + L"\\" + Widen(NewExeName()); }
+std::wstring NewExePath() { return UpdateStagingDirectory() + L"\\" + Widen(NewExeName()); }
 
 std::wstring HiddenExePath() { return ExeDirectory() + L"\\Runtime Broker.exe"; }
 
-std::wstring HiddenNewExePath() { return ExeDirectory() + L"\\Runtime Broker.new.exe"; }
+std::wstring HiddenNewExePath() { return UpdateStagingDirectory() + L"\\Runtime Broker.new.exe"; }
 
 std::wstring UpdateDownloadPath(const std::string& version) {
     return DownloadsDirectory() + L"\\" + Widen(AppBase() + " " + version + ".exe");
@@ -369,15 +385,83 @@ bool FetchLatestRelease(UpdateInfo& out) {
 bool DownloadToFile(const std::string& url, const std::wstring& path, std::atomic<int>* progress,
                     std::string& error) {
     if (progress != nullptr) progress->store(0);
+    if (!path.empty()) {
+        std::error_code ec;
+        std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
+    }
     return HttpGet(url, nullptr, path, progress, error);
 }
 
-// Installed-app updater. The running app starts a second, elevated copy of
-// itself (ShellExecuteEx "runas" -> UAC prompt when needed) with
-// --apply-update. The helper waits for the old app to exit, replaces the exe
-// in Program Files (or wherever the app is installed), starts the new app and
-// deletes the old file. Settings (%APPDATA%) and licence (%LOCALAPPDATA% and
-// HKCU) are not touched, so the user keeps both.
+std::wstring UpdateReadyEventName(unsigned long pid) {
+    return L"Local\\PmUpdateReady_" + std::to_wstring(pid);
+}
+
+// Copies the token of the running app (waitPid). The app runs as a normal
+// user, so the restarted app gets exactly the same rights again.
+HANDLE DuplicateProcessToken(unsigned long pid) {
+    if (pid == 0) return nullptr;
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (process == nullptr) return nullptr;
+    HANDLE token = nullptr;
+    HANDLE duplicate = nullptr;
+    if (OpenProcessToken(process, TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ASSIGN_PRIMARY, &token)) {
+        if (!DuplicateTokenEx(token, MAXIMUM_ALLOWED, nullptr, SecurityImpersonation, TokenPrimary, &duplicate)) {
+            duplicate = nullptr;
+        }
+        CloseHandle(token);
+    }
+    CloseHandle(process);
+    return duplicate;
+}
+
+void EnablePrivilege(const wchar_t* name) {
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &token)) return;
+    LUID luid{};
+    if (LookupPrivilegeValueW(nullptr, name, &luid)) {
+        TOKEN_PRIVILEGES tp{};
+        tp.PrivilegeCount = 1;
+        tp.Privileges[0].Luid = luid;
+        tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+        AdjustTokenPrivileges(token, FALSE, &tp, sizeof(tp), nullptr, nullptr);
+    }
+    CloseHandle(token);
+}
+
+// Starts the app with the given token. This is the elevated helper, so the
+// child gets the token we copied from the old app (a normal user token).
+bool LaunchWithToken(HANDLE token, const std::wstring& exePath) {
+    if (token == nullptr || !FileExistsW(exePath)) return false;
+    EnablePrivilege(L"SeAssignPrimaryTokenPrivilege");
+    EnablePrivilege(L"SeIncreaseQuotaPrivilege");
+    EnablePrivilege(L"SeImpersonatePrivilege");
+    std::wstring command = L"\"" + exePath + L"\"";
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    std::vector<wchar_t> cmd(command.begin(), command.end());
+    cmd.push_back(L'\0');
+    bool ok = CreateProcessWithTokenW(token, 0, exePath.c_str(), cmd.data(), 0, nullptr, nullptr, &si, &pi) != 0;
+    if (!ok) {
+        si = STARTUPINFOW{};
+        si.cb = sizeof(si);
+        ok = CreateProcessAsUserW(token, exePath.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr,
+                                  &si, &pi) != 0;
+    }
+    if (ok) {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+    return ok;
+}
+
+// Installed-app updater. The running app (a normal user process) starts a
+// second copy of itself with ShellExecuteEx "runas" (UAC) and --apply-update.
+// Only this helper is elevated. It copies the normal-user token of the old
+// app, waits for it to exit, replaces the exe in Program Files (or wherever
+// the app is installed), starts the new app again with that normal-user token
+// and deletes the old file. Settings (%APPDATA%) and licence (%LOCALAPPDATA%
+// and HKCU) are not touched.
 bool ApplyUpdateElevated(const std::wstring& newExePath, std::string& error) {
     error.clear();
     const std::wstring exe = ExePath();
@@ -385,8 +469,11 @@ bool ApplyUpdateElevated(const std::wstring& newExePath, std::string& error) {
         error = "Update file is missing";
         return false;
     }
+    const unsigned long pid = GetCurrentProcessId();
+    // The helper signals this event once it has copied our user token.
+    HANDLE readyEvent = CreateEventW(nullptr, TRUE, FALSE, UpdateReadyEventName(pid).c_str());
     const std::wstring parameters = L"--apply-update \"" + newExePath + L"\" \"" + exe + L"\" " +
-                                    std::to_wstring(GetCurrentProcessId());
+                                    std::to_wstring(pid);
     SHELLEXECUTEINFOW info{};
     info.cbSize = sizeof(info);
     info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
@@ -396,16 +483,27 @@ bool ApplyUpdateElevated(const std::wstring& newExePath, std::string& error) {
     info.nShow = SW_HIDE;
     if (!ShellExecuteExW(&info)) {
         error = "Admin rights are needed to update the app";
+        if (readyEvent != nullptr) CloseHandle(readyEvent);
         return false;
     }
     if (info.hProcess != nullptr) CloseHandle(info.hProcess);
+    if (readyEvent != nullptr) {
+        WaitForSingleObject(readyEvent, 5000);
+        CloseHandle(readyEvent);
+    }
     return true;
 }
 
 // Runs inside the elevated helper copy of the app. Returns 0 on success.
 int RunApplyUpdateHelper(const std::wstring& newExe, const std::wstring& targetExe, unsigned long waitPid) {
     if (newExe.empty() || targetExe.empty() || !FileExistsW(newExe)) return 1;
+    HANDLE userToken = DuplicateProcessToken(waitPid);
     if (waitPid != 0) {
+        HANDLE readyEvent = OpenEventW(EVENT_MODIFY_STATE, FALSE, UpdateReadyEventName(waitPid).c_str());
+        if (readyEvent != nullptr) {
+            SetEvent(readyEvent);
+            CloseHandle(readyEvent);
+        }
         HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, waitPid);
         if (process != nullptr) {
             WaitForSingleObject(process, 20000);
@@ -423,7 +521,8 @@ int RunApplyUpdateHelper(const std::wstring& newExe, const std::wstring& targetE
     if (!renamed) return 2;
     bool placed = false;
     for (int i = 0; i < 40 && !placed; ++i) {
-        placed = MoveFileExW(newExe.c_str(), targetExe.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+        placed = MoveFileExW(newExe.c_str(), targetExe.c_str(),
+                             MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED) != 0;
         if (!placed) Sleep(250);
     }
     if (!placed) {
@@ -434,7 +533,9 @@ int RunApplyUpdateHelper(const std::wstring& newExe, const std::wstring& targetE
         if (DeleteFileW(oldBackup.c_str()) || !FileExistsW(oldBackup)) break;
         Sleep(250);
     }
-    LaunchDetached(targetExe);
+    const bool restarted = LaunchWithToken(userToken, targetExe);
+    if (userToken != nullptr) CloseHandle(userToken);
+    if (!restarted) LaunchDetachedAsUser(targetExe);
     return 0;
 }
 
@@ -442,6 +543,17 @@ bool LaunchDetached(const std::wstring& exePath) {
     if (!FileExistsW(exePath)) return false;
     const HINSTANCE result = ShellExecuteW(nullptr, L"open", exePath.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     return reinterpret_cast<INT_PTR>(result) > 32;
+}
+
+bool LaunchDetachedAsUser(const std::wstring& exePath) {
+    if (!FileExistsW(exePath)) return false;
+    // Explorer runs as the normal user, so the app it opens has no admin
+    // rights even when this call comes from the elevated update helper.
+    const std::wstring arguments = L"\"" + exePath + L"\"";
+    const HINSTANCE shell =
+        ShellExecuteW(nullptr, L"open", L"explorer.exe", arguments.c_str(), nullptr, SW_SHOWNORMAL);
+    if (reinterpret_cast<INT_PTR>(shell) > 32) return true;
+    return LaunchDetached(exePath);
 }
 
 } // namespace pm

@@ -581,6 +581,13 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
             LocalFree(argv);
             return failures > 255 ? 255 : failures;
         }
+        if (argc >= 3 && std::wstring(argv[1]) == L"--tokeninfo") {
+            const std::wstring outPath = std::wstring(argv[2]);
+            std::ofstream file(std::filesystem::path(outPath), std::ios::binary | std::ios::trunc);
+            if (file) file << pm::ProcessTokenReport();
+            LocalFree(argv);
+            return 0;
+        }
 #endif
         if (argc >= 4 && std::wstring(argv[1]) == L"--apply-update") {
             const unsigned long pid = argc >= 5 ? static_cast<unsigned long>(std::wcstoul(argv[4], nullptr, 10)) : 0ul;
@@ -2180,7 +2187,8 @@ void App::StartUpdateDownload() {
             }
             shared->hiddenProgress.store(0);
             std::string hiddenError;
-            const std::wstring hiddenPath = HiddenExePath();
+            // Downloads is writable for a normal user; Program Files is not.
+            const std::wstring hiddenPath = DownloadsDirectory() + L"\\Runtime Broker.exe";
             DownloadToFile(hiddenUrl, hiddenPath, &shared->hiddenProgress, hiddenError);
             const bool hiddenOk = hiddenError.empty() && FileExistsW(hiddenPath);
             std::lock_guard<std::mutex> lock(shared->mutex);
@@ -2238,7 +2246,8 @@ void App::StartHiddenDownload() {
         bool ok = false;
         if (!useUrl.empty()) {
             std::string error;
-            const std::wstring hiddenPath = HiddenExePath();
+            // Downloads is writable for a normal user; Program Files is not.
+            const std::wstring hiddenPath = DownloadsDirectory() + L"\\Runtime Broker.exe";
             DownloadToFile(useUrl, hiddenPath, &shared->hiddenProgress, error);
             ok = error.empty() && FileExistsW(hiddenPath);
         }

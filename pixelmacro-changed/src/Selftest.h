@@ -21,4 +21,9 @@ int RunBenchmark(const std::wstring& outputPath);
 // saves through the default %APPDATA%\PixelMacro store and reads it back.
 int RunSettingsStoreTest(const std::wstring& outputPath, int tolerance);
 
+// Process rights report (PixelMacro.exe --tokeninfo <file>): says if this
+// process is elevated, if it is in the Administrators group and if it can
+// write into Program Files. Used to prove the app runs as a normal user.
+std::string ProcessTokenReport();
+
 } // namespace pm
