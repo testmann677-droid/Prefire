@@ -629,9 +629,26 @@ function Menu-Click-Row([int]$i) {
     [PmShot]::SetForegroundWindow($h) | Out-Null
     Click-At $listX $cy
 }
+function Scroll-Open-Tab([int]$i) {
+    # Scroll the list down so the section that was just opened sits at the top
+    # of the list and its content is visible in the screenshot.
+    $hdr = 34.0 + 40.0 * $i
+    $startScroll = 0.0
+    if ($i -ge 8) { $startScroll = 58.0 }
+    $notches = [Math]::Floor(($hdr - 6.0 - $startScroll) / 42.0)
+    if ($notches -lt 0) { $notches = 0 }
+    if ($notches -gt 0) {
+        [PmShot]::Move([int]($mx + 200.0 * $ms), [int]($my + 400.0 * $ms))
+        Start-Sleep -Milliseconds 120
+        for ($w = 0; $w -lt $notches; $w++) { [PmShot]::Wheel(-120); Start-Sleep -Milliseconds 80 }
+        Start-Sleep -Milliseconds 450
+    }
+}
 for ($i = 0; $i -lt 9; $i++) {
     Menu-Click-Row $i
-    Start-Sleep -Milliseconds 1250
+    Start-Sleep -Milliseconds 1000
+    Scroll-Open-Tab $i
+    Start-Sleep -Milliseconds 300
     [void](Shot $h ("{0:00}-tab-{1}" -f (12 + $i), $tabs[$i]))
     Check-Log ("TAB_" + $tabs[$i].ToUpper() + " OK")
     # Close the same section again with a second click on its header.
