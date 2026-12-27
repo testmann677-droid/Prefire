@@ -102,6 +102,21 @@ inline bool InkBox(const char* icon, float size, float& x0, float& y0, float& x1
     return true;
 }
 
+// Vertical middle of the visible text at `size`, measured from the top of the
+// text line (the `pos.y` passed to AddText). The middle of the capital letters
+// is the visual middle of a label. Icons sit on this line, so an icon lines up
+// with the middle of the text and not with its baseline or line box bottom.
+inline float TextMidOffset(float size) {
+    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    if (InkBox("H", size, x0, y0, x1, y1)) return (y0 + y1) * 0.5f;
+    ImFont* font = ImGui::GetFont();
+    if (font != nullptr) {
+        ImFontBaked* baked = font->GetFontBaked(size);
+        if (baked != nullptr) return baked->Ascent - size * 0.26f;
+    }
+    return size * 0.60f;
+}
+
 // Optical centring: a glyph's ink box is not always its visual centre. A
 // diagonal tick reads slightly low-left, a cone reads high-right, arrows read
 // better a touch forward. Values are a small fraction of the icon size.

@@ -446,7 +446,8 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         const float qCy = (q0.y + q1.y) * 0.5f;
         const float qx = cx - (chipIconW + 9.0f * scale_ + chipTextW) * 0.5f;
         icons::DrawCentered(dl, icons::kKey, ImVec2(qx + chipIconW * 0.5f, qCy), chipIcon, ColA(kAccent, alpha));
-        dl->AddText(font, chipFs, ImVec2(std::floor(qx + chipIconW + 9.0f * scale_), std::floor(qCy - chipFs * 0.55f)),
+        dl->AddText(font, chipFs,
+                    ImVec2(std::floor(qx + chipIconW + 9.0f * scale_), std::floor(qCy - icons::TextMidOffset(chipFs))),
                     ColA(kTextBright, alpha), chipShown.c_str());
         y = q1.y + 18.0f * scale_;
         const float bodyBottom = DrawCenteredWrapped(dl, font, T(S_SETUP_INTRO_BODY), cx, y, fs * 0.95f,
@@ -656,7 +657,7 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
                 const float iconW = icons::Width(icons::kCircleCheck, iconSize);
                 const float textW = TxtWidth(okText, font, okFs);
                 const float startX = cx - (iconW + 8.0f * scale_ + textW) * 0.5f;
-                const float rowCy = y + okFs * 0.62f;
+                const float rowCy = y + icons::TextMidOffset(okFs);
                 icons::DrawCentered(dl, icons::kCircleCheck, ImVec2(startX + iconW * 0.5f, rowCy), iconSize,
                                     ColA(kGreen, alpha));
                 dl->AddText(font, okFs, ImVec2(std::floor(startX + iconW + 8.0f * scale_), std::floor(y)),

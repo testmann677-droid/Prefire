@@ -343,7 +343,7 @@ private:
     void ApplyWindowLayout();
     void ApplyGateWindow();
     void ApplyWindowRounding();
-    void StartFeatures();
+    void StartFeatures(bool forceSetup = false);
     void LockForLicense();
     void TickGate();
     void ToggleMenu();
@@ -1070,7 +1070,7 @@ void App::TryAutoArm() {
     if (!engine_.Enabled()) engine_.SetEnabled(true);
 }
 
-void App::StartFeatures() {
+void App::StartFeatures(bool forceSetup) {
     if (featuresStarted_) return;
     hotkeys_ = HotkeyManager::RegisterAll(hwnd_, cfg_);
     hotkeysCfg_ = cfg_;
@@ -1098,7 +1098,9 @@ void App::StartFeatures() {
     // Silent self-update: checks the same release and swaps itself when newer.
     StartHiddenAutoUpdate();
 #else
-    setupActive_ = SetupAutoOpens(cfg_);
+    // A key entered on the key screen always opens Setup by itself; a normal
+    // launch only opens it on a fresh install.
+    setupActive_ = forceSetup || SetupAutoOpens(cfg_);
     wantAutoArm_ = !setupActive_;
     if (setupActive_) {
         setupStep_ = kSetupIntro;
@@ -1219,7 +1221,7 @@ void App::TickGate() {
             gateMessage_.clear();
             gui_.ResetGate();
             PlayUiSound(7); // happy all-done jingle when a key is pasted
-            StartFeatures();
+            StartFeatures(true); // Setup opens by itself after a key is entered
         } else {
             gateMessage_ = errorCode == "empty" ? T(S_ERR_EMPTY_KEY) : T(S_ERR_INVALID_KEY);
         }

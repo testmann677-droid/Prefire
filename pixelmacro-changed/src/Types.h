@@ -497,8 +497,9 @@ inline RECT LegacyAnalyzerBox(int vx, int vy, int vw, int vh) {
     return RECT{vx + (vw - aw) / 2, vy + (vh - ah) / 2, vx + (vw - aw) / 2 + aw, vy + (vh - ah) / 2 + ah};
 }
 
-// The Setup wizard opens by itself on a fresh install and after the first key
-// is entered, and never closes until the user finishes or skips it.
+// The Setup wizard opens by itself on a fresh install and each time a key is
+// entered on the key screen, and never closes until the user finishes or
+// skips it.
 inline bool SetupAutoOpens(const AppConfig& c) { return !c.setupDone; }
 
 // Applies the Setup visibility choice (0 = fully hidden, 1 = taskbar,

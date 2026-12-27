@@ -144,7 +144,8 @@ void GUI::DrawAnalyzer(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
                             ImGui::GetColorU32(kAccent));
         const std::string titleFull = T(S_ANALYZER_TITLE);
         const std::string title = ElideText(titleFull, innerW - 112.0f * scale_, font, fs * 1.04f);
-        dl->AddText(font, fs * 1.04f, ImVec2(b1.x + 9.0f * scale_, p.y + (headerH - fs * 1.04f) * 0.5f),
+        dl->AddText(font, fs * 1.04f,
+                    ImVec2(b1.x + 9.0f * scale_, p.y + headerH * 0.5f - icons::TextMidOffset(fs * 1.04f)),
                     ImGui::GetColorU32(kTextBright), title.c_str());
         const std::string stepText = FmtInt2(S_STEP_OF, step + 1, 2);
         const float stepFs = fs * 1.12f;
@@ -428,7 +429,7 @@ void GUI::DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         const ImVec4 lockTone = BlendCol(kMuted, kTextBright, lh);
         // Hotkey text on the left, the lock icon on the right.
         dl->AddText(font, lockFs, ImVec2(std::floor(lockX + 6.0f * scale_),
-                                         std::floor(lockY + (lockH - lockFs) * 0.5f)),
+                                         std::floor(lockY + lockH * 0.5f - icons::TextMidOffset(lockFs))),
                     ImGui::GetColorU32(lockTone), lockKey);
         icons::DrawLeft(dl, locked ? icons::kLock : icons::kUnlock, lockX + 6.0f * scale_ + lockTextW + 4.0f * scale_,
                         lockY + lockH * 0.5f, hudIcon, ImGui::GetColorU32(lockTone));
@@ -507,7 +508,7 @@ void GUI::DrawHud(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         icons::DrawLeft(dl, armed ? icons::kStop : icons::kPlay, p.x + 2.0f * scale_, cy, hudIcon,
                         ImGui::GetColorU32(kDim));
         dl->AddText(font, hintFs, ImVec2(std::floor(p.x + 2.0f * scale_ + hudIcon + 4.0f * scale_),
-                                         std::floor(cy - hintFs * 0.55f)),
+                                         std::floor(cy - icons::TextMidOffset(hintFs))),
                     ImGui::GetColorU32(kDim), armKey.c_str());
         (void)armKeyW;
         ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + rowH + 7.0f * scale_));

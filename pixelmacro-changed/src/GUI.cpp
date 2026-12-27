@@ -178,13 +178,13 @@ void DrawSection(SectionUi& s, const char* bodyId, const char* title, bool& open
     const ImVec4 iconCol = open ? kAccent : MixCol(kMuted, kText, s.hover);
     if (icon != nullptr) {
         // Exact ink-box centre on the row's middle line, the same line the
-        // title text is centred on.
+        // middle of the title letters sits on.
         icons::DrawCentered(dl, icon, ImVec2(p.x + 21.0f * scale, p.y + rowH * 0.5f), 16.0f * scale,
                             ColU32(iconCol));
     }
     const std::string titleShown = ElideText(title, std::max(1.0f, rowW - 62.0f * scale));
-    dl->AddText(ImVec2(p.x + 39.0f * scale, std::floor(p.y + (rowH - fontH) * 0.5f)), ColU32(titleCol),
-                titleShown.c_str());
+    dl->AddText(ImVec2(p.x + 39.0f * scale, std::floor(p.y + rowH * 0.5f - icons::TextMidOffset(fontH))),
+                ColU32(titleCol), titleShown.c_str());
 
     // Chevron on the right: rotates smoothly from ">" to "v" with the section.
     const float cx = p.x + rowW - 16.0f * scale;
@@ -288,7 +288,7 @@ RowCardResult DrawRowCard(const char* id, const char* label, const char* value, 
     dl->AddRect(p, ImVec2(p.x + rowW, p.y + rowH), ImGui::GetColorU32(res.hovered ? kBorderHi : kBorder),
                 rounding, 0, 1.0f);
     const float fontH = ImGui::GetFontSize();
-    const float textY = p.y + (rowH - fontH) * 0.5f;
+    const float textY = p.y + rowH * 0.5f - icons::TextMidOffset(fontH);
     const float pad = 12.0f * scale;
     const float chevPad = chevron ? 14.0f * scale : 0.0f;
     const std::string valueShown = ElideText(value, std::max(0.0f, rowW * 0.58f - pad));
@@ -450,7 +450,9 @@ bool GUI::AnimButton(const char* id, const char* label, const char* icon, const 
         icons::DrawLeft(dl, icon, x, cy, iconSize, ColU32(iconCol, alpha));
         x += leadW;
     }
-    dl->AddText(font, fs, ImVec2(std::floor(x), std::floor(cy - fs * 0.55f)), ColU32(text, alpha), shown.c_str());
+    // Draw the text so the middle of its letters sits on `cy`, the icon line.
+    dl->AddText(font, fs, ImVec2(std::floor(x), std::floor(cy - icons::TextMidOffset(fs))), ColU32(text, alpha),
+                shown.c_str());
     if (trailingIcon) {
         icons::DrawLeft(dl, trailingIcon, x + tw + gap, cy, iconSize, ColU32(iconCol, alpha));
     }
@@ -767,7 +769,7 @@ void GUI::DrawKeybindRow(AppConfig& cfg, const char* label, UINT& key, int slot,
     const float keyX = p.x + avail - btnW - gap - keyW;
     const float iconW = (icon != nullptr) ? 24.0f * scale_ : 0.0f; // icon column only when an icon is given
     const std::string labelShown = ElideText(label, std::max(0.0f, keyX - p.x - gap - iconW));
-    const float textY = p.y + (rowH - ImGui::GetFontSize()) * 0.5f;
+    const float textY = p.y + rowH * 0.5f - icons::TextMidOffset(ImGui::GetFontSize());
     ImDrawList* dl = ImGui::GetWindowDrawList();
     if (icon != nullptr) {
         icons::DrawLeft(dl, icon, p.x + 2.0f * scale_, p.y + rowH * 0.5f, 16.0f * scale_,
