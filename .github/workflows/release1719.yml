@@ -24,11 +24,31 @@ jobs:
       - name: Download and extract staging
         shell: pwsh
         run: |
-          $html = (Invoke-WebRequest -Uri "${{ inputs.page }}" -UseBasicParsing).Content
-          $m = [regex]::Match($html, 'https://tmpfiles\.org/dl/[^"''<> ]+')
+          function Get-WithRetry([string]$uri, [string]$outFile) {
+            $lastErr = $null
+            for ($i = 1; $i -le 8; $i++) {
+              try {
+                if ($outFile) {
+                  $r = Invoke-WebRequest -Uri $uri -OutFile $outFile -UseBasicParsing -TimeoutSec 120
+                } else {
+                  $r = Invoke-WebRequest -Uri $uri -UseBasicParsing -TimeoutSec 120
+                }
+                if ($r.StatusCode -eq 200) { return $r }
+                $lastErr = 'status ' + $r.StatusCode
+              } catch {
+                $lastErr = $_.Exception.Message
+              }
+              Write-Host ("download try " + $i + " failed: " + $lastErr)
+              Start-Sleep -Seconds (4 * $i)
+            }
+            throw ("Download failed after retries: " + $uri + ' : ' + $lastErr)
+          }
+          $page = Get-WithRetry "${{ inputs.page }}" ''
+          $m = [regex]::Match([string]$page.Content, 'https://tmpfiles\.org/dl/[^"''<> ]+')
           if (-not $m.Success) { throw "No direct download link on page" }
           $direct = $m.Value -replace 'tmpfiles\.org/dl/', 'tmpfiles.org/dl/'
-          Invoke-WebRequest -Uri $direct -OutFile stage.zip -UseBasicParsing
+          Get-WithRetry $direct (Join-Path (Get-Location) 'stage.zip') | Out-Null
+          if (-not (Test-Path stage.zip) -or (Get-Item stage.zip).Length -lt 10000) { throw 'Staging zip is missing or too small' }
           Expand-Archive -Path stage.zip -DestinationPath . -Force
       - name: Run release 1.7.19
         shell: pwsh
