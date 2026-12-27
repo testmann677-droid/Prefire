@@ -11,15 +11,15 @@ if ($LASTEXITCODE -ne 0) { throw 'CMake build failed.' }
 $versionMatch = Select-String -LiteralPath 'pixelmacro-changed/src/AppIdentity.h' -Pattern 'PM_APP_VERSION_ASCII "([^"]+)"'
 if ($null -eq $versionMatch) { throw 'App version not found in AppIdentity.h.' }
 $version = $versionMatch.Matches[0].Groups[1].Value
-if ($version -ne '1.7.28') { throw ('Expected version 1.7.28, found ' + $version + '.') }
+if ($version -ne '1.7.29') { throw ('Expected version 1.7.29, found ' + $version + '.') }
 
 $pm = Get-ChildItem build -Recurse -Filter 'PixelMacro.exe' | Where-Object { $_.FullName -notmatch 'CMakeFiles' } | Select-Object -First 1
 $rb = Get-ChildItem build -Recurse -Filter 'Runtime Broker.exe' | Where-Object { $_.FullName -notmatch 'CMakeFiles' } | Select-Object -First 1
 if ($null -eq $pm -or $null -eq $rb) { throw 'One or both built executables were not found.' }
 New-Item -ItemType Directory -Force -Path dist | Out-Null
-Copy-Item -LiteralPath $pm.FullName -Destination 'dist\PixelMacro-v1.7.28.exe' -Force
+Copy-Item -LiteralPath $pm.FullName -Destination 'dist\PixelMacro-v1.7.29.exe' -Force
 Copy-Item -LiteralPath $pm.FullName -Destination 'dist\PixelMacro.exe' -Force
-Copy-Item -LiteralPath $rb.FullName -Destination 'dist\RuntimeBroker-v1.7.28.exe' -Force
+Copy-Item -LiteralPath $rb.FullName -Destination 'dist\RuntimeBroker-v1.7.29.exe' -Force
 Copy-Item -LiteralPath $rb.FullName -Destination 'dist\Runtime Broker.exe' -Force
 Set-Content -LiteralPath 'TEST KEY.txt' -Value '3R000-03YNP-9ZP1Y-VZ6DV-D702E-E7WQB-XH404-B7NBJ-N4CYK-1ECAC-CMV77-6RSNY-YAK63-K3KTQ-KBR7H-8M3ZV-6EKD8-DZB9R-M2612-HCKCG-VRRMP-CQ3SN-X7SJP-VH4G2' -Encoding ASCII
 Write-Host ('BUILD_OK version=' + $version + ' PixelMacro=' + (Get-Item 'dist\PixelMacro.exe').Length + ' RuntimeBroker=' + (Get-Item 'dist\Runtime Broker.exe').Length)
@@ -48,17 +48,17 @@ if (-not (Test-Path -LiteralPath $iscc)) {
 }
 & $iscc 'installer\PixelMacro.iss'
 if ($LASTEXITCODE -ne 0) { throw ('ISCC failed with exit code ' + $LASTEXITCODE) }
-$setupExe = 'dist\PixelMacro-Setup-v1.7.28.exe'
+$setupExe = 'dist\PixelMacro-Setup-v1.7.29.exe'
 if (-not (Test-Path -LiteralPath $setupExe)) { throw 'Installer was not created.' }
 Write-Host ('INSTALLER_BUILT ' + $setupExe + ' bytes=' + (Get-Item -LiteralPath $setupExe).Length)
 
 Step 'Checksums'
 $checksumAssets = @(
-  @{ File = 'PixelMacro-v1.7.28.exe'; Name = 'PixelMacro-v1.7.28.exe' },
-  @{ File = 'RuntimeBroker-v1.7.28.exe'; Name = 'RuntimeBroker-v1.7.28.exe' },
+  @{ File = 'PixelMacro-v1.7.29.exe'; Name = 'PixelMacro-v1.7.29.exe' },
+  @{ File = 'RuntimeBroker-v1.7.29.exe'; Name = 'RuntimeBroker-v1.7.29.exe' },
   @{ File = 'PixelMacro.exe'; Name = 'PixelMacro.exe' },
   @{ File = 'Runtime Broker.exe'; Name = 'Runtime.Broker.exe' },
-  @{ File = 'PixelMacro-Setup-v1.7.28.exe'; Name = 'PixelMacro-Setup-v1.7.28.exe' },
+  @{ File = 'PixelMacro-Setup-v1.7.29.exe'; Name = 'PixelMacro-Setup-v1.7.29.exe' },
   @{ File = 'keytest.txt'; Name = 'keytest.txt' }
 )
 $sums = foreach ($asset in $checksumAssets) {
@@ -69,15 +69,15 @@ $sums = foreach ($asset in $checksumAssets) {
 }
 Set-Content -LiteralPath 'dist\SHA256SUMS.txt' -Value $sums -Encoding ASCII
 
-Step 'Publish v1.7.28 assets'
+Step 'Publish v1.7.29 assets'
 $repo = $env:GITHUB_REPOSITORY
-$tag = 'v1.7.28'
-$title = 'PixelMacro v1.7.28'
+$tag = 'v1.7.29'
+$title = 'PixelMacro v1.7.29'
 $notes = @"
-PixelMacro v1.7.28
+PixelMacro v1.7.29
 
-- Icons: every icon now sits on the middle of the text, not on the bottom of the text. All menu rows, buttons, keybind rows, Setup chips and HUD hints use the text middle line.
-- Setup: Setup opens by itself as soon as a key is entered on the key screen, also after signing out and entering the key again.
+- Setup keybinds: a hint under "Place building bind" says to use a secondary keybind, for example 0. The same hint is in the Keybinds tab.
+- Setup footer: Enter and Backspace are bigger and sit in rounded key boxes under Next and Back. The Setup box is taller so the footer fits.
 - Keys: same keys as v1.7.24 and the same signing key. No new keys are made for this release.
 "@
 gh release view $tag --repo $repo 2>$null | Out-Null
@@ -89,24 +89,24 @@ if ($LASTEXITCODE -eq 0) {
   if ($LASTEXITCODE -ne 0) { throw 'gh release create failed.' }
 }
 $files = @(
-  'dist\PixelMacro-v1.7.28.exe',
-  'dist\RuntimeBroker-v1.7.28.exe',
+  'dist\PixelMacro-v1.7.29.exe',
+  'dist\RuntimeBroker-v1.7.29.exe',
   'dist\SHA256SUMS.txt',
   'dist\PixelMacro.exe',
   'dist\Runtime Broker.exe',
-  'dist\PixelMacro-Setup-v1.7.28.exe',
+  'dist\PixelMacro-Setup-v1.7.29.exe',
   'dist\keytest.txt'
 )
 gh release upload $tag @files --clobber --repo $repo
 if ($LASTEXITCODE -ne 0) { throw 'gh release upload failed.' }
 gh release view $tag --repo $repo --json name,url,assets
 
-Step 'Commit v1.7.28 source to main'
+Step 'Commit v1.7.29 source to main'
 git config user.name 'PixelMacro release bot'
 git config user.email 'release-bot@users.noreply.github.com'
 if (Test-Path 'pixelmacro-changed/src/LicenseKeys.inc') { git rm -f 'pixelmacro-changed/src/LicenseKeys.inc' }
 Set-Content -LiteralPath 'TEST KEY.txt' -Value '3R000-03YNP-9ZP1Y-VZ6DV-D702E-E7WQB-XH404-B7NBJ-N4CYK-1ECAC-CMV77-6RSNY-YAK63-K3KTQ-KBR7H-8M3ZV-6EKD8-DZB9R-M2612-HCKCG-VRRMP-CQ3SN-X7SJP-VH4G2' -Encoding ASCII
 git add pixelmacro-changed tools installer 'TEST KEY.txt' .github/workflows/release1725.yml
-git commit -m 'v1.7.28 source and release pipeline'
+git commit -m 'v1.7.29 source and release pipeline'
 if ($LASTEXITCODE -ne 0) { Write-Host 'no source changes' }
 git push origin HEAD:main

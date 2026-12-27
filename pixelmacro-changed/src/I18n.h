@@ -309,6 +309,8 @@ enum Str : int {
     S_COPY_KEY,
     S_KEY_COPIED,
     S_SIGN_OUT,
+    // v1.7.29: hint under the place building keybind row
+    S_PLACE_KEY_HINT,
     S_COUNT
 };
 

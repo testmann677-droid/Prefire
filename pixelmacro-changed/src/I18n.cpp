@@ -309,6 +309,7 @@ const char* kEn[] = {
     "Copy key",
     "Key copied.",
     "Sign out",
+    "Use a secondary keybind. For example: 0",
 };
 
 const char* kFr[] = {
@@ -608,6 +609,7 @@ const char* kFr[] = {
     "Copier la clé",
     "Clé copiée.",
     "Se déconnecter",
+    "Utilisez une touche secondaire. Par exemple : 0",
 };
 
 const char* kDe[] = {
@@ -907,6 +909,7 @@ const char* kDe[] = {
     "Schlüssel kopieren",
     "Schlüssel kopiert.",
     "Abmelden",
+    "Nutze eine zweite Taste. Zum Beispiel: 0",
 };
 
 const char* kRu[] = {
@@ -1206,6 +1209,7 @@ const char* kRu[] = {
     "Копировать ключ",
     "Ключ скопирован.",
     "Выйти",
+    "Используйте вторую клавишу. Например: 0",
 };
 
 template <typename T, size_t N>

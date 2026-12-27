@@ -68,7 +68,7 @@ constexpr float kMenuHeight = 720.0f;
 constexpr float kGateWidth = 480.0f;
 constexpr float kGateHeight = 430.0f;
 constexpr float kSetupWidth = 560.0f;
-constexpr float kSetupHeight = 664.0f;
+constexpr float kSetupHeight = 684.0f;
 constexpr float kAnalyzerWidth = 460.0f;
 constexpr float kAnalyzerHeight = 300.0f;
 // How long "Analyzing..." stays visible before the result shows (about 1 s).

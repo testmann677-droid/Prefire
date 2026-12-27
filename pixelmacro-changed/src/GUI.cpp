@@ -1587,6 +1587,13 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         DrawKeybindRow(cfg, T(S_SHOOT_KEY), cfg.shootKey, 0, false, in, true, nullptr, nullptr);
         DrawKeybindRow(cfg, T(S_WALL_KEY), cfg.wallKey, 1, false, in, true, nullptr, nullptr);
         DrawKeybindRow(cfg, T(S_PLACE_KEY), cfg.placeKey, 2, false, in, true, nullptr, nullptr);
+        {
+            // Hint under the place building row: use a secondary keybind, for
+            // example 0.
+            const float hintX = ImGui::GetCursorPosX() + 24.0f * scale_;
+            ImGui::SetCursorPosX(hintX);
+            ImGui::TextColored(kMuted, "%s", T(S_PLACE_KEY_HINT));
+        }
         DrawKeybindRow(cfg, T(S_PUMP_KEY), cfg.pumpKey, 3, false, in, true, nullptr, nullptr);
         ImGui::Dummy(ImVec2(0.0f, 2.0f * scale_));
         // Memorized builds: the three build keys used by the Experimental

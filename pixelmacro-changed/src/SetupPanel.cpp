@@ -260,8 +260,12 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     // Redo sits in the centre only on the last scan step. The key hints sit
     // below their buttons, so the footer reserves room for them.
     const float btnH = 36.0f * scale_;
-    const float hintFs = fs * 0.82f;
-    const float hintH = hintFs + 7.0f * scale_;
+    // Big key boxes for Enter and Backspace sit below their buttons.
+    const float hintFs = fs * 1.0f;
+    const float keyPadX = 10.0f * scale_;
+    const float keyBoxH = std::max(hintFs + 10.0f * scale_, 26.0f * scale_);
+    const float keyGap = 5.0f * scale_;
+    const float hintH = keyBoxH + keyGap;
     const float footerY = winPos.y + h - pad - btnH - hintH;
     const float contentTop = barY + barH + 16.0f * scale_;
     const float contentBottom = footerY - 12.0f * scale_;
@@ -297,20 +301,26 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             out.setupNext = true;
         }
         if (hov) buttonHovered = true;
-        // Key hints: "(Enter)" sits centred under Next and "(Backspace)"
-        // sits centred under Back, on the hint line below the buttons.
+        // Key boxes: "Enter" sits centred under Next and "Backspace" sits
+        // centred under Back. Each word is bigger and sits in a rounded box.
         {
-            const float hintY = footerY + btnH + 3.0f * scale_;
-            const std::string enterHint = "(Enter)";
-            const float enterW = TxtWidth(enterHint, font, hintFs);
-            dl->AddText(font, hintFs,
-                        ImVec2(std::floor(innerX + innerW - nextW + (nextW - enterW) * 0.5f), std::floor(hintY)),
-                        ColA(kMuted, alpha), enterHint.c_str());
-            const std::string backHint = "(Backspace)";
-            const float backHintW = TxtWidth(backHint, font, hintFs);
-            dl->AddText(font, hintFs,
-                        ImVec2(std::floor(innerX + (backW - backHintW) * 0.5f), std::floor(hintY)),
-                        ColA(kMuted, alpha), backHint.c_str());
+            const float keyTop = footerY + btnH + keyGap;
+            auto drawKey = [&](const char* label, float centreX) {
+                const float lw = TxtWidth(label, font, hintFs);
+                const float boxW = std::max(lw + keyPadX * 2.0f, 44.0f * scale_);
+                const float x0 = std::floor(centreX - boxW * 0.5f);
+                const float y0 = std::floor(keyTop);
+                dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x0 + boxW, y0 + keyBoxH), ColA(kSurfaceHover, alpha),
+                                  7.0f * scale_);
+                dl->AddRect(ImVec2(x0, y0), ImVec2(x0 + boxW, y0 + keyBoxH), ColA(kBorderHi, alpha),
+                            7.0f * scale_, 0, 1.0f);
+                dl->AddText(font, hintFs,
+                            ImVec2(std::floor(x0 + (boxW - lw) * 0.5f),
+                                   std::floor(y0 + keyBoxH * 0.5f - icons::TextMidOffset(hintFs))),
+                            ColA(kTextBright, alpha), label);
+            };
+            drawKey("Enter", innerX + innerW - nextW * 0.5f);
+            drawKey("Backspace", innerX + backW * 0.5f);
         }
         ImGui::SetCursorScreenPos(innerStart);
     }
@@ -696,6 +706,16 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         DrawKeybindRow(cfg, T(S_SHOOT_KEY), cfg.shootKey, 0, false, in, true, nullptr, icons::kCrosshair);
         DrawKeybindRow(cfg, T(S_WALL_KEY), cfg.wallKey, 1, false, in, true, nullptr, icons::kBrickWall);
         DrawKeybindRow(cfg, T(S_PLACE_KEY), cfg.placeKey, 2, false, in, true, nullptr, icons::kPointer);
+        {
+            // Hint right under the place building row: use a secondary keybind,
+            // for example 0.
+            const float hintFs2 = fs * 0.86f;
+            const ImVec2 afterPlace = ImGui::GetCursorScreenPos();
+            const float hintY = std::floor(afterPlace.y + 1.0f * scale_);
+            dl->AddText(font, hintFs2, ImVec2(std::floor(innerX + 24.0f * scale_), hintY), ColA(kMuted, alpha),
+                        T(S_PLACE_KEY_HINT));
+            ImGui::SetCursorScreenPos(ImVec2(innerX, hintY + hintFs2 + 5.0f * scale_));
+        }
         DrawKeybindRow(cfg, T(S_PUMP_KEY), cfg.pumpKey, 3, false, in, true, nullptr, icons::kZap);
     } else if (step == kSetupBuild || step == kSetupFullPos || step == kSetupHalfPos) {
         Str titleId = S_SETUP_BUILD_TITLE;
