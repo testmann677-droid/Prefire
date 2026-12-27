@@ -63,7 +63,8 @@ jobs:
           } catch {
             $msg = 'RELEASE_ERROR ' + $_.Exception.Message
             Write-Host $msg
-            @($msg) + @(Get-Content release.log -Tail 80 -ErrorAction SilentlyContinue) | Set-Content -LiteralPath release-failure.txt -Encoding UTF8
+            $errLines = @(Get-Content release.log -ErrorAction SilentlyContinue | Select-String -Pattern 'error C[0-9]+|error LNK|fatal error|error :|FAILED|Error:' | Select-Object -Last 40 | ForEach-Object { $_.Line })
+            @($msg) + $errLines + @(Get-Content release.log -Tail 60 -ErrorAction SilentlyContinue) | Set-Content -LiteralPath release-failure.txt -Encoding UTF8
             git config user.name 'PixelMacro release bot'
             git config user.email 'release-bot@users.noreply.github.com'
             git checkout -b releaselog 2>$null
