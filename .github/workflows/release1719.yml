@@ -26,26 +26,29 @@ jobs:
         run: |
           function Get-WithRetry([string]$uri, [string]$outFile, [switch]$PassThru) {
             $lastErr = $null
-            for ($i = 1; $i -le 8; $i++) {
+            for ($i = 1; $i -le 6; $i++) {
               try {
                 if ($PassThru) {
                   $r = Invoke-WebRequest -Uri $uri -UseBasicParsing -TimeoutSec 120
+                  if ($r.StatusCode -eq 200) { return $r }
+                  $lastErr = 'status ' + $r.StatusCode
                 } else {
-                  $r = Invoke-WebRequest -Uri $uri -OutFile $outFile -UseBasicParsing -TimeoutSec 120
+                  Invoke-WebRequest -Uri $uri -OutFile $outFile -UseBasicParsing -TimeoutSec 120
+                  if ((Test-Path -LiteralPath $outFile) -and (Get-Item -LiteralPath $outFile).Length -gt 10000) { return $null }
+                  $lastErr = 'downloaded file missing or too small'
                 }
-                if ($r.StatusCode -eq 200) { return $r }
-                $lastErr = 'status ' + $r.StatusCode
               } catch {
                 $lastErr = $_.Exception.Message
               }
               Write-Host ("download try " + $i + " failed: " + $lastErr)
-              Start-Sleep -Seconds (4 * $i)
+              Start-Sleep -Seconds (3 * $i)
             }
             throw ("Download failed after retries: " + $uri + ' : ' + $lastErr)
           }
           $inputUrl = "${{ inputs.page }}"
           $zipOut = Join-Path (Get-Location) 'stage.zip'
-          if ($inputUrl -match '^https?://tmpfiles\.org/[A-Za-z0-9]+/' -or $inputUrl -match 'tmpfiles\.org/[A-Za-z0-9]+/[^/]+\.zip$' -and $inputUrl -notmatch '/dl/') {
+          Remove-Item -LiteralPath $zipOut -Force -ErrorAction SilentlyContinue
+          if ($inputUrl -match '^https?://tmpfiles\.org/(?!dl/)[A-Za-z0-9]+/' -or ($inputUrl -match 'tmpfiles\.org/[A-Za-z0-9]+/[^/]+\.zip$' -and $inputUrl -notmatch '/dl/')) {
             $page = Get-WithRetry $inputUrl '' -PassThru
             $m = [regex]::Match([string]$page.Content, 'https://tmpfiles\.org/dl/[^"''<> ]+')
             if (-not $m.Success) { throw "No direct download link on page" }
@@ -56,22 +59,4 @@ jobs:
           }
           if (-not (Test-Path $zipOut) -or (Get-Item $zipOut).Length -lt 10000) { throw 'Staging zip is missing or too small' }
           Expand-Archive -Path $zipOut -DestinationPath . -Force
-      - name: Run release 1.7.19
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          try {
-            ./tools/release1719.ps1 *>&1 | Tee-Object -FilePath release.log
-            if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) { throw ("release script exit code " + $LASTEXITCODE) }
-          } catch {
-            $msg = 'RELEASE_ERROR ' + $_.Exception.Message
-            Write-Host $msg
-            @($msg) + @(Get-Content release.log -Tail 80 -ErrorAction SilentlyContinue) | Set-Content -LiteralPath release-failure.txt -Encoding UTF8
-            git config user.name 'PixelMacro release bot'
-            git config user.email 'release-bot@users.noreply.github.com'
-            git checkout -b releaselog 2>$null
-            git add release-failure.txt
-            git commit -m 'release failure log' 2>$null
-            git push -f origin HEAD:refs/heads/releaselog 2>$null
-            exit 1
-          }
+          if (-not (Test-Path 'pixelmacro-changed/tools/release1719.ps1')) { throw 'Staging zip did not contain the release script' }
