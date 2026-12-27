@@ -42,7 +42,7 @@ struct Bar {
 } // namespace
 
 bool DetectHealthBar(const std::uint8_t* pixels, int width, int height, int stride, AutoPickResult& out,
-                     const RECT* roiOverride) {
+                     const RECT* roiOverride, int preferSlot) {
     out = AutoPickResult{};
     if (!pixels || width <= 0 || height <= 0 || stride < width * 4) return false;
 
@@ -146,6 +146,8 @@ bool DetectHealthBar(const std::uint8_t* pixels, int width, int height, int stri
     const Bar* best = nullptr;
     long long bestArea = 0;
     for (const Bar& bar : bars) {
+        if (preferSlot == 0 && bar.kind != BarKind::Green) continue;
+        if (preferSlot == 1 && bar.kind != BarKind::Orange) continue;
         const int w = bar.width();
         const int h = bar.height();
         if (h < kAutoPickOffsetY + 1) continue;               // must contain the offset pixel

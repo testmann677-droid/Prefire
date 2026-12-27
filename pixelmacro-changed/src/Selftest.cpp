@@ -1186,7 +1186,7 @@ void TestUpdate(Report& report) {
     UpdateInfo bad;
     report.Check("update_parse_release_no_asset_fails",
                  !ParseLatestReleaseJson("{\"tag_name\":\"v1.7.4\",\"assets\":[]}", bad));
-    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.24",
+    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.25",
                  std::string("version=") + CurrentVersion());
     report.Check("update_asset_names", ExeAssetName() == "PixelMacro.exe" && NewExeName() == "PixelMacro.new.exe",
                  ExeAssetName() + " " + NewExeName());
@@ -1596,7 +1596,7 @@ int RunConfigTest(const std::wstring& directory, const std::wstring& outputPath)
                      back.stairKey == PadBind(PadButton::L3) && back.coneKey == PadBind(PadButton::R3) &&
                      back.floorKey == PadBind(PadButton::L1) && back.autoShootKey == PadBind(PadButton::L1) &&
                      back.autoWallKey == PadBind(PadButton::LT) && back.hkAutoPick == PadBind(PadButton::L1) &&
-                     !back.experimentalBuilds &&
+                     back.experimentalBuilds &&
                      iniPad.find("StairKey=" + std::to_string(PadBind(PadButton::L3))) != std::string::npos &&
                      iniPad.find("ExperimentalBuild=1") != std::string::npos,
                  "expected StairKey=" + std::to_string(PadBind(PadButton::L3)));

@@ -263,9 +263,6 @@ bool ConfigManager::Load(AppConfig& cfg) const {
         loaded.autoWallKey = kDefaultAutoWallKey;
         loaded.experimentalBuilds = false;
     }
-    // v1.7.24: Experimental mode is off for good. Old settings files that
-    // still say ExperimentalBuild=1 are read, but the flag is never turned on.
-    loaded.experimentalBuilds = false;
     loaded.wallDelayMs = ReadInt(L"Input", L"WallDelayMs", kDefaultWallDelayMs, path_);
 
     loaded.drawBox = ReadInt(L"Ui", L"DrawBox", 0, path_) != 0;

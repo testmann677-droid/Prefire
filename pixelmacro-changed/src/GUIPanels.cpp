@@ -566,12 +566,13 @@ void GUI::Draw(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     if (uiState != lastUiState_) {
         lastUiState_ = uiState;
         uiFade_ = 1.0f;
+        uiFadeStart_ = ImGui::GetTime();
     }
-    // Experimental mode is locked off in this version: ignore any stored value.
-    cfg.experimentalBuilds = false;
     // Every check mark stays on the black/grey theme, never blue: override all
     // widget colours that ImGui could otherwise draw in its default blue.
     ImGui::PushStyleColor(ImGuiCol_CheckMark, ImVec4(0.95f, 0.95f, 0.95f, 1.0f));
+    // Checked checkbox background (new ImGui colour, default is blue-grey).
+    ImGui::PushStyleColor(ImGuiCol_CheckboxSelectedBg, ImVec4(0.185f, 0.185f, 0.185f, 1.0f));
     ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.180f, 0.180f, 0.180f, 1.0f));
     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.090f, 0.090f, 0.090f, 1.0f));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.140f, 0.140f, 0.140f, 1.0f));
@@ -585,7 +586,7 @@ void GUI::Draw(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     const float fadeT = std::clamp(uiFade_, 0.0f, 1.0f);
     const float slide = fadeT * fadeT * 12.0f * scale_;
     // HUD and hidden mode keep the old minimal spacing and fade (only 60 ms).
-    const float fadeSeconds = in.hudMode ? 0.06f : 0.28f;
+    const float fadeSeconds = in.hudMode ? 0.06f : 0.30f;
     ImGui::SetNextWindowPos(ImVec2(0, 0));
     ImGui::SetNextWindowSize(io.DisplaySize);
     const bool hud = in.hudMode && !in.setupActive;
@@ -619,14 +620,25 @@ void GUI::Draw(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     }
     ImGui::End();
     ImGui::PopStyleVar(2);
-    ImGui::PopStyleColor(8);
+    ImGui::PopStyleColor(9);
     if (uiFade_ > 0.0f) {
         const float dt = std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f);
-        // Ease-out cover: dark at first, then quickly clears so the new page
-        // appears smoothly instead of a hard cut.
-        const float a = fadeT * fadeT * 0.92f;
-        ImGui::GetForegroundDrawList()->AddRectFilled(ImVec2(0.0f, 0.0f), io.DisplaySize,
-                                                      ImGui::GetColorU32(ImVec4(0.040f, 0.040f, 0.040f, a)));
+        // Clean state morph in both directions (menu -> Setup and Setup ->
+        // menu): a full cover in the window background colour hides the
+        // resize and the layout change for the first part of the move, then
+        // clears smoothly. This removes the chopped Setup -> menu change.
+        const float elapsed = std::clamp(static_cast<float>(ImGui::GetTime() - uiFadeStart_), 0.0f, fadeSeconds);
+        const float hold = in.hudMode ? 0.0f : 0.10f;
+        float a = 1.0f;
+        if (elapsed > hold) {
+            const float k = std::clamp((elapsed - hold) / std::max(0.01f, fadeSeconds - hold), 0.0f, 1.0f);
+            const float rest = 1.0f - k;
+            a = rest * rest * (3.0f - 2.0f * rest);
+        }
+        if (a > 0.001f) {
+            ImGui::GetForegroundDrawList()->AddRectFilled(ImVec2(0.0f, 0.0f), io.DisplaySize,
+                                                          ImGui::GetColorU32(ImVec4(0.055f, 0.055f, 0.055f, a)));
+        }
         uiFade_ = std::max(0.0f, uiFade_ - dt / fadeSeconds);
     }
     GuiSetPrevMouse(io.MousePos);

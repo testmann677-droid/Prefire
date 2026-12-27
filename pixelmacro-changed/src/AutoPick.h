@@ -28,8 +28,11 @@ struct AutoPickResult {
 // top-down BGRA8 frame, then reads the pixel 3 right and 3 down from the
 // bar's top-left corner. Returns false when no health bar is found. When
 // `roiOverride` is given (frame pixel coordinates), only that area is scanned.
+// `preferSlot`: -1 = any bar, 0 = green (full health) bar only, 1 = orange
+// (damaged wall) bar only. Setup / Rescan / Auto Pick pass the wanted slot so
+// the damaged-wall scan never picks a green bar by mistake.
 bool DetectHealthBar(const std::uint8_t* pixels, int width, int height, int stride, AutoPickResult& out,
-                     const RECT* roiOverride = nullptr);
+                     const RECT* roiOverride = nullptr, int preferSlot = -1);
 
 // Live scan for the macro engine. It applies the same picking rule as
 // DetectHealthBar to a whole frame (the scan box): find the green health bar

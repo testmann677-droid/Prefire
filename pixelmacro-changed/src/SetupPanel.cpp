@@ -160,6 +160,9 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     const float dt = std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f);
     bool buttonHovered = false;
     const int step = std::clamp(in.setupStep, 0, kSetupSteps - 1);
+    // Rescan (F1 / Wall detection tab) is its own flow with four pages.
+    const bool rescan = in.setupRescan;
+    const int rescanPage = step == kSetupFullPos ? 0 : (step == kSetupFullScan ? 1 : (step == kSetupHalfPos ? 2 : 3));
     const double now = ImGui::GetTime();
     // Opening Setup again (after the key gate or from the menu) starts the
     // page fade and slide from zero, so the change of window reads as one
@@ -185,11 +188,11 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     const float headerH = 30.0f * scale_;
     {
         const float titleFs = fs * 1.26f;
-        const std::string title = CutText(T(S_REPLAY_SETUP), innerW * 0.5f, font, titleFs);
+        const std::string title = CutText(T(rescan ? S_SEC_COLOURS : S_REPLAY_SETUP), innerW * 0.5f, font, titleFs);
         dl->AddText(font, titleFs, ImVec2(std::floor(innerX + 2.0f * scale_), std::floor(topY + (headerH - titleFs) * 0.5f)),
                     ColA(kTextBright, 1.0f), title.c_str());
 
-        const std::string skipLabel = T(S_SETUP_SKIP);
+        const std::string skipLabel = T(rescan ? S_CLOSE : S_SETUP_SKIP);
         const std::string skipShown = CutText(skipLabel, innerW * 0.36f, font, fs);
         const float skipTextW = TxtWidth(skipShown, font, fs);
         // Width the shared button needs: padding, leading icon + gap, label.
@@ -210,7 +213,8 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     const float stepFs = fs * 0.86f;
     const float stepY = topY + headerH + 10.0f * scale_;
     {
-        const std::string stepText = FmtInt2(S_STEP_OF, step + 1, kSetupSteps);
+        const std::string stepText =
+            FmtInt2(S_STEP_OF, rescan ? rescanPage + 1 : step + 1, rescan ? 4 : kSetupSteps);
         dl->AddText(font, stepFs, ImVec2(std::floor(innerX), std::floor(stepY)), ColA(kMuted, 1.0f), stepText.c_str());
     }
     const float barY = stepY + stepFs + 6.0f * scale_;
@@ -218,8 +222,9 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     {
         dl->AddRectFilled(ImVec2(innerX, barY), ImVec2(innerX + innerW, barY + barH),
                           ImGui::GetColorU32(ImVec4(0.160f, 0.160f, 0.160f, 1.0f)), barH * 0.5f);
-        const float target =
-            static_cast<float>(step == kSetupDone ? kSetupSteps : step + 1) / static_cast<float>(kSetupSteps);
+        const float target = rescan ? static_cast<float>(rescanPage + 1) / 4.0f
+                                    : static_cast<float>(step == kSetupDone ? kSetupSteps : step + 1) /
+                                          static_cast<float>(kSetupSteps);
         setupBar_ = AnimApproach(setupBar_, target, dt, 0.28f);
         const float fillW = innerW * std::clamp(setupBar_, 0.0f, 1.0f);
         if (fillW > 1.0f) {

@@ -537,7 +537,6 @@ void GUI::DrawHeader(const GuiInputs& in, GuiOutputs& out) {
 }
 
 void GUI::DrawColourSlot(AppConfig& cfg, int slot, float width, GuiOutputs& out, bool showTitle) {
-    TargetColor& color = cfg.target[slot];
     ImGui::PushID(slot);
     if (showTitle) {
         const std::string titleFull = T(slot == 0 ? S_FULL_HP : S_HALF_HP);
@@ -545,11 +544,9 @@ void GUI::DrawColourSlot(AppConfig& cfg, int slot, float width, GuiOutputs& out,
         ImGui::TextColored(kMuted, "%s", title.c_str());
         if (title != titleFull && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", titleFull.c_str());
     }
-    bool hasColour = color.set;
-    if (ColourWheelButton("##cw", color.r, color.g, color.b, hasColour, width, scale_, T(S_NOT_SET_KEY))) {
-        color.set = hasColour;
-    }
-    ImGui::Dummy(ImVec2(0.0f, 6.0f * scale_));
+    // v1.7.25: no colour wheel popup for the two wall colour slots here. The
+    // screen colour picker button is the only control.
+    ImGui::Dummy(ImVec2(0.0f, 4.0f * scale_));
     const UINT pickerKey = slot == 0 ? cfg.hkPick1 : cfg.hkPick2;
     const std::string pickFull = Fmt1(S_PICK_KEY, KeyName(pickerKey));
     const std::string pickShown = ElideText(pickFull.c_str(), std::max(1.0f, width - 14.0f * scale_));
@@ -1578,29 +1575,6 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         DrawKeybindRow(cfg, T(S_STAIR_KEY), cfg.stairKey, 19, false, in, true, nullptr, nullptr);
         DrawKeybindRow(cfg, T(S_CONE_KEY), cfg.coneKey, 20, false, in, true, nullptr, nullptr);
         DrawKeybindRow(cfg, T(S_FLOOR_KEY), cfg.floorKey, 21, false, in, true, nullptr, nullptr);
-        // Device legend below the columns (keyboard, mouse, PlayStation, Xbox).
-        {
-            struct DevChip { const char* icon; const char* label; };
-            const DevChip chips[4] = {{icons::kKeyboard, "Keyboard"}, {icons::kMouse, "Mouse"},
-                                      {icons::kGamepad, "PlayStation"}, {icons::kGamepad, "Xbox"}};
-            ImDrawList* gdl = ImGui::GetWindowDrawList();
-            const float chipAvail = std::max(1.0f, ImGui::GetContentRegionAvail().x);
-            const float chipW = chipAvail / 4.0f;
-            const ImVec2 cp0 = ImGui::GetCursorScreenPos();
-            ImFont* chipFont = ImGui::GetFont();
-            const float chipFs = ImGui::GetFontSize() * 0.82f;
-            for (int i = 0; i < 4; ++i) {
-                const float textW = chipFont->CalcTextSizeA(chipFs, FLT_MAX, 0.0f, chips[i].label).x;
-                const float total = 18.0f * scale_ + 3.0f * scale_ + textW;
-                const float x0 = cp0.x + chipW * i + std::max(0.0f, (chipW - total) * 0.5f);
-                icons::DrawLeft(gdl, chips[i].icon, x0, cp0.y + 10.0f * scale_, 15.0f * scale_,
-                                ImGui::GetColorU32(kMuted));
-                gdl->AddText(chipFont, chipFs,
-                             ImVec2(std::floor(x0 + 18.0f * scale_), std::floor(cp0.y + 10.0f * scale_ - chipFs * 0.55f)),
-                             ImGui::GetColorU32(kMuted), chips[i].label);
-            }
-            ImGui::Dummy(ImVec2(chipAvail, 20.0f * scale_));
-        }
         std::string warn;
         if (cfg.shootKey != 0 && cfg.shootKey == cfg.wallKey) warn = T(S_SAME_KEY);
         if (!warn.empty()) {
@@ -1613,18 +1587,11 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         }
     });
 
-    // 6b) Experimental: OFF and disabled in this version. It fired constantly
-    //     on the real game, so the toggle is locked off and cannot be enabled.
+    // 6b) Experimental: memorized builds. OFF by default (cfg default is
+    //     false), but the toggle works and can switch it on.
     DrawSection(sections_[10], "##body_experimental", T(S_SEC_EXPERIMENTAL), cfg.secExperimental, scale_, [&]() {
-        bool expOff = false; // always shown unchecked, even if an old settings file had it on
-        ImGui::BeginDisabled();
-        CheckboxFit(T(S_EXPERIMENTAL_ENABLE), &expOff);
-        ImGui::EndDisabled();
-        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x);
-        ImGui::TextColored(kMuted, "%s", "Experimental mode is off in this version.");
-        ImGui::PopTextWrapPos();
+        CheckboxFit(T(S_EXPERIMENTAL_ENABLE), &cfg.experimentalBuilds);
         ImGui::Dummy(ImVec2(0.0f, 4.0f * scale_));
-        ImGui::BeginDisabled();
         DrawKeybindRow(cfg, T(S_STAIR_KEY), cfg.stairKey, 19, false, in, true, nullptr, nullptr);
         DrawKeybindRow(cfg, T(S_CONE_KEY), cfg.coneKey, 20, false, in, true, nullptr, nullptr);
         DrawKeybindRow(cfg, T(S_FLOOR_KEY), cfg.floorKey, 21, false, in, true, nullptr, nullptr);
@@ -1636,7 +1603,6 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         if (LabeledSlider("Pump delay after build bind", "##pumpBuildDelay", &pumpBuild, 0, 200, pumpBuildText,
                           kMuted, scale_))
             cfg.pumpBuildDelayMs = std::clamp(pumpBuild, 0, 200);
-        ImGui::EndDisabled();
     });
 
     // 7) Window: Invis state and Invis hotkey. PixelMacro has no open/close animation.

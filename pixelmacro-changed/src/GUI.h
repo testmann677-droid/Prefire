@@ -44,6 +44,7 @@ struct GuiInputs {
     bool hudMode = false;
     int setupStep = 0;   // setup step 0..5 (see kSetup* constants)
     int setupStatus = 0; // 0 = waiting for Enter, 1 = analyzing, 2 = done, 3 = not found
+    bool setupRescan = false; // Rescan opened Setup from F1 / the Rescan button: own 4-page flow
     bool analyzerActive = false;
     int analyzerStatus = 0; // kWc* wall capture phases below
     // Updater and Content tab state.
@@ -279,6 +280,7 @@ private:
     // first frame after a window resize).
     int lastUiState_ = -1;
     float uiFade_ = 0.0f;
+    double uiFadeStart_ = 0.0;
     // Update notice: scroll the list down once when the banner appears.
     bool prevUpdateBanner_ = false;
     bool bannerScrollPending_ = false;

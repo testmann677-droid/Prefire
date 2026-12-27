@@ -202,6 +202,34 @@ void WaitForMessages(DWORD timeoutMs) {
     MsgWaitForMultipleObjects(0, nullptr, FALSE, timeoutMs, QS_ALLINPUT);
 }
 
+// Takes keyboard focus away from the game (or any other app) so Enter,
+// Backspace and other keys in Setup / Rescan / the menu go to PixelMacro and
+// not to the game chat. Windows can block SetForegroundWindow from a
+// background process; attaching to the current foreground thread makes it
+// reliable while our window opens.
+void ForceForeground(HWND hwnd) {
+    if (!hwnd || !IsWindow(hwnd)) return;
+    const HWND foreground = GetForegroundWindow();
+    if (foreground == hwnd) {
+        SetFocus(hwnd);
+        return;
+    }
+    const DWORD fgThread = foreground ? GetWindowThreadProcessId(foreground, nullptr) : 0;
+    const DWORD myThread = GetCurrentThreadId();
+    bool attached = false;
+    if (fgThread != 0 && fgThread != myThread) {
+        attached = AttachThreadInput(myThread, fgThread, TRUE) != FALSE;
+    }
+    ShowWindow(hwnd, SW_SHOWNORMAL);
+    BringWindowToTop(hwnd);
+    SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW);
+    SetForegroundWindow(hwnd);
+    SetActiveWindow(hwnd);
+    SetFocus(hwnd);
+    if (attached) AttachThreadInput(myThread, fgThread, FALSE);
+}
+
 // Releases untouched pages from the working set. Called a few times per
 // minute so idle RAM stays low without touching the private commit.
 void TrimWorkingSet() {
@@ -255,6 +283,9 @@ void ApplyDarkStyle(float scale) {
     col(ImGuiCol_ScrollbarGrabHovered, 0.360f, 0.360f, 0.360f);
     col(ImGuiCol_ScrollbarGrabActive, 0.660f, 0.660f, 0.660f);
     col(ImGuiCol_CheckMark, 0.90f, 0.90f, 0.90f);
+    // Checked checkboxes use this newer ImGui colour. Without this line it is
+    // derived from the default blue dark theme and shows a blue background.
+    col(ImGuiCol_CheckboxSelectedBg, 0.185f, 0.185f, 0.185f);
     col(ImGuiCol_SliderGrab, 0.88f, 0.88f, 0.88f);
     col(ImGuiCol_SliderGrabActive, 0.98f, 0.98f, 0.98f);
     col(ImGuiCol_Button, 0.090f, 0.090f, 0.090f);
@@ -949,8 +980,7 @@ void App::ApplyWindowLayout() {
     resizePending_ = true;
     ApplyWindowRounding();
     ShowWindow(hwnd_, SW_SHOWNORMAL);
-    SetForegroundWindow(hwnd_);
-    SetFocus(hwnd_);
+    ForceForeground(hwnd_);
 }
 
 // Main window corners. On Windows 11 (build 22000+) DWM can round an opaque
@@ -1639,6 +1669,14 @@ void PlayUiSound(int kind) {
     if (idx == 6 && !g_hoverSoundEnabled.load()) return;
     const float volume = static_cast<float>(std::clamp(g_uiSoundVolume.load(), 0, 100)) / 100.0f;
     if (volume <= 0.001f) return;
+    // A fast sweep across menu rows used to restart the 21 ms hover sample
+    // many times per second. PlaySoundW cuts the old sound on every call, so
+    // the result sounded glitchy. Leave a quiet gap between sounds: one hover
+    // tick at most every 55 ms, and no hover tick right after another sound.
+    static unsigned long long s_lastSoundMs = 0;
+    const unsigned long long soundNowMs = GetTickCount64();
+    if (idx == 6 && soundNowMs - s_lastSoundMs < 55) return;
+    s_lastSoundMs = soundNowMs;
     const float baseGain = (idx == 0 || idx == 6) ? 0.55f : 0.80f;
     const float gain = baseGain * volume;
     Bank* bank = nullptr;
@@ -1821,20 +1859,19 @@ bool App::RunAnalyzerScan() {
     if (captured) {
         const RECT roi{cfg_.analyzerBox.left - originX, cfg_.analyzerBox.top - originY,
                        cfg_.analyzerBox.right - originX, cfg_.analyzerBox.bottom - originY};
-        DetectHealthBar(pixels.data(), width, height, stride, result, &roi);
+        DetectHealthBar(pixels.data(), width, height, stride, result, &roi, analyzerStep_ == 0 ? 0 : 1);
     }
 
     if (wasVisible) {
         SetLayeredWindowAttributes(hwnd_, 0, 255, LWA_ALPHA);
         if (!clickThrough_) SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, oldEx);
         if (!hidden_) {
-            SetForegroundWindow(hwnd_);
-            SetFocus(hwnd_);
+            ForceForeground(hwnd_);
         }
     }
 
-    // Step 1 looks for the green health bar pixel; step 2 also accepts the
-    // orange (damaged) bar pixel.
+    // Step 1 looks for the green health bar pixel; step 2 reads the orange
+    // (damaged) bar pixel.
     const bool found = result.found && result.color.set && (analyzerStep_ == 0 ? result.slot == 0 : true);
     if (found) {
         cfg_.target[analyzerStep_ == 0 ? 0 : 1] = result.color;
@@ -1903,10 +1940,13 @@ void App::StartSetupStep(int step) {
         SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
         const int workW = std::max(240, static_cast<int>(work.right - work.left));
         const int workH = std::max(240, static_cast<int>(work.bottom - work.top));
-        // v1.7.24: the Setup scan box is 50 % wider and 150 % taller than
-        // before (520x260 -> 780x650 at 100 % scale), capped to the work area.
-        const int bw = std::min(workW, static_cast<int>(std::lround(780.0 * scale_)));
-        const int bh = std::min(workH, static_cast<int>(std::lround(650.0 * scale_)));
+        // v1.7.25: Setup / Rescan scan box is 900 x 670 on a 1920 x 1080
+        // monitor and scales with the monitor resolution, capped to the work
+        // area.
+        const int screenW = std::max(1, GetSystemMetrics(SM_CXSCREEN));
+        const int screenH = std::max(1, GetSystemMetrics(SM_CYSCREEN));
+        const int bw = std::min(workW, static_cast<int>(std::lround(900.0 * screenW / 1920.0)));
+        const int bh = std::min(workH, static_cast<int>(std::lround(670.0 * screenH / 1080.0)));
         const int cx = static_cast<int>(work.left) + workW / 2;
         const int cy = static_cast<int>(work.top) + workH / 2;
         cfg_.analyzerBox = RECT{cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2};
@@ -1958,18 +1998,18 @@ void App::RunSetupPick() {
     if (captured) {
         const RECT roi{cfg_.analyzerBox.left - originX, cfg_.analyzerBox.top - originY,
                        cfg_.analyzerBox.right - originX, cfg_.analyzerBox.bottom - originY};
-        DetectHealthBar(pixels.data(), width, height, stride, result, &roi);
+        DetectHealthBar(pixels.data(), width, height, stride, result, &roi, setupColor_);
     }
 
     if (wasVisible) {
         SetLayeredWindowAttributes(hwnd_, 0, 255, LWA_ALPHA);
         if (!clickThrough_) SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, oldEx);
         if (!hidden_) {
-            SetForegroundWindow(hwnd_);
+            ForceForeground(hwnd_);
         }
     }
 
-    const bool slotOk = setupColor_ == 0 ? result.slot == 0 : true;
+    const bool slotOk = result.slot == setupColor_;
     const bool found = result.found && result.color.set && slotOk;
     setupFound_[setupColor_] = found;
     if (found) {
@@ -2055,11 +2095,13 @@ void App::UpdateSetup() {
             }
         }
         if (setupStatus_ == 2 && (MsNow() - setupDoneMs_ >= 900 || nextReq)) {
-            if (setupRescan_) {
+            if (setupRescan_ && step == kSetupHalfScan) {
                 // Rescan finished the damaged-wall scan: back to the menu.
                 CloseSetup(false);
                 return;
             }
+            // Rescan runs its own four-page wall scan: full position, full
+            // scan, damaged position, damaged scan.
             StartSetupStep(step == kSetupFullScan ? kSetupHalfPos : kSetupVis);
         }
         return;
@@ -2759,6 +2801,7 @@ void App::Tick() {
     inputs.hudMode = hudMode_;
     inputs.setupStep = setupStep_;
     inputs.setupStatus = setupStatus_;
+    inputs.setupRescan = setupRescan_;
     inputs.analyzerActive = analyzerActive_;
     inputs.analyzerStatus = analyzerStatus_;
 #if !PM_SECRET
