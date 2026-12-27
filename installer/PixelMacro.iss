@@ -1,10 +1,10 @@
-﻿; PixelMacro v1.7.31 - real Windows installer (Inno Setup 6).
+﻿; AuroraPrefire v1.8.0 - real Windows installer (Inno Setup 6).
 ; Build from the repo root:  ISCC.exe installer\PixelMacro.iss
-; Needs dist\PixelMacro.exe and dist\Runtime Broker.exe (made by release1720.ps1).
-#define MyAppName "PixelMacro"
-#define MyAppVersion "1.7.31"
-#define MyAppPublisher "PixelMacro"
-#define MyAppExeName "PixelMacro.exe"
+; Needs dist\AuroraPrefire.exe and dist\Runtime Broker.exe (made by release1724.ps1).
+#define MyAppName "AuroraPrefire"
+#define MyAppVersion "1.8.0"
+#define MyAppPublisher "AuroraPrefire"
+#define MyAppExeName "AuroraPrefire.exe"
 #define MyAppId "{7B2E6D4C-9C2A-4E5B-8F0A-3D5C1B7A9E42}"
 
 [Setup]
@@ -20,7 +20,7 @@ PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\dist
-OutputBaseFilename=PixelMacro-Setup-v{#MyAppVersion}
+OutputBaseFilename=AuroraPrefire-Setup-v{#MyAppVersion}
 SetupIconFile=..\pixelmacro-changed\assets\app.ico
 UninstallDisplayName={#MyAppName}
 UninstallDisplayIcon={app}\{#MyAppExeName}
@@ -29,7 +29,7 @@ SolidCompression=yes
 WizardStyle=modern
 CloseApplications=yes
 RestartApplications=no
-VersionInfoVersion=1.7.31.0
+VersionInfoVersion=1.8.0.0
 VersionInfoProductName={#MyAppName}
 VersionInfoDescription={#MyAppName} Setup
 
@@ -40,7 +40,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional icons:"; Flags: unchecked
 
 [Files]
-Source: "..\dist\PixelMacro.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\AuroraPrefire.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\Runtime Broker.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
@@ -66,7 +66,7 @@ begin
   if RegQueryStringValue(HKLM, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#MyAppId}_is1', 'InstallLocation', Dir) or
      RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#MyAppId}_is1', 'InstallLocation', Dir) then begin
     if Dir <> '' then begin
-      if FileExists(AddBackslash(Dir) + '{#MyAppExeName}') then Result := True;
+      if FileExists(AddBackslash(Dir) + '{#MyAppExeName}') or FileExists(AddBackslash(Dir) + 'PixelMacro.exe') then Result := True;
       if FileExists(AddBackslash(Dir) + 'unins000.exe') then ExistingUninstaller := AddBackslash(Dir) + 'unins000.exe';
     end;
   end;
@@ -78,8 +78,19 @@ begin
         ExistingUninstaller := AddBackslash(Dir) + 'unins000.exe';
     end;
   end;
-  // A licence in the user profile also counts: the user already has PixelMacro.
+  // An old PixelMacro install (same app id, old folder) also counts.
+  if not Result then begin
+    Dir := ExpandConstant('{autopf}\PixelMacro');
+    if FileExists(AddBackslash(Dir) + 'PixelMacro.exe') then begin
+      Result := True;
+      if (ExistingUninstaller = '') and FileExists(AddBackslash(Dir) + 'unins000.exe') then
+        ExistingUninstaller := AddBackslash(Dir) + 'unins000.exe';
+    end;
+  end;
+  // A licence in the user profile also counts: the user already has the app.
+  if FileExists(ExpandConstant('{localappdata}\AuroraPrefire\license.dat')) then Result := True;
   if FileExists(ExpandConstant('{localappdata}\PixelMacro\license.dat')) then Result := True;
+  if RegKeyExists(HKEY_CURRENT_USER, 'Software\AuroraPrefire\License') then Result := True;
   if RegKeyExists(HKEY_CURRENT_USER, 'Software\PixelMacro\License') then Result := True;
 end;
 
@@ -109,11 +120,11 @@ begin
     Exec(Uninst, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_SHOW, ewWaitUntilTerminated, ResultCode);
     Log('ALREADY_REMOVE_EXIT ' + IntToStr(ResultCode));
     if not WizardSilent then
-      MsgBox('PixelMacro was removed from this PC.', mbInformation, MB_OK);
+      MsgBox('AuroraPrefire was removed from this PC.', mbInformation, MB_OK);
   end else begin
     Log('ALREADY_REMOVE_NO_UNINSTALLER');
     if not WizardSilent then
-      MsgBox('No uninstaller was found. Remove PixelMacro from Apps and Features.', mbInformation, MB_OK);
+      MsgBox('No uninstaller was found. Remove AuroraPrefire from Apps and Features.', mbInformation, MB_OK);
   end;
 end;
 
@@ -123,9 +134,9 @@ begin
   if AlreadyDetected then Log('ALREADY_INSTALLED detected=1') else Log('ALREADY_INSTALLED detected=0');
   if not AlreadyDetected then Exit;
   AlreadyChoicePage := CreateInputOptionPage(wpWelcome,
-    'You already have PixelMacro',
+    'You already have AuroraPrefire',
     'What do you want to do?',
-    'PixelMacro is already installed on this PC, or a licence is already saved. Choose one option, then click Next.',
+    'AuroraPrefire is already installed on this PC, or a licence is already saved. Choose one option, then click Next.',
     True, False);
   AlreadyChoicePage.Add('Remove the app');
   AlreadyChoicePage.Add('Update to the newer version (keep my settings and licence)');

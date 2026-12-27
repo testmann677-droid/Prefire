@@ -16,7 +16,7 @@ namespace pm {
 // Fixed macro cooldown required by the specification.
 constexpr int kCooldownMs = 300;
 
-// Defaults taken from the owner's saved settings (pixelmacro/build/settings.ini).
+// Defaults taken from the owner's saved settings (the app build/settings.ini).
 constexpr int kDefaultTolerance = 0;        // Targets/Tolerance=0
 constexpr int kDefaultMissThreshold = 2;    // Scan/MissThreshold=2
 constexpr bool kDefaultMissThresholdOn = false; // Scan/UseMissThreshold=0

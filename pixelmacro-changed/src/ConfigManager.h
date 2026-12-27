@@ -6,9 +6,9 @@
 namespace pm {
 
 // Persists the user settings in the proper per-user Windows place:
-// %APPDATA%\PixelMacro\settings.ini. Nothing is ever written next to the exe
+// %APPDATA%\AuroraPrefire\settings.ini. Nothing is ever written next to the exe
 // (which lives in Program Files for an installed app). If %APPDATA% is not
-// available it falls back to %LOCALAPPDATA%\PixelMacro\settings.ini.
+// available it falls back to %LOCALAPPDATA%\AuroraPrefire\settings.ini.
 // An old settings.ini next to the exe is copied over ONCE, on first start,
 // when no settings file exists in %APPDATA% yet.
 class ConfigManager {
@@ -31,7 +31,7 @@ public:
     static bool MigrateLegacyFile(const std::wstring& legacyPath, const std::wstring& newPath);
 
     // Settings path for an exe folder: the app's own folder (portable run) when
-    // the folder is writable user space, otherwise %APPDATA%\PixelMacro.
+    // the folder is writable user space, otherwise %APPDATA%\AuroraPrefire.
     static std::wstring ResolvePathForExeDirForTests(const std::wstring& exeDir);
 
 private:

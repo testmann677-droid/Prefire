@@ -147,7 +147,7 @@ void TestLicense(Report& report) {
     }
     report.Check("license_key_without_dashes_accepted", License::ValidateKey(noDashes, seconds, plan) && seconds == 1800);
     const std::string noisy =
-        "PixelMacro v1.7.22 licence keys - Ed25519 signed (format PM5)\r\n=== 30 minutes (200 keys) ===\r\n" + spaced +
+        "AuroraPrefire v1.7.22 licence keys - Ed25519 signed (format PM5)\r\n=== 30 minutes (200 keys) ===\r\n" + spaced +
         "next line of the file\r\n";
     std::string extractedKey;
     report.Check("license_key_inside_pasted_text_accepted",
@@ -247,7 +247,7 @@ bool FileExistsForTest(const std::wstring& path) {
     return attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY) == 0;
 }
 }
-// v1.7.20: settings live in %APPDATA%\PixelMacro, never next to the exe, and
+// v1.7.20: settings live in %APPDATA%\AuroraPrefire, never next to the exe, and
 // an old exe-folder settings.ini is copied over exactly once.
 void TestSettingsLocation(Report& report) {
     namespace fs = std::filesystem;
@@ -261,10 +261,10 @@ void TestSettingsLocation(Report& report) {
                  WideToUtf8(defaultPath));
     report.Check("settings_portable_app_folder_path", expectedPath == exeSettings || exeSettings.find(L"settings.ini") != std::wstring::npos,
                  WideToUtf8(exeSettings));
-    const std::wstring pfPath = ConfigManager::ResolvePathForExeDirForTests(L"C:\\Program Files\\PixelMacro");
-    const std::wstring pf86Path = ConfigManager::ResolvePathForExeDirForTests(L"C:\\Program Files (x86)\\PixelMacro");
-    const std::wstring portablePath = ConfigManager::ResolvePathForExeDirForTests(L"C:\\Users\\blud\\PixelMacro");
-    const bool pfOk = pfPath.find(L"PixelMacro\\settings.ini") != std::wstring::npos &&
+    const std::wstring pfPath = ConfigManager::ResolvePathForExeDirForTests(L"C:\\Program Files\\AuroraPrefire");
+    const std::wstring pf86Path = ConfigManager::ResolvePathForExeDirForTests(L"C:\\Program Files (x86)\\AuroraPrefire");
+    const std::wstring portablePath = ConfigManager::ResolvePathForExeDirForTests(L"C:\\Users\\blud\\AuroraPrefire");
+    const bool pfOk = pfPath.find(L"AuroraPrefire\\settings.ini") != std::wstring::npos &&
                       pfPath.find(L"Program Files") == std::wstring::npos &&
                       pfPath.find(L"\\AppData\\") != std::wstring::npos;
     const bool pf86Ok = pf86Path.find(L"Program Files") == std::wstring::npos &&
@@ -272,7 +272,7 @@ void TestSettingsLocation(Report& report) {
     report.Check("settings_program_files_uses_appdata", pfOk && pf86Ok,
                  WideToUtf8(pfPath) + " | " + WideToUtf8(pf86Path));
     report.Check("settings_portable_folder_uses_own_folder",
-                 portablePath == L"C:\\Users\\blud\\PixelMacro\\settings.ini", WideToUtf8(portablePath));
+                 portablePath == L"C:\\Users\\blud\\AuroraPrefire\\settings.ini", WideToUtf8(portablePath));
 
     std::error_code ec;
     wchar_t tempDir[MAX_PATH]{};
@@ -282,7 +282,7 @@ void TestSettingsLocation(Report& report) {
     fs::remove_all(root, ec);
     fs::create_directories(root, ec);
     const std::wstring legacyPath = (root / L"legacy.ini").wstring();
-    const std::wstring newPath = (root / L"roaming" / L"PixelMacro" / L"settings.ini").wstring();
+    const std::wstring newPath = (root / L"roaming" / L"AuroraPrefire" / L"settings.ini").wstring();
     AppConfig oldCfg;
     oldCfg.configured = true;
     oldCfg.setupDone = true;
@@ -978,7 +978,7 @@ void TestSetupStrings(Report& report) {
     report.Check("setup_texts_plain_and_complete",
                  std::string(Tr(Lang::EN, S_REPLAY_SETUP)) == "Setup" &&
                      std::string(Tr(Lang::EN, S_SETUP_REPLAY)) == "Open setup" &&
-                     std::string(Tr(Lang::EN, S_SETUP_INTRO_TITLE)) == "Welcome to PixelMacro" &&
+                     std::string(Tr(Lang::EN, S_SETUP_INTRO_TITLE)) == "Welcome to AuroraPrefire" &&
                      std::string(Tr(Lang::EN, S_SETUP_LANG_TITLE)) == "Choose your language" &&
                      std::string(Tr(Lang::EN, S_SETUP_KEYS_TITLE)) == "Your keybinds" &&
                      std::string(Tr(Lang::EN, S_SETUP_KEYS_BODY)).find("second keybind for placing a building") !=
@@ -1083,7 +1083,7 @@ void TestScanRate(Report& report) {
 }
 
 void TestSetupFade(Report& report) {
-    // PixelMacro has no open/close animations. Only the setup step fade and
+    // AuroraPrefire has no open/close animations. Only the setup step fade and
     // the section collapse use AnimApproach.
     const float half = AnimApproach(0.0f, 1.0f, kSetupStepSeconds * 0.5f, kSetupStepSeconds);
     report.Check("setup_fade_reaches_midpoint_at_half_time", half > 0.45f && half < 0.55f, "value=" + Num(half, 2));
@@ -1099,7 +1099,7 @@ LRESULT CALLBACK InvisTestWndProc(HWND window, UINT message, WPARAM wParam, LPAR
 }
 
 void TestInvis(Report& report) {
-    static const wchar_t* kClass = L"PixelMacroInvisSelfTest";
+    static const wchar_t* kClass = L"AuroraPrefireInvisSelfTest";
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
     wc.lpfnWndProc = InvisTestWndProc;
@@ -1108,7 +1108,7 @@ void TestInvis(Report& report) {
     const bool classOk = RegisterClassExW(&wc) != 0 || GetLastError() == ERROR_CLASS_ALREADY_EXISTS;
     HWND window = nullptr;
     if (classOk) {
-        window = CreateWindowExW(WS_EX_APPWINDOW | WS_EX_TOPMOST, kClass, L"Pixel Macro", WS_POPUP | WS_VISIBLE,
+        window = CreateWindowExW(WS_EX_APPWINDOW | WS_EX_TOPMOST, kClass, L"AuroraPrefire", WS_POPUP | WS_VISIBLE,
                                  120, 100, 580, 700, nullptr, nullptr, wc.hInstance, nullptr);
     }
     if (!window) {
@@ -1153,7 +1153,7 @@ void TestInvis(Report& report) {
                  "rect=" + std::to_string(after.left) + "," + std::to_string(after.top) + " " +
                      std::to_string(after.right - after.left) + "x" + std::to_string(after.bottom - after.top));
     report.Check("invis_restores_visibility_and_title",
-                 IsWindowVisible(window) != FALSE && std::wstring(afterTitle) == L"Pixel Macro");
+                 IsWindowVisible(window) != FALSE && std::wstring(afterTitle) == L"AuroraPrefire");
     report.Check("invis_state_cleared_after_restore", !state.active);
 
     // A second Invis on/off cycle works too (one click or key is enough).
@@ -1176,27 +1176,27 @@ void TestUpdate(Report& report) {
     report.Check("version_normalize_tag", NormalizeVersion("v1.7.3") == "1.7.3");
     const std::string json =
         "{\"tag_name\":\"v1.7.4\",\"assets\":["
-        "{\"name\":\"PixelMacro.exe\",\"browser_download_url\":\"https://example.com/v1.7.4/PixelMacro.exe\"},"
+        "{\"name\":\"AuroraPrefire.exe\",\"browser_download_url\":\"https://example.com/v1.7.4/AuroraPrefire.exe\"},"
         "{\"name\":\"Runtime.Broker.exe\",\"browser_download_url\":\"https://example.com/v1.7.4/Runtime.Broker.exe\"}]}";
     UpdateInfo info;
     report.Check("update_parse_release_json",
                  ParseLatestReleaseJson(json, info) && info.version == "1.7.4" &&
-                     info.exeUrl.find("PixelMacro.exe") != std::string::npos &&
+                     info.exeUrl.find("AuroraPrefire.exe") != std::string::npos &&
                      info.hiddenUrl.find("Runtime.Broker.exe") != std::string::npos,
                  "version=" + info.version);
     UpdateInfo bad;
     report.Check("update_parse_release_no_asset_fails",
                  !ParseLatestReleaseJson("{\"tag_name\":\"v1.7.4\",\"assets\":[]}", bad));
-    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.31",
+    report.Check("update_current_version", std::string(CurrentVersion()) == "1.8.0",
                  std::string("version=") + CurrentVersion());
-    report.Check("update_asset_names", ExeAssetName() == "PixelMacro.exe" && NewExeName() == "PixelMacro.new.exe",
+    report.Check("update_asset_names", ExeAssetName() == "AuroraPrefire.exe" && NewExeName() == "AuroraPrefire.new.exe",
                  ExeAssetName() + " " + NewExeName());
     const std::wstring dl = UpdateDownloadPath("9.9.9");
-    report.Check("update_download_path", dl.find(L"PixelMacro 9.9.9.exe") != std::wstring::npos,
+    report.Check("update_download_path", dl.find(L"AuroraPrefire 9.9.9.exe") != std::wstring::npos,
                  "len=" + std::to_string(dl.size()));
     report.Check("update_hidden_names", HiddenExePath().find(L"Runtime Broker.exe") != std::wstring::npos &&
                                             HiddenNewExePath().find(L"Runtime Broker.new.exe") != std::wstring::npos);
-    report.Check("update_new_exe_path", NewExePath().find(L"PixelMacro.new.exe") != std::wstring::npos);
+    report.Check("update_new_exe_path", NewExePath().find(L"AuroraPrefire.new.exe") != std::wstring::npos);
     // v1.7.21: the app runs as a normal user, so a downloaded update is staged
     // in %LOCALAPPDATA% (writable) and the elevated helper moves it in place.
     const std::wstring stagingNew = NewExePath();
@@ -1442,7 +1442,7 @@ void TestController(Report& report) {
 
 int RunSelfTest(const std::wstring& outputPath) {
     Report report;
-    report.text += "PixelMacro self test\n";
+    report.text += "AuroraPrefire self test\n";
     TestLicense(report);
     TestLicenseRealtime(report);
     TestSettingsLocation(report);
@@ -1472,7 +1472,7 @@ int RunSelfTest(const std::wstring& outputPath) {
 int RunConfigTest(const std::wstring& directory, const std::wstring& outputPath) {
     namespace fs = std::filesystem;
     Report report;
-    report.text += "PixelMacro settings round-trip test (save, then reload as after a restart)\n";
+    report.text += "AuroraPrefire settings round-trip test (save, then reload as after a restart)\n";
 
     std::error_code ec;
     fs::create_directories(fs::path(directory), ec);
@@ -1916,7 +1916,7 @@ int RunConfigTest(const std::wstring& directory, const std::wstring& outputPath)
 int RunBenchmark(const std::wstring& outputPath) {
     using Clock = std::chrono::steady_clock;
     Report report;
-    report.text += "PixelMacro speed benchmark (synthetic frames, measured on this machine)\n";
+    report.text += "AuroraPrefire speed benchmark (synthetic frames, measured on this machine)\n";
 
     timeBeginPeriod(1);
     // Test hooks: synthetic pad input and virtual pad output counting. Set
@@ -2349,7 +2349,7 @@ int RunBenchmark(const std::wstring& outputPath) {
 }
 
 // Installed-app settings proof (--settingstest <file> <tolerance>): saves a
-// real setting through the DEFAULT ConfigManager (so into %APPDATA%\PixelMacro),
+// real setting through the DEFAULT ConfigManager (so into %APPDATA%\AuroraPrefire),
 // reads it back and proves nothing is written next to the exe. Returns the
 // number of failures.
 int RunSettingsStoreTest(const std::wstring& outputPath, int tolerance) {
@@ -2367,7 +2367,7 @@ int RunSettingsStoreTest(const std::wstring& outputPath, int tolerance) {
     const bool loaded = fresh.Load(back);
     report.Check("settings_saved_in_default_appdata_path",
                  saved && loaded && back.tolerance == tolerance &&
-                     path.find(L"PixelMacro\\settings.ini") != std::wstring::npos &&
+                     path.find(L"AuroraPrefire\\settings.ini") != std::wstring::npos &&
                      path.find(L"\\AppData\\") != std::wstring::npos,
                  WideToUtf8(path) + " tolerance=" + std::to_string(back.tolerance));
     report.Check("settings_nothing_written_next_to_exe",
@@ -2430,7 +2430,7 @@ std::string ProcessTokenReport() {
     std::wstring probeDir;
     wchar_t programFiles[MAX_PATH]{};
     if (GetEnvironmentVariableW(L"ProgramFiles", programFiles, static_cast<DWORD>(std::size(programFiles))) > 0) {
-        probeDir = std::wstring(programFiles) + L"\\PixelMacro";
+        probeDir = std::wstring(programFiles) + L"\\AuroraPrefire";
     }
     if (!probeDir.empty() && GetFileAttributesW(probeDir.c_str()) != INVALID_FILE_ATTRIBUTES) {
         const std::wstring probe = probeDir + L"\\pm-write-probe.tmp";

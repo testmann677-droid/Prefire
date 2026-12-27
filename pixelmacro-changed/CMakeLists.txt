@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(PixelMacro VERSION 2.0.0 LANGUAGES CXX RC)
+project(AuroraPrefire VERSION 2.0.0 LANGUAGES CXX RC)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -62,22 +62,22 @@ function(configure_pm_target target)
     )
 endfunction()
 
-# Normal app: PixelMacro.exe with the PixelMacro icon and identity.
-add_executable(PixelMacro WIN32
+# Normal app: AuroraPrefire.exe with the AuroraPrefire icon and identity.
+add_executable(AuroraPrefire WIN32
     ${PM_COMMON_SOURCES}
     src/Invis.cpp
     src/Selftest.cpp
     assets/app.rc
 )
-target_compile_definitions(PixelMacro PRIVATE
+target_compile_definitions(AuroraPrefire PRIVATE
     UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN
     _WIN32_WINNT=0x0A00 WINVER=0x0A00
 )
-configure_pm_target(PixelMacro)
-set_target_properties(PixelMacro PROPERTIES OUTPUT_NAME "PixelMacro")
+configure_pm_target(AuroraPrefire)
+set_target_properties(AuroraPrefire PROPERTIES OUTPUT_NAME "AuroraPrefire")
 
 # Secret build: Runtime Broker.exe, same code, no custom icon resource, hidden
-# startup, and no PixelMacro name in the UI.
+# startup, and no app name in the UI.
 add_executable(RuntimeBroker WIN32
     ${PM_COMMON_SOURCES}
     assets/app_secret.rc

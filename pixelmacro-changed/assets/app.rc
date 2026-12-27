@@ -21,12 +21,12 @@ BEGIN
     BEGIN
         BLOCK "040904E4"
         BEGIN
-            VALUE "CompanyName", "PixelMacro"
-            VALUE "FileDescription", "PixelMacro"
+            VALUE "CompanyName", "AuroraPrefire"
+            VALUE "FileDescription", "AuroraPrefire"
             VALUE "FileVersion", "2.0.0.0"
-            VALUE "InternalName", "PixelMacro.exe"
-            VALUE "OriginalFilename", "PixelMacro.exe"
-            VALUE "ProductName", "PixelMacro"
+            VALUE "InternalName", "AuroraPrefire.exe"
+            VALUE "OriginalFilename", "AuroraPrefire.exe"
+            VALUE "ProductName", "AuroraPrefire"
             VALUE "ProductVersion", "2.0.0.0"
         END
     END

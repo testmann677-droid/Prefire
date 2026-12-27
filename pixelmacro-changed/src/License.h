@@ -36,8 +36,8 @@ struct LicenseStatus {
 // needs the private key. Older PM4 keys (68 bytes) are no longer accepted.
 //
 // The active key itself is stored (never a plaintext-free hash alone) in two
-// tamper-checked places: %LOCALAPPDATA%\PixelMacro\license.dat and
-// HKCU\Software\PixelMacro\License. Both carry an integrity tag and the key
+// tamper-checked places: %LOCALAPPDATA%\AuroraPrefire\license.dat and
+// HKCU\Software\AuroraPrefire\License. Both carry an integrity tag and the key
 // signature is verified again on every load. The clock cannot be rolled back
 // to extend a key because the highest time ever seen is stored and always wins
 // over the system clock.

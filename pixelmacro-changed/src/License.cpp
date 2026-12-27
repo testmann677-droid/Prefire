@@ -475,10 +475,9 @@ void License::Load() {
     tampered_ = false;
     record_ = Record{};
 
-    // Copy 1: %LOCALAPPDATA%\PixelMacro\license.dat ("data" line, "tag" line).
-    Record fileRecord;
-    {
-        const std::wstring path = LicenseFilePath();
+    // Copy 1: %LOCALAPPDATA%\AuroraPrefire\license.dat ("data" line, "tag" line).
+    auto readFile = [](const std::wstring& path) -> Record {
+        Record rec;
         std::ifstream file(path.c_str(), std::ios::binary);
         if (file) {
             std::string data;
@@ -489,15 +488,30 @@ void License::Load() {
                 if (line.rfind("data=", 0) == 0) data = line.substr(5);
                 else if (line.rfind("tag=", 0) == 0) tag = line.substr(4);
             }
-            fileRecord = Parse(data, tag);
+            rec = Parse(data, tag);
+        }
+        return rec;
+    };
+    Record fileRecord = readFile(LicenseFilePath());
+#if !PM_SECRET
+    // Pre-rename copy: %LOCALAPPDATA%\PixelMacro\license.dat. A valid key is
+    // taken over and saved in the new folder on the next heartbeat.
+    if (!fileRecord.present) {
+        wchar_t legacyLocal[MAX_PATH]{};
+        const DWORD legacyLen =
+            GetEnvironmentVariableW(L"LOCALAPPDATA", legacyLocal, static_cast<DWORD>(std::size(legacyLocal)));
+        if (legacyLen > 0 && legacyLen < std::size(legacyLocal)) {
+            const std::wstring legacyPath = (fs::path(legacyLocal) / L"PixelMacro" / L"license.dat").wstring();
+            fileRecord = readFile(legacyPath);
         }
     }
+#endif
 
-    // Copy 2: registry HKCU\Software\PixelMacro\License.
-    Record regRecord;
-    {
+    // Copy 2: registry HKCU\Software\AuroraPrefire\License.
+    auto readReg = [](const wchar_t* subKey) -> Record {
+        Record rec;
         HKEY key = nullptr;
-        if (RegOpenKeyExW(HKEY_CURRENT_USER, kRegSubKey, 0, KEY_READ, &key) == ERROR_SUCCESS) {
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, subKey, 0, KEY_READ, &key) == ERROR_SUCCESS) {
             auto readValue = [&key](const wchar_t* name) -> std::string {
                 wchar_t buffer[1024]{};
                 DWORD type = 0;
@@ -512,9 +526,15 @@ void License::Load() {
             const std::string data = readValue(L"Data");
             const std::string tag = readValue(L"Tag");
             RegCloseKey(key);
-            regRecord = Parse(data, tag);
+            rec = Parse(data, tag);
         }
-    }
+        return rec;
+    };
+    Record regRecord = readReg(kRegSubKey);
+#if !PM_SECRET
+    // Pre-rename registry copy: HKCU\Software\PixelMacro\License.
+    if (!regRecord.present) regRecord = readReg(L"Software\\PixelMacro\\License");
+#endif
 
     const bool anyPresent = fileRecord.present || regRecord.present;
     const bool anyInvalid =

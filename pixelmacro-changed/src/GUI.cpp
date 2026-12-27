@@ -1652,7 +1652,7 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             cfg.pumpBuildDelayMs = std::clamp(pumpBuild, 0, 200);
     });
 
-    // 7) Window: Invis state and Invis hotkey. PixelMacro has no open/close animation.
+    // 7) Window: Invis state and Invis hotkey. The app has no open/close animation.
     DrawSection(sections_[6], "##body_window", T(S_SEC_WINDOW), cfg.secWindow, scale_, [&]() {
         const std::string state = Fmt2(S_INVIS, T(in.invis ? S_ON : S_OFF), KeyName(cfg.hkInvis));
         ImGui::TextColored(kMuted, "%s", state.c_str());

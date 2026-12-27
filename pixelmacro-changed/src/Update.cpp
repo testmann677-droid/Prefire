@@ -91,7 +91,7 @@ __declspec(noinline) std::string DecodeAppName(const unsigned char* data, size_t
 }
 
 const std::string& AppBase() {
-    static const unsigned char enc[] = {10, 8, 16, 10, 26, 48, 229, 232, 224, 246};
+    static const unsigned char enc[] = {27, 20, 26, 0, 4, 28, 212, 249, 247, 255, 201, 213, 203};
     static const std::string value = DecodeAppName(enc, sizeof(enc));
     return value;
 }

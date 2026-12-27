@@ -124,6 +124,26 @@ std::wstring ResolveSettingsInDir(const std::wstring& exeDir) {
     }
     return L"settings.ini";
 }
+#if !PM_SECRET
+// Pre-rename settings file: %APPDATA%\PixelMacro\settings.ini or the local
+// fallback. It is copied once to the new AuroraPrefire folder on first start,
+// so the settings from PixelMacro keep working after the rename.
+std::wstring LegacyBrandSettingsPath() {
+    wchar_t appData[MAX_PATH]{};
+    const DWORD appLen = GetEnvironmentVariableW(L"APPDATA", appData, static_cast<DWORD>(std::size(appData)));
+    if (appLen > 0 && appLen < std::size(appData)) {
+        const std::wstring path = (fs::path(appData) / L"PixelMacro" / L"settings.ini").wstring();
+        if (FileExists(path)) return path;
+    }
+    wchar_t localAppData[MAX_PATH]{};
+    const DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, static_cast<DWORD>(std::size(localAppData)));
+    if (length > 0 && length < std::size(localAppData)) {
+        const std::wstring path = (fs::path(localAppData) / L"PixelMacro" / L"settings.ini").wstring();
+        if (FileExists(path)) return path;
+    }
+    return {};
+}
+#endif
 } // namespace
 
 std::wstring ConfigManager::ResolvePathForExeDirForTests(const std::wstring& exeDir) {
@@ -134,14 +154,14 @@ void ConfigManager::ResolvePath() {
     // v1.7.24: when the app runs from its own writable folder (portable run,
     // including a fresh copy where Setup runs), settings.ini is saved in the
     // app's own folder next to the exe. An installed copy under Program Files
-    // is not writable for the normal user, so it keeps %APPDATA%\PixelMacro.
+    // is not writable for the normal user, so it keeps %APPDATA%\AuroraPrefire.
     const std::wstring exeDir = ExeDirectory();
     if (!exeDir.empty() && !IsProgramFilesLikeDir(exeDir)) {
         dir_ = exeDir;
         path_ = (fs::path(exeDir) / L"settings.ini").wstring();
         return;
     }
-    // Default for installed runs: %APPDATA%\PixelMacro\settings.ini.
+    // Default for installed runs: %APPDATA%\AuroraPrefire\settings.ini.
     wchar_t appData[MAX_PATH]{};
     const DWORD appLen = GetEnvironmentVariableW(L"APPDATA", appData, static_cast<DWORD>(std::size(appData)));
     if (appLen > 0 && appLen < std::size(appData)) {
@@ -193,6 +213,10 @@ bool ConfigManager::Load(AppConfig& cfg) const {
         // One-time migration: values from an old settings.ini that sat next to
         // the exe are copied to %APPDATA% only when the new file is missing.
         MigrateLegacyFile((fs::path(ExeDirectory()) / L"settings.ini").wstring(), path_);
+#if !PM_SECRET
+        const std::wstring legacyBrand = LegacyBrandSettingsPath();
+        if (!legacyBrand.empty()) MigrateLegacyFile(legacyBrand, path_);
+#endif
     }
     if (!FileExists(path_)) return false;
 

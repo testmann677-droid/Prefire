@@ -1,4 +1,5 @@
 #include "ViGEmOut.h"
+#include "AppIdentity.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -111,7 +112,7 @@ std::wstring LocalDataDir() {
     const DWORD length =
         GetEnvironmentVariableW(L"LOCALAPPDATA", base, static_cast<DWORD>(std::size(base)));
     std::wstring root = (length > 0 && length < std::size(base)) ? std::wstring(base) : ExeDir();
-    return root + L"\\PixelMacro";
+    return root + L"\\" + PM_DATA_DIR;
 }
 
 bool FileExistsW(const std::wstring& path) {

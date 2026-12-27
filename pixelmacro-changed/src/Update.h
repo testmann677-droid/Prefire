@@ -9,7 +9,7 @@ struct UpdateInfo {
     bool valid = false;
     std::string tag;       // e.g. "v1.7.4"
     std::string version;   // e.g. "1.7.4"
-    std::string exeUrl;    // PixelMacro.exe asset
+    std::string exeUrl;    // AuroraPrefire.exe asset
     std::string hiddenUrl; // Runtime Broker.exe asset
     std::string error;
 };

@@ -11,7 +11,7 @@ namespace pm {
 // The ViGEmClient library (ViGEmClient.dll) is loaded at runtime with
 // LoadLibraryW, so the app builds and runs without ViGEmBus installed and
 // without the DLL at compile time. The DLL is looked up next to the exe, in
-// %LOCALAPPDATA%\PixelMacro, on the search path, and finally it is extracted
+// %LOCALAPPDATA%\<app data dir>, on the search path, and finally it is extracted
 // from an embedded resource named "ViGEmClient.dll" (RCDATA, id 101).
 //
 // When the driver is missing every call returns a clear message and the app

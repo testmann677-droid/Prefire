@@ -203,7 +203,7 @@ void WaitForMessages(DWORD timeoutMs) {
 }
 
 // Takes keyboard focus away from the game (or any other app) so Enter,
-// Backspace and other keys in Setup / Rescan / the menu go to PixelMacro and
+// Backspace and other keys in Setup / Rescan / the menu go to the app and
 // not to the game chat. Windows can block SetForegroundWindow from a
 // background process; attaching to the current foreground thread makes it
 // reliable while our window opens.
@@ -1529,7 +1529,8 @@ bool ReadWholeFile(const std::filesystem::path& path, std::vector<unsigned char>
 
 // Looks for a WAV whose file name contains `keyword` in the user's sounds
 // folders: %USERPROFILE%\Downloads\sounds, the exe's sounds folder, then
-// %LOCALAPPDATA%\PixelMacro\sounds. Exact names like hover.wav win.
+// %LOCALAPPDATA%\AuroraPrefire\sounds (old PixelMacro folder is read too).
+// Exact names like hover.wav win.
 bool FindUserSound(const wchar_t* keyword, std::vector<unsigned char>& out) {
     std::vector<std::filesystem::path> dirs;
     wchar_t buffer[MAX_PATH]{};
@@ -1541,6 +1542,7 @@ bool FindUserSound(const wchar_t* keyword, std::vector<unsigned char>& out) {
         dirs.push_back(std::filesystem::path(exe).parent_path() / L"sounds");
     }
     if (GetEnvironmentVariableW(L"LOCALAPPDATA", buffer, MAX_PATH) > 0) {
+        dirs.push_back(std::filesystem::path(buffer) / PM_DATA_DIR / L"sounds");
         dirs.push_back(std::filesystem::path(buffer) / L"PixelMacro" / L"sounds");
     }
     for (const auto& dir : dirs) {
