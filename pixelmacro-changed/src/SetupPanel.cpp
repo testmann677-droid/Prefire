@@ -307,7 +307,7 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             const float totalW = labelW + iconW + gap;
             const float startX = pos.x + (size.x - totalW) * 0.5f;
             // The icon centre sits on the middle of the label text.
-            const float textMidY = top + icons::TextMidOffset(labelFs);
+            const float textMidY = top + icons::TextInkMid(label.c_str(), labelFs);
             const ImVec4 textCol = kind == 1 ? kTextBright : kText;
             const ImVec4 iconCol = kind == 1 ? MixCol(kAccent, kTextBright, hov) : MixCol(kMuted, kText, hov);
             if (icon != nullptr && iconLeft) {
@@ -475,7 +475,7 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         const float qx = cx - (chipIconW + 9.0f * scale_ + chipTextW) * 0.5f;
         icons::DrawCentered(dl, icons::kKey, ImVec2(qx + chipIconW * 0.5f, qCy), chipIcon, ColA(kAccent, alpha));
         dl->AddText(font, chipFs,
-                    ImVec2(std::floor(qx + chipIconW + 9.0f * scale_), std::floor(qCy - icons::TextMidOffset(chipFs))),
+                    ImVec2(std::floor(qx + chipIconW + 9.0f * scale_), std::floor(qCy - icons::TextInkMid(chipShown.c_str(), chipFs))),
                     ColA(kTextBright, alpha), chipShown.c_str());
         y = q1.y + 18.0f * scale_;
         const float bodyBottom = DrawCenteredWrapped(dl, font, T(S_SETUP_INTRO_BODY), cx, y, fs * 0.95f,
@@ -685,7 +685,7 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
                 const float iconW = icons::Width(icons::kCircleCheck, iconSize);
                 const float textW = TxtWidth(okText, font, okFs);
                 const float startX = cx - (iconW + 8.0f * scale_ + textW) * 0.5f;
-                const float rowCy = y + icons::TextMidOffset(okFs);
+                const float rowCy = y + icons::TextInkMid(okText.c_str(), okFs);
                 icons::DrawCentered(dl, icons::kCircleCheck, ImVec2(startX + iconW * 0.5f, rowCy), iconSize,
                                     ColA(kGreen, alpha));
                 dl->AddText(font, okFs, ImVec2(std::floor(startX + iconW + 8.0f * scale_), std::floor(y)),

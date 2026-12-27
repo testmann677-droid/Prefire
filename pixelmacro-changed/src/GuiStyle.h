@@ -329,9 +329,10 @@ inline bool ColourWheelButton(const char* id, std::uint8_t& r, std::uint8_t& g, 
     const char* shown = hasValue ? hex : placeholder;
     const ImVec4 textCol = hasValue ? kText : kMuted;
     const float fs = ImGui::GetFontSize();
+    const std::string shownText = ElideText(shown, std::max(1.0f, w - sw - 46.0f * scale));
     dl->AddText(ImVec2(std::floor(s0.x + sw + 10.0f * scale),
-                        std::floor(p.y + rowH * 0.5f - icons::TextMidOffset(fs))),
-                ImGui::GetColorU32(textCol), ElideText(shown, std::max(1.0f, w - sw - 46.0f * scale)).c_str());
+                        std::floor(p.y + rowH * 0.5f - icons::TextInkMid(shownText.c_str(), fs))),
+                ImGui::GetColorU32(textCol), shownText.c_str());
     icons::DrawCentered(dl, icons::kChevronDown, ImVec2(p.x + w - 15.0f * scale, p.y + rowH * 0.5f), 14.0f * scale,
                         ImGui::GetColorU32(kMuted));
     if (enabled) {

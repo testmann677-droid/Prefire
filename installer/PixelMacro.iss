@@ -1,8 +1,8 @@
-﻿; PixelMacro v1.7.30 - real Windows installer (Inno Setup 6).
+﻿; PixelMacro v1.7.31 - real Windows installer (Inno Setup 6).
 ; Build from the repo root:  ISCC.exe installer\PixelMacro.iss
 ; Needs dist\PixelMacro.exe and dist\Runtime Broker.exe (made by release1720.ps1).
 #define MyAppName "PixelMacro"
-#define MyAppVersion "1.7.30"
+#define MyAppVersion "1.7.31"
 #define MyAppPublisher "PixelMacro"
 #define MyAppExeName "PixelMacro.exe"
 #define MyAppId "{7B2E6D4C-9C2A-4E5B-8F0A-3D5C1B7A9E42}"
@@ -29,7 +29,7 @@ SolidCompression=yes
 WizardStyle=modern
 CloseApplications=yes
 RestartApplications=no
-VersionInfoVersion=1.7.30.0
+VersionInfoVersion=1.7.31.0
 VersionInfoProductName={#MyAppName}
 VersionInfoDescription={#MyAppName} Setup
 

@@ -120,19 +120,48 @@ inline float TextMidOffset(float size) {
     return size * 0.60f;
 }
 
+// Ink middle of the visible letters of a UTF-8 text string at `size`,
+// measured from the top of the text line (the `pos.y` passed to AddText).
+// Draw text at `cy - TextInkMid(text, size)` and the middle of its ink sits
+// exactly on `cy`, the same line the icon centre sits on. Capitals, lowercase
+// and descenders are all measured, so the middle of the text is the middle
+// of the icon for every label.
+inline float TextInkMid(const char* text, float size) {
+    ImFont* font = ImGui::GetFont();
+    if (font == nullptr || text == nullptr || text[0] == '\0') return TextMidOffset(size);
+    ImFontBaked* baked = font->GetFontBaked(size);
+    if (baked == nullptr) return TextMidOffset(size);
+    const float scale = baked->Size > 0.0f ? size / baked->Size : 1.0f;
+    float lo = 1e9f, hi = -1e9f;
+    const unsigned char* p = reinterpret_cast<const unsigned char*>(text);
+    while (*p != 0) {
+        unsigned int cp = 0;
+        if (*p < 0x80) { cp = *p; p += 1; }
+        else if ((*p & 0xE0) == 0xC0 && p[1] != 0) { cp = ((*p & 0x1F) << 6) | (p[1] & 0x3F); p += 2; }
+        else if ((*p & 0xF0) == 0xE0 && p[1] != 0 && p[2] != 0) { cp = ((*p & 0x0F) << 12) | ((p[1] & 0x3F) << 6) | (p[2] & 0x3F); p += 3; }
+        else if (p[1] != 0 && p[2] != 0 && p[3] != 0) { cp = ((*p & 0x07) << 18) | ((p[1] & 0x3F) << 12) | ((p[2] & 0x3F) << 6) | (p[3] & 0x3F); p += 4; }
+        else break;
+        if (cp <= 0x20) continue;
+        ImFontGlyph* g = baked->FindGlyphNoFallback(static_cast<ImWchar>(cp));
+        if (g == nullptr || !g->Visible) continue;
+        if (g->Y0 * scale < lo) lo = g->Y0 * scale;
+        if (g->Y1 * scale > hi) hi = g->Y1 * scale;
+    }
+    if (hi <= lo) return TextMidOffset(size);
+    return (lo + hi) * 0.5f;
+}
+
 // Optical centring: a glyph's ink box is not always its visual centre. A
-// diagonal tick reads slightly low-left, a cone reads high-right, arrows read
-// better a touch forward. Values are a small fraction of the icon size.
+// diagonal tick reads slightly low-left, a cone reads high-right. Values are
+// a small fraction of the icon size. Vertical centring is exact (the icon
+// centre sits on the ink middle of the label), so there is no vertical nudge.
 inline void OpticalNudge(const char* icon, float& nx, float& ny) {
-    // The ink box is centred on the line. Only a few glyphs read slightly off
-    // by their visual weight: arrows sit a touch low so they match the text
-    // body, and some glyphs need a tiny horizontal fix.
     nx = 0.0f;
     ny = 0.0f;
     const int cp = FirstCodepoint(icon);
     if (cp == FirstCodepoint(kScan) || cp == FirstCodepoint(kScanLine) || cp == FirstCodepoint(kScanSearch)) { nx = -0.04f; }
-    else if (cp == FirstCodepoint(kArrowRight)) { nx = 0.02f; ny = 0.035f; }
-    else if (cp == FirstCodepoint(kArrowLeft)) { nx = -0.02f; ny = 0.035f; }
+    else if (cp == FirstCodepoint(kArrowRight)) { nx = 0.02f; }
+    else if (cp == FirstCodepoint(kArrowLeft)) { nx = -0.02f; }
     else if (cp == FirstCodepoint(kParty)) { nx = -0.01f; }
     else if (cp == FirstCodepoint(kCheck)) { nx = 0.01f; }
 }

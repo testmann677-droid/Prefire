@@ -42,6 +42,7 @@ bool FastHover(const ImVec2& a, const ImVec2& b) {
 // tick per tab, instantly, and never after the pointer has left.
 void EdgeHoverSound(ImGuiID id, bool hovered) {
     if (id == 0) return;
+    static int s_lastSoundFrame = -1;
     const int frame = ImGui::GetFrameCount();
     HoverState& st = g_hoverWas[id];
     // A widget that was not drawn in the previous frame (a closed tab, a
@@ -51,8 +52,8 @@ void EdgeHoverSound(ImGuiID id, bool hovered) {
     st.hovered = hovered;
     st.frame = frame;
     if (!hovered || was) return;
-    // Every hover edge gets its own tick. The sound mixer overlaps ticks, so a
-    // fast sweep across tabs never skips one and never cuts another sound.
+    if (s_lastSoundFrame == frame) return;
+    s_lastSoundFrame = frame;
     PlayUiSound(6);
 }
 
@@ -182,7 +183,7 @@ void DrawSection(SectionUi& s, const char* bodyId, const char* title, bool& open
                             ColU32(iconCol));
     }
     const std::string titleShown = ElideText(title, std::max(1.0f, rowW - 62.0f * scale));
-    dl->AddText(ImVec2(p.x + 39.0f * scale, std::floor(p.y + rowH * 0.5f - icons::TextMidOffset(fontH))),
+    dl->AddText(ImVec2(p.x + 39.0f * scale, std::floor(p.y + rowH * 0.5f - icons::TextInkMid(titleShown.c_str(), fontH))),
                 ColU32(titleCol), titleShown.c_str());
 
     // Chevron on the right: rotates smoothly from ">" to "v" with the section.
@@ -289,13 +290,13 @@ RowCardResult DrawRowCard(const char* id, const char* label, const char* value, 
     dl->AddRect(p, ImVec2(p.x + rowW, p.y + rowH), ImGui::GetColorU32(res.hovered ? kBorderHi : kBorder),
                 rounding, 0, 1.0f);
     const float fontH = ImGui::GetFontSize();
-    const float textY = p.y + rowH * 0.5f - icons::TextMidOffset(fontH);
     const float pad = 12.0f * scale;
     const float chevPad = chevron ? 14.0f * scale : 0.0f;
     const std::string valueShown = ElideText(value, std::max(0.0f, rowW * 0.58f - pad));
     const float vw = ImGui::CalcTextSize(valueShown.c_str()).x;
     const float valueX = p.x + rowW - pad - chevPad - vw;
     const std::string labelShown = ElideText(label, std::max(0.0f, valueX - (p.x + pad) - 10.0f * scale));
+    const float textY = p.y + rowH * 0.5f - icons::TextInkMid(labelShown.c_str(), fontH);
     dl->AddText(ImVec2(p.x + pad, textY), ImGui::GetColorU32(kText), labelShown.c_str());
     dl->AddText(ImVec2(valueX, textY), ImGui::GetColorU32(valueColor), valueShown.c_str());
     if (chevron) {
@@ -451,9 +452,9 @@ bool GUI::AnimButton(const char* id, const char* label, const char* icon, const 
         icons::DrawLeft(dl, icon, x, cy, iconSize, ColU32(iconCol, alpha));
         x += leadW;
     }
-    // Draw the text so the middle of its letters sits on `cy`, the icon line.
-    dl->AddText(font, fs, ImVec2(std::floor(x), std::floor(cy - icons::TextMidOffset(fs))), ColU32(text, alpha),
-                shown.c_str());
+    // Draw the text so the middle of its ink sits on `cy`, the icon line.
+    dl->AddText(font, fs, ImVec2(std::floor(x), std::floor(cy - icons::TextInkMid(shown.c_str(), fs))),
+                ColU32(text, alpha), shown.c_str());
     if (trailingIcon) {
         icons::DrawLeft(dl, trailingIcon, x + tw + gap, cy, iconSize, ColU32(iconCol, alpha));
     }
@@ -770,7 +771,7 @@ void GUI::DrawKeybindRow(AppConfig& cfg, const char* label, UINT& key, int slot,
     const float keyX = p.x + avail - btnW - gap - keyW;
     const float iconW = (icon != nullptr) ? 24.0f * scale_ : 0.0f; // icon column only when an icon is given
     const std::string labelShown = ElideText(label, std::max(0.0f, keyX - p.x - gap - iconW));
-    const float textY = p.y + rowH * 0.5f - icons::TextMidOffset(ImGui::GetFontSize());
+    const float textY = p.y + rowH * 0.5f - icons::TextInkMid(labelShown.c_str(), ImGui::GetFontSize());
     ImDrawList* dl = ImGui::GetWindowDrawList();
     if (icon != nullptr) {
         icons::DrawLeft(dl, icon, p.x + 2.0f * scale_, p.y + rowH * 0.5f, 16.0f * scale_,
