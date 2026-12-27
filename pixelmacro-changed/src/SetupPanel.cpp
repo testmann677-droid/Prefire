@@ -111,8 +111,9 @@ const ImVec4 kInk(0.045f, 0.075f, 0.055f, 1.0f);
 // Setup card. Every step is its own message:
 //  congratulations, language, device and keys, build two walls (picture 1),
 //  put the red box on the full wall (picture 2), scan, damaged wall
-//  (picture 3), scan, all set. Enter (pad: down arrow) moves on and scans.
-//  One "Skip setup" link sits at the top right; there are no other buttons.
+//  (picture 3), scan, all set. Every step has Back, Redo and Next (Finish on
+//  the last step) at the bottom; Enter, Backspace and R do the same. One
+//  "Skip setup" link sits at the top right.
 void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     PollRecorder(cfg, in);
     images_.Ensure();
@@ -221,47 +222,41 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         }
     }
 
+    // Footer on every step: Back on the left, Redo in the centre, Next (or
+    // Finish on the last step) on the right. Enter/Backspace/R do the same.
+    const float btnH = 36.0f * scale_;
+    const float footerY = winPos.y + h - pad - btnH;
     const float contentTop = barY + barH + 16.0f * scale_;
-    const float hintH = 32.0f * scale_;
-    const float hintY = winPos.y + h - pad - hintH;
-    const float contentBottom = hintY - 12.0f * scale_;
+    const float contentBottom = footerY - 12.0f * scale_;
     const float contentH = std::max(40.0f * scale_, contentBottom - contentTop);
     const float slide = (1.0f - ease) * 12.0f * scale_;
     const float cx = innerX + innerW * 0.5f;
-
-    // Footer hint: a soft pill with a leading icon. Enter continues; on a
-    // failed scan R scans again.
     {
-        const char* hintIcon = nullptr;
-        std::string hint;
-        if (SetupIsScanStep(step)) {
-            if (in.setupStatus == 3) {
-                hint = T(S_SETUP_RESCAN_KEY);
-                hintIcon = icons::kReset;
-            }
-        } else if (step != kSetupDone) {
-            hint = T(cfg.setupDevice == 1 ? S_SETUP_NEXT_PAD : S_SETUP_NEXT_KB);
-            hintIcon = cfg.setupDevice == 1 ? icons::kGamepad : icons::kEnter;
+        const float backW = 104.0f * scale_;
+        const float redoW = 104.0f * scale_;
+        const float nextW = 140.0f * scale_;
+        bool hov = false;
+        ImGui::SetCursorScreenPos(ImVec2(innerX, footerY));
+        if (AnimButton("##setup_back", T(S_SETUP_BACK), icons::kArrowLeft, nullptr, ImVec2(backW, btnH), 0, dt,
+                       step == kSetupIntro, nullptr, &hov)) {
+            out.setupBack = true;
         }
-        if (!hint.empty()) {
-            const float iconSize = 15.0f * scale_;
-            const float textFs = fs * 0.93f;
-            const std::string shown = CutText(hint, innerW - 64.0f * scale_, font, textFs);
-            const float tw = TxtWidth(shown, font, textFs);
-            const float iw = icons::Measure(hintIcon, iconSize).x;
-            const float pillW = std::min(innerW, iw + 7.0f * scale_ + tw + 32.0f * scale_);
-            const float px = cx - pillW * 0.5f;
-            dl->AddRectFilled(ImVec2(px, hintY), ImVec2(px + pillW, hintY + hintH), ColA(kSurfaceHi, 1.0f),
-                              hintH * 0.5f);
-            dl->AddRect(ImVec2(px, hintY), ImVec2(px + pillW, hintY + hintH), ColA(kBorder, 1.0f), hintH * 0.5f,
-                        0, 1.0f);
-            const float contentW = iw + 7.0f * scale_ + tw;
-            const float sx = cx - contentW * 0.5f;
-            const float cy = hintY + hintH * 0.5f;
-            icons::DrawCentered(dl, hintIcon, ImVec2(sx + iw * 0.5f, cy), iconSize, ColA(kAccent, 1.0f));
-            dl->AddText(font, textFs, ImVec2(std::floor(sx + iw + 7.0f * scale_), std::floor(cy - textFs * 0.55f)),
-                        ColA(kMuted, 1.0f), shown.c_str());
+        if (hov) buttonHovered = true;
+        ImGui::SetCursorScreenPos(ImVec2(cx - redoW * 0.5f, footerY));
+        hov = false;
+        if (AnimButton("##setup_redo", T(S_SETUP_REDO), icons::kReset, nullptr, ImVec2(redoW, btnH), 0, dt, false,
+                       nullptr, &hov)) {
+            out.setupRedo = true;
         }
+        if (hov) buttonHovered = true;
+        ImGui::SetCursorScreenPos(ImVec2(innerX + innerW - nextW, footerY));
+        hov = false;
+        if (AnimButton("##setup_next", step == kSetupDone ? T(S_SETUP_FINISH) : T(S_SETUP_NEXT), nullptr,
+                       icons::kArrowRight, ImVec2(nextW, btnH), 1, dt, false, nullptr, &hov)) {
+            out.setupNext = true;
+        }
+        if (hov) buttonHovered = true;
+        ImGui::SetCursorScreenPos(innerStart);
     }
 
     const float titleFs = baseFs * 1.42f;

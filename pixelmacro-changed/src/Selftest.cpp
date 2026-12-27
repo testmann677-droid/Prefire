@@ -642,6 +642,68 @@ void TestEmbeddedSounds(Report& report) {
                  kEmbeddedClickWavSize != kEmbeddedHoverWavSize &&
                      std::memcmp(kEmbeddedClickWav, kEmbeddedHoverWav,
                                  std::min(kEmbeddedClickWavSize, kEmbeddedHoverWavSize)) != 0);
+    // Level and tail check: both embedded WAVs are 16-bit mono PCM. The peak
+    // must be moderate, the last sample must be exact silence and the last
+    // 5 ms must already be quiet, so no sound ends with a click, pop or spike.
+    struct WavStats {
+        bool ok = false;
+        int peak = 0;
+        int last = 0;
+        int tailPeak = 0;
+        unsigned int frames = 0;
+        unsigned int nonZero = 0;
+    };
+    auto wavStats = [](const unsigned char* data, unsigned int size) {
+        WavStats st;
+        if (data == nullptr || size < 44u) return st;
+        if (std::memcmp(data, "RIFF", 4) != 0 || std::memcmp(data + 8, "WAVE", 4) != 0) return st;
+        for (unsigned int pos = 12; pos + 8 <= size;) {
+            const unsigned int chunk = static_cast<unsigned int>(data[pos + 4]) |
+                                       (static_cast<unsigned int>(data[pos + 5]) << 8) |
+                                       (static_cast<unsigned int>(data[pos + 6]) << 16) |
+                                       (static_cast<unsigned int>(data[pos + 7]) << 24);
+            if (std::memcmp(data + pos, "data", 4) == 0) {
+                const unsigned int bytes = std::min(chunk, size - pos - 8);
+                const unsigned int frames = bytes / 2u;
+                if (frames == 0) return st;
+                auto sample = [&](unsigned int i) {
+                    const int v = static_cast<int>(data[pos + 8 + i * 2]) |
+                                  (static_cast<int>(data[pos + 9 + i * 2]) << 8);
+                    return v >= 32768 ? v - 65536 : v;
+                };
+                for (unsigned int i = 0; i < frames; ++i) {
+                    const int s = sample(i);
+                    const int a = s < 0 ? -s : s;
+                    if (a > st.peak) st.peak = a;
+                    if (a > 0) ++st.nonZero;
+                }
+                st.last = sample(frames - 1);
+                const unsigned int tailStart = frames > 221u ? frames - 221u : 0u;
+                for (unsigned int i = tailStart; i < frames; ++i) {
+                    const int s = sample(i);
+                    const int a = s < 0 ? -s : s;
+                    if (a > st.tailPeak) st.tailPeak = a;
+                }
+                st.frames = frames;
+                st.ok = true;
+                return st;
+            }
+            pos += 8 + chunk + (chunk & 1u);
+        }
+        return st;
+    };
+    const WavStats click = wavStats(kEmbeddedClickWav, kEmbeddedClickWavSize);
+    const WavStats hover = wavStats(kEmbeddedHoverWav, kEmbeddedHoverWavSize);
+    report.Check("sounds_click_ends_silent", click.ok && click.last == 0 && click.tailPeak <= 300,
+                 "last=" + std::to_string(click.last) + " tail5ms_peak=" + std::to_string(click.tailPeak));
+    report.Check("sounds_hover_ends_silent", hover.ok && hover.last == 0 && hover.tailPeak <= 300,
+                 "last=" + std::to_string(hover.last) + " tail5ms_peak=" + std::to_string(hover.tailPeak));
+    report.Check("sounds_click_level_sane", click.peak >= 3000 && click.peak <= 12000,
+                 "peak=" + std::to_string(click.peak) + "/32767 frames=" + std::to_string(click.frames));
+    report.Check("sounds_hover_level_sane", hover.peak >= 500 && hover.peak <= click.peak && hover.peak <= 12000,
+                 "peak=" + std::to_string(hover.peak) + "/32767 frames=" + std::to_string(hover.frames));
+    report.Check("sounds_hover_exists_and_has_audio", hover.ok && hover.frames >= 400 && hover.nonZero >= 100,
+                 "frames=" + std::to_string(hover.frames) + " nonZero=" + std::to_string(hover.nonZero));
 }
 
 void TestSetupStrings(Report& report) {
@@ -884,7 +946,7 @@ void TestUpdate(Report& report) {
     UpdateInfo bad;
     report.Check("update_parse_release_no_asset_fails",
                  !ParseLatestReleaseJson("{\"tag_name\":\"v1.7.4\",\"assets\":[]}", bad));
-    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.18",
+    report.Check("update_current_version", std::string(CurrentVersion()) == "1.7.19",
                  std::string("version=") + CurrentVersion());
     report.Check("update_asset_names", ExeAssetName() == "PixelMacro.exe" && NewExeName() == "PixelMacro.new.exe",
                  ExeAssetName() + " " + NewExeName());

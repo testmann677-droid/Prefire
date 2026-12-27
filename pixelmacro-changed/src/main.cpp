@@ -374,6 +374,10 @@ private:
     long long setupDoneMs_ = 0;     // time the scan result or the done card showed
     bool setupEnterPrev_ = false; // Enter key edge for the setup scan
     bool setupRPrev_ = false;     // R key edge for a rescan
+    bool setupBackPrev_ = false;  // Backspace edge to go one setup step back
+    bool reqSetupNext_ = false;   // footer Next / Finish button clicked
+    bool reqSetupBack_ = false;   // footer Back button clicked
+    bool reqSetupRedo_ = false;   // footer Redo button clicked
     UINT setupPadMask_ = 0;       // pad buttons seen in the last setup tick
     bool analyzerActive_ = false;
     int analyzerStep_ = 0;   // 0 = full health, 1 = damaged
@@ -1782,6 +1786,8 @@ void App::StartSetupStep(int step) {
     setupStartMs_ = MsNow();
     setupEnterPrev_ = (GetAsyncKeyState(VK_RETURN) & 0x8000) != 0;
     setupRPrev_ = (GetAsyncKeyState('R') & 0x8000) != 0;
+    setupBackPrev_ = (GetAsyncKeyState(VK_BACK) & 0x8000) != 0;
+    reqSetupNext_ = reqSetupBack_ = reqSetupRedo_ = false;
     setupPadMask_ = PadMask();
     if (setupStep_ == kSetupFullPos) {
         RECT work{};
@@ -1859,9 +1865,12 @@ void App::RunSetupPick() {
 void App::UpdateSetup() {
     if (!setupActive_) return;
     if (setupStep_ < 0 || setupStep_ >= kSetupSteps) return;
-    // Enter (down arrow on a pad) moves on and starts a scan; R scans again.
+    // Enter / Next moves on and starts a scan; R / Redo restarts the current
+    // step; Backspace / Back returns to the previous step. The footer buttons
+    // set the request flags through ApplyGuiOutputs.
     const bool enterDown = (GetAsyncKeyState(VK_RETURN) & 0x8000) != 0;
     const bool rDown = (GetAsyncKeyState('R') & 0x8000) != 0;
+    const bool backDown = (GetAsyncKeyState(VK_BACK) & 0x8000) != 0;
     const UINT padNow = PadMask();
     const bool padDownPressed = ((padNow & ~setupPadMask_) & PadBit(PadButton::DpadDown)) != 0;
     setupPadMask_ = padNow;
@@ -1869,17 +1878,38 @@ void App::UpdateSetup() {
     setupEnterPrev_ = enterDown;
     const bool rPressed = rDown && !setupRPrev_;
     setupRPrev_ = rDown;
+    const bool backPressed = backDown && !setupBackPrev_;
+    setupBackPrev_ = backDown;
+
+    const bool nextReq = enterPressed || reqSetupNext_;
+    const bool redoReq = rPressed || reqSetupRedo_;
+    const bool backReq = backPressed || reqSetupBack_;
+    reqSetupNext_ = false;
+    reqSetupBack_ = false;
+    reqSetupRedo_ = false;
 
     const int step = setupStep_;
+    if (backReq) {
+        if (step > kSetupIntro) {
+            PlayUiSound(0);
+            StartSetupStep(step - 1);
+        }
+        return;
+    }
+    if (redoReq) {
+        // Redo restarts the current step exactly as it was first shown.
+        PlayUiSound(0);
+        StartSetupStep(step);
+        return;
+    }
     if (step == kSetupDone) {
-        // "All set!" card closes itself after a short moment.
-        if (setupDoneMs_ == 0) setupDoneMs_ = MsNow();
-        if (MsNow() - setupDoneMs_ >= 1300) CloseSetup(true);
+        // "All set!" card stays until Next (Finish), Redo or Back.
+        if (nextReq) CloseSetup(true);
         return;
     }
     if (SetupIsScanStep(step)) {
         if (setupStatus_ == 0 || setupStatus_ == 3) {
-            if (enterPressed || rPressed) StartSetupDetect();
+            if (nextReq) StartSetupDetect();
             return;
         }
         if (setupPickQueued_) {
@@ -1896,13 +1926,13 @@ void App::UpdateSetup() {
                 PlayUiSound(4);
             }
         }
-        if (setupStatus_ == 2 && MsNow() - setupDoneMs_ >= 900) {
+        if (setupStatus_ == 2 && (MsNow() - setupDoneMs_ >= 900 || nextReq)) {
             StartSetupStep(step == kSetupFullScan ? kSetupHalfPos : kSetupDone);
         }
         return;
     }
-    // Intro, language, device and the picture / position pages: Enter moves on.
-    if (enterPressed) {
+    // Intro, language, device and the picture / position pages: Next moves on.
+    if (nextReq) {
         PlayUiSound(1);
         StartSetupStep(step + 1);
     }
@@ -2260,6 +2290,11 @@ void App::ApplyGuiOutputs(const GuiOutputs& outputs) {
         hotkeys_ = HotkeyManager::RegisterAll(hwnd_, cfg_);
         hotkeysCfg_ = cfg_;
         UpdateScanBox();
+    }
+    if (setupActive_) {
+        if (outputs.setupNext) reqSetupNext_ = true;
+        if (outputs.setupBack) reqSetupBack_ = true;
+        if (outputs.setupRedo) reqSetupRedo_ = true;
     }
     if (outputs.setupClick) PlayUiSound(0);
     if (outputs.setupSkip) CloseSetup(false);
