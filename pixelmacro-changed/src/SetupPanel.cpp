@@ -103,6 +103,24 @@ float DrawCenteredWrapped(ImDrawList* dl, ImFont* font, const std::string& text,
     return curY;
 }
 
+// Shows a key in its readable 6-groups-per-line layout for the sign-out page.
+std::string WrapKeyLines(const std::string& canonical) {
+    std::string out;
+    int group = 0;
+    for (size_t i = 0; i < canonical.size();) {
+        size_t end = canonical.find('-', i);
+        if (end == std::string::npos) end = canonical.size();
+        if (group > 0) {
+            if (group % 6 == 0) out.push_back('\n');
+            else out.push_back('-');
+        }
+        out += canonical.substr(i, end - i);
+        ++group;
+        i = end < canonical.size() ? end + 1 : canonical.size();
+    }
+    return out;
+}
+
 const ImVec4 kGreen(0.46f, 0.84f, 0.55f, 1.0f);
 const ImVec4 kAmber(0.98f, 0.74f, 0.40f, 1.0f);
 const ImVec4 kInk(0.045f, 0.075f, 0.055f, 1.0f);
@@ -177,6 +195,8 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         setupShownStep_ = step;
         setupStepStart_ = now;
         setupBar_ = 0.0f;
+        signOutOpen_ = false;
+        signOutCopied_ = false;
     }
     const float appearRaw =
         static_cast<float>(std::clamp((now - setupStepStart_) / 0.34, 0.0, 1.0));
@@ -192,7 +212,7 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         dl->AddText(font, titleFs, ImVec2(std::floor(innerX + 2.0f * scale_), std::floor(topY + (headerH - titleFs) * 0.5f)),
                     ColA(kTextBright, 1.0f), title.c_str());
 
-        const std::string skipLabel = T(rescan ? S_CLOSE : S_SETUP_SKIP);
+        const std::string skipLabel = std::string(T(rescan ? S_CLOSE : S_SETUP_SKIP)) + (rescan ? "" : " (F7)");
         const std::string skipShown = CutText(skipLabel, innerW * 0.36f, font, fs);
         const float skipTextW = TxtWidth(skipShown, font, fs);
         // Width the shared button needs: padding, leading icon + gap, label.
@@ -237,9 +257,12 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     }
 
     // Footer: Back on the left, Next (Finish on the last step) on the right.
-    // Redo sits in the centre only on the last scan step.
+    // Redo sits in the centre only on the last scan step. The key hints sit
+    // below their buttons, so the footer reserves room for them.
     const float btnH = 36.0f * scale_;
-    const float footerY = winPos.y + h - pad - btnH;
+    const float hintFs = fs * 0.82f;
+    const float hintH = hintFs + 7.0f * scale_;
+    const float footerY = winPos.y + h - pad - btnH - hintH;
     const float contentTop = barY + barH + 16.0f * scale_;
     const float contentBottom = footerY - 12.0f * scale_;
     const float contentH = std::max(40.0f * scale_, contentBottom - contentTop);
@@ -274,19 +297,19 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             out.setupNext = true;
         }
         if (hov) buttonHovered = true;
-        // Key hints: "(Enter)" sits left of Next and "(Backspace)" sits right
-        // of Back, in the free centre gap.
+        // Key hints: "(Enter)" sits centred under Next and "(Backspace)"
+        // sits centred under Back, on the hint line below the buttons.
         {
-            const float hintFs = fs * 0.82f;
-            const float hintY = footerY + (btnH - hintFs) * 0.5f;
+            const float hintY = footerY + btnH + 3.0f * scale_;
             const std::string enterHint = "(Enter)";
             const float enterW = TxtWidth(enterHint, font, hintFs);
             dl->AddText(font, hintFs,
-                        ImVec2(std::floor(innerX + innerW - nextW - 8.0f * scale_ - enterW), std::floor(hintY)),
+                        ImVec2(std::floor(innerX + innerW - nextW + (nextW - enterW) * 0.5f), std::floor(hintY)),
                         ColA(kMuted, alpha), enterHint.c_str());
             const std::string backHint = "(Backspace)";
+            const float backHintW = TxtWidth(backHint, font, hintFs);
             dl->AddText(font, hintFs,
-                        ImVec2(std::floor(innerX + backW + 8.0f * scale_), std::floor(hintY)),
+                        ImVec2(std::floor(innerX + (backW - backHintW) * 0.5f), std::floor(hintY)),
                         ColA(kMuted, alpha), backHint.c_str());
         }
         ImGui::SetCursorScreenPos(innerStart);
@@ -313,6 +336,74 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     ImGui::PushStyleVar(ImGuiStyleVar_Alpha, alpha);
 
     if (step == kSetupIntro) {
+        const std::string fullKey = (in.licenseKey != nullptr) ? in.licenseKey : "";
+        if (signOutOpen_ && !fullKey.empty()) {
+            // Sign-out page: show the full key, warn that it is gone when it is
+            // not saved, then copy it or sign out to the key entry page.
+            float y = contentTop + slide + 4.0f * scale_;
+            const std::string sTitle = CutText(T(S_SIGN_OUT_TITLE), innerW, font, titleFs);
+            const float stw = TxtWidth(sTitle, font, titleFs);
+            dl->AddText(font, titleFs, ImVec2(std::floor(cx - stw * 0.5f), std::floor(y)), ColA(kTextBright, alpha),
+                        sTitle.c_str());
+            y += titleFs + 8.0f * scale_;
+            y = DrawCenteredWrapped(dl, font, T(S_SIGN_OUT_WARN), cx, y, fs * 0.95f, ColA(kAmber, alpha),
+                                    innerW * 0.92f);
+            y += 8.0f * scale_;
+            const std::string wrapped = WrapKeyLines(fullKey);
+            const float keyFs = baseFs * 0.90f;
+            const float keyLineH = keyFs * 1.42f;
+            int lines = 1;
+            for (char c : wrapped) if (c == '\n') ++lines;
+            const float boxPad = 11.0f * scale_;
+            const float boxH = keyLineH * static_cast<float>(lines) + boxPad * 2.0f;
+            const ImVec2 k0(innerX, y);
+            const ImVec2 k1(innerX + innerW, y + boxH);
+            dl->AddRectFilled(k0, k1, ColA(ImVec4(0.075f, 0.075f, 0.075f, 1.0f), alpha), 10.0f * scale_);
+            dl->AddRect(k0, k1, ColA(kBorder, alpha), 10.0f * scale_, 0, 1.0f);
+            float ky = y + boxPad;
+            size_t pos = 0;
+            while (pos <= wrapped.size()) {
+                const size_t nl = wrapped.find('\n', pos);
+                const std::string line = wrapped.substr(pos, nl == std::string::npos ? std::string::npos : nl - pos);
+                if (!line.empty()) {
+                    const float lw = TxtWidth(line, font, keyFs);
+                    dl->AddText(font, keyFs, ImVec2(std::floor(cx - lw * 0.5f), std::floor(ky)),
+                                ColA(kTextBright, alpha), line.c_str());
+                }
+                ky += keyLineH;
+                if (nl == std::string::npos) break;
+                pos = nl + 1;
+            }
+            y = k1.y + 12.0f * scale_;
+            const float gap = 10.0f * scale_;
+            const float sBtnW = std::max(1.0f, (innerW - gap) * 0.5f);
+            const float sBtnH = 34.0f * scale_;
+            ImGui::SetCursorScreenPos(ImVec2(innerX, y));
+            bool hov = false;
+            if (AnimButton("##copykey", T(S_COPY_KEY), icons::kKey, nullptr, ImVec2(sBtnW, sBtnH), 1, dt, false,
+                           nullptr, &hov)) {
+                ImGui::SetClipboardText(fullKey.c_str());
+                signOutCopied_ = true;
+                PlayUiSound(3);
+            }
+            if (hov) buttonHovered = true;
+            ImGui::SetCursorScreenPos(ImVec2(innerX + sBtnW + gap, y));
+            hov = false;
+            if (AnimButton("##signout", T(S_SIGN_OUT), nullptr, nullptr, ImVec2(sBtnW, sBtnH), 0, dt, false, nullptr,
+                           &hov)) {
+                signOutOpen_ = false;
+                signOutCopied_ = false;
+                out.requestSignOut = true;
+            }
+            if (hov) buttonHovered = true;
+            if (signOutCopied_) {
+                const std::string copied = T(S_KEY_COPIED);
+                const float cw = TxtWidth(copied, font, fs * 0.92f);
+                dl->AddText(font, fs * 0.92f, ImVec2(std::floor(cx - cw * 0.5f), std::floor(y + sBtnH + 6.0f * scale_)),
+                            ColA(kGreen, alpha), copied.c_str());
+            }
+            ImGui::SetCursorScreenPos(innerStart);
+        } else {
         // Centred hero: accent circle with a party icon, title, body, key chip.
         const float baseCy = contentTop + slide + contentH * 0.36f;
         const float r = 38.0f * scale_;
@@ -358,9 +449,24 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         dl->AddText(font, chipFs, ImVec2(std::floor(qx + chipIconW + 9.0f * scale_), std::floor(qCy - chipFs * 0.55f)),
                     ColA(kTextBright, alpha), chipShown.c_str());
         y = q1.y + 18.0f * scale_;
-        DrawCenteredWrapped(dl, font, T(S_SETUP_INTRO_BODY), cx, y, fs * 0.95f, ColA(kMuted, alpha),
-                            innerW * 0.9f);
+        const float bodyBottom = DrawCenteredWrapped(dl, font, T(S_SETUP_INTRO_BODY), cx, y, fs * 0.95f,
+                                                     ColA(kMuted, alpha), innerW * 0.9f);
+        if (!fullKey.empty()) {
+            const float sBtnW = std::min(innerW, 250.0f * scale_);
+            const float sBtnH = 30.0f * scale_;
+            const float btnY = std::min(bodyBottom + 6.0f * scale_, contentBottom - sBtnH);
+            ImGui::SetCursorScreenPos(ImVec2(cx - sBtnW * 0.5f, btnY));
+            bool hov = false;
+            if (AnimButton("##signoutopen", T(S_COPY_SIGN_OUT), icons::kKey, nullptr, ImVec2(sBtnW, sBtnH), 2, dt,
+                           false, nullptr, &hov)) {
+                signOutOpen_ = true;
+                signOutCopied_ = false;
+                PlayUiSound(0);
+            }
+            if (hov) buttonHovered = true;
+        }
         ImGui::SetCursorScreenPos(innerStart);
+        }
     } else if (step == kSetupLanguage) {
         drawPageTitle(S_SETUP_LANG_TITLE, S_SETUP_LANG_TITLE, false);
         const float gap = 10.0f * scale_;

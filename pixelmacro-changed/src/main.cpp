@@ -68,7 +68,7 @@ constexpr float kMenuHeight = 720.0f;
 constexpr float kGateWidth = 480.0f;
 constexpr float kGateHeight = 430.0f;
 constexpr float kSetupWidth = 560.0f;
-constexpr float kSetupHeight = 620.0f;
+constexpr float kSetupHeight = 664.0f;
 constexpr float kAnalyzerWidth = 460.0f;
 constexpr float kAnalyzerHeight = 300.0f;
 // How long "Analyzing..." stays visible before the result shows (about 1 s).
@@ -407,6 +407,7 @@ private:
     bool setupEnterPrev_ = false; // Enter key edge for the setup scan
     bool setupRPrev_ = false;     // R key edge for a rescan
     bool setupBackPrev_ = false;  // Backspace edge to go one setup step back
+    bool setupF7Prev_ = false;    // F7 edge to skip setup
     bool reqSetupNext_ = false;   // footer Next / Finish button clicked
     bool reqSetupBack_ = false;   // footer Back button clicked
     bool reqSetupRedo_ = false;   // footer Redo button clicked
@@ -1217,6 +1218,7 @@ void App::TickGate() {
         if (license_.Activate(outputs.activationKey, errorCode)) {
             gateMessage_.clear();
             gui_.ResetGate();
+            PlayUiSound(7); // happy all-done jingle when a key is pasted
             StartFeatures();
         } else {
             gateMessage_ = errorCode == "empty" ? T(S_ERR_EMPTY_KEY) : T(S_ERR_INVALID_KEY);
@@ -1632,7 +1634,8 @@ void ReloadUserSounds() {
 
 // UI sounds: short, soft chimes built into the app (no external file).
 // 0 tap/click, 1 next (two-note), 2 scan blip, 3 success (C-E-G), 4 soft
-// not-found, 5 finish (C-E-G-C), 6 soft hover. The click (0) and hover (6)
+// not-found, 5 finish (C-E-G-C), 6 soft hover, 7 all-done jingle
+// ("dadadada du da"). The click (0) and hover (6)
 // play the user's own WAV files when present; otherwise these built-in tones
 // play. Every note starts and ends at exactly zero: no click, no static.
 // Mono 16-bit PCM at 44.1 kHz. Volume is baked in per buffer; a small pool
@@ -1657,26 +1660,34 @@ void PlayUiSound(int kind) {
     static const Note n5[] = {{523.25, 0.0, 150.0, 0.22}, {659.25, 120.0, 160.0, 0.22}, {783.99, 240.0, 180.0, 0.22},
                               {1046.5, 360.0, 320.0, 0.22}};
     static const Note n6[] = {{830.61, 0.0, 36.0, 0.10}};
-    static const SoundDef defs[7] = {{n0, 1, 70},  {n1, 2, 260}, {n2, 2, 160}, {n3, 3, 390},
-                                     {n4, 2, 310}, {n5, 4, 700}, {n6, 1, 52}};
+    // All-done jingle: "da da da da, du daa".
+    static const Note n7[] = {{659.25, 0.0, 78.0, 0.22},
+                              {659.25, 95.0, 78.0, 0.22},
+                              {659.25, 190.0, 78.0, 0.22},
+                              {659.25, 285.0, 78.0, 0.22},
+                              {880.0, 385.0, 250.0, 0.24},
+                              {783.99, 640.0, 360.0, 0.24}};
+    static const SoundDef defs[8] = {{n0, 1, 70},  {n1, 2, 260}, {n2, 2, 160}, {n3, 3, 390},
+                                     {n4, 2, 310}, {n5, 4, 700}, {n6, 1, 52}, {n7, 6, 1000}};
     struct Bank {
         float gain = -1.0f;
         unsigned long long lastUsed = 0;
-        std::vector<unsigned char> wav[7];
+        std::vector<unsigned char> wav[8];
     };
     static std::vector<std::unique_ptr<Bank>> banks;
-    const int idx = std::clamp(kind, 0, 6);
+    const int idx = std::clamp(kind, 0, 7);
     if (idx == 6 && !g_hoverSoundEnabled.load()) return;
     const float volume = static_cast<float>(std::clamp(g_uiSoundVolume.load(), 0, 100)) / 100.0f;
     if (volume <= 0.001f) return;
-    // A fast sweep across menu rows used to restart the 21 ms hover sample
-    // many times per second. PlaySoundW cuts the old sound on every call, so
-    // the result sounded glitchy. Leave a quiet gap between sounds: one hover
-    // tick at most every 55 ms, and no hover tick right after another sound.
-    static unsigned long long s_lastSoundMs = 0;
+    // Hover ticks only need a short gap (18 ms): each row edge gets its own
+    // clean tick while sweeping, and hover is no longer blocked by other
+    // sounds, so it never skips. Clicks and jingles are never throttled.
+    static unsigned long long s_lastHoverMs = 0;
     const unsigned long long soundNowMs = GetTickCount64();
-    if (idx == 6 && soundNowMs - s_lastSoundMs < 55) return;
-    s_lastSoundMs = soundNowMs;
+    if (idx == 6) {
+        if (soundNowMs - s_lastHoverMs < 18) return;
+        s_lastHoverMs = soundNowMs;
+    }
     const float baseGain = (idx == 0 || idx == 6) ? 0.55f : 0.80f;
     const float gain = baseGain * volume;
     Bank* bank = nullptr;
@@ -1685,7 +1696,7 @@ void PlayUiSound(int kind) {
         auto fresh = std::make_unique<Bank>();
         fresh->gain = gain;
         const int rate = 44100;
-        for (int k = 0; k < 7; ++k) {
+        for (int k = 0; k < 8; ++k) {
             std::vector<unsigned char>& out = fresh->wav[k];
             // The owner sounds are embedded in the exe (fetched from GitHub at
             // build time), so the app does not depend on files in Downloads.
@@ -1933,6 +1944,7 @@ void App::StartSetupStep(int step) {
     setupEnterPrev_ = (GetAsyncKeyState(VK_RETURN) & 0x8000) != 0;
     setupRPrev_ = (GetAsyncKeyState('R') & 0x8000) != 0;
     setupBackPrev_ = (GetAsyncKeyState(VK_BACK) & 0x8000) != 0;
+    setupF7Prev_ = (GetAsyncKeyState(VK_F7) & 0x8000) != 0;
     reqSetupNext_ = reqSetupBack_ = reqSetupRedo_ = false;
     setupPadMask_ = PadMask();
     if (setupStep_ == kSetupFullPos) {
@@ -2032,6 +2044,7 @@ void App::UpdateSetup() {
     const bool enterDown = (GetAsyncKeyState(VK_RETURN) & 0x8000) != 0;
     const bool rDown = (GetAsyncKeyState('R') & 0x8000) != 0;
     const bool backDown = (GetAsyncKeyState(VK_BACK) & 0x8000) != 0;
+    const bool f7Down = (GetAsyncKeyState(VK_F7) & 0x8000) != 0;
     const UINT padNow = PadMask();
     const bool padDownPressed = ((padNow & ~setupPadMask_) & PadBit(PadButton::DpadDown)) != 0;
     setupPadMask_ = padNow;
@@ -2041,6 +2054,15 @@ void App::UpdateSetup() {
     setupRPrev_ = rDown;
     const bool backPressed = backDown && !setupBackPrev_;
     setupBackPrev_ = backDown;
+    const bool f7Pressed = f7Down && !setupF7Prev_;
+    setupF7Prev_ = f7Down;
+
+    // F7 skips setup at once (all steps, including Rescan).
+    if (f7Pressed) {
+        PlayUiSound(0);
+        CloseSetup(false);
+        return;
+    }
 
     const bool nextReq = enterPressed || reqSetupNext_;
     const bool redoReq = rPressed || reqSetupRedo_;
@@ -2091,7 +2113,7 @@ void App::UpdateSetup() {
             setupStatus_ = found ? 2 : 3;
             if (found) {
                 setupDoneMs_ = MsNow();
-                PlayUiSound(step == kSetupFullScan ? 3 : 5);
+                PlayUiSound(3);
             } else {
                 PlayUiSound(4);
             }
@@ -2099,9 +2121,13 @@ void App::UpdateSetup() {
         if (setupStatus_ == 2 && (MsNow() - setupDoneMs_ >= 900 || nextReq)) {
             if (setupRescan_ && step == kSetupHalfScan) {
                 // Rescan finished the damaged-wall scan: back to the menu.
+                PlayUiSound(7);
                 CloseSetup(false);
                 return;
             }
+            // All walls are set up after the damaged-wall scan: play the
+            // all-done jingle ("dadadada du da").
+            if (step == kSetupHalfScan) PlayUiSound(7);
             // Rescan runs its own four-page wall scan: full position, full
             // scan, damaged position, damaged scan.
             StartSetupStep(step == kSetupFullScan ? kSetupHalfPos : kSetupVis);
@@ -2220,7 +2246,8 @@ void App::ProcessHotkeys() {
         SaveConfig(false);
     }
     if (requestToggle_.exchange(false)) ToggleEnabled();
-    if (requestBox_.exchange(false)) ToggleScanBox();
+    // In Setup, F7 skips setup instead of toggling the scan box.
+    if (requestBox_.exchange(false) && !setupActive_) ToggleScanBox();
     if (requestAutoPick_.exchange(false)) {
         TriggerAnalyzer();
         return;
@@ -2486,6 +2513,14 @@ void App::ApplyGuiOutputs(const GuiOutputs& outputs) {
         SaveConfig(false);
     }
     if (outputs.setupSkip) CloseSetup(false);
+    if (outputs.requestSignOut) {
+        // Leave Setup, forget the stored key and go back to the key page.
+        CloseSetup(false);
+        license_.SignOut();
+        LockForLicense();
+        gateMessage_.clear();
+        return;
+    }
     if (outputs.pickColorSlot >= 0) {
         OpenColorPicker(outputs.pickColorSlot);
     }
@@ -2791,6 +2826,7 @@ void App::Tick() {
     }
 
     const LicenseStatus licenseStatus = license_.Status();
+    const std::string activeKey = license_.ActiveKey();
     GuiInputs inputs;
     inputs.hwnd = hwnd_;
     inputs.scale = scale_;
@@ -2800,6 +2836,7 @@ void App::Tick() {
     inputs.configPath = configPathUtf8_.c_str();
     inputs.notice = notice_.c_str();
     inputs.licensePlan = licenseStatus.plan.c_str();
+    inputs.licenseKey = activeKey.c_str();
     inputs.licenseSeconds = licenseStatus.lifetime ? -1.0 : licenseStatus.secondsLeft;
     inputs.setupActive = setupActive_;
     inputs.invis = invis_;

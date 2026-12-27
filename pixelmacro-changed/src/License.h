@@ -53,6 +53,10 @@ public:
     void Heartbeat();
     // Persists the final time when the app closes.
     void Shutdown();
+    // Removes the stored key (file and registry) and locks the app again.
+    void SignOut();
+    // Full canonical key of the active licence (empty when none).
+    std::string ActiveKey() const;
 
     // Pure helpers (also used by the self test).
     static bool ValidateKey(const std::string& raw, int& seconds, std::string& plan);

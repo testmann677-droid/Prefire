@@ -683,6 +683,27 @@ void License::Shutdown() {
     Store(record_);
 }
 
+void License::SignOut() {
+    haveRecord_ = false;
+    record_ = Record{};
+    tampered_ = false;
+    loaded_ = true;
+    lastPersist_ = 0;
+    // Remove both stored copies so the app opens on the key page again.
+    DeleteFileW(LicenseFilePath().c_str());
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, kRegSubKey, 0, KEY_SET_VALUE, &key) == ERROR_SUCCESS) {
+        RegDeleteValueW(key, L"Data");
+        RegDeleteValueW(key, L"Tag");
+        RegCloseKey(key);
+    }
+}
+
+std::string License::ActiveKey() const {
+    if (!haveRecord_ || !record_.valid) return std::string();
+    return record_.key;
+}
+
 // Headless proof used by the release workflow: every key in the list file must
 // pass ValidateKey with the plan named in its section header, and the same key
 // with one changed character must fail. Returns the number of failures.

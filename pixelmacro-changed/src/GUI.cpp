@@ -24,7 +24,11 @@ using namespace gui;
 // late, after the pointer had already left the tab. Exact testing keeps sound
 // and animation on the widget under the pointer right now.
 ImVec2 g_prevMouse(-1.0e9f, -1.0e9f);
-std::unordered_map<unsigned int, bool> g_hoverWas;
+struct HoverState {
+    bool hovered = false;
+    int frame = -1;
+};
+std::unordered_map<unsigned int, HoverState> g_hoverWas;
 
 bool FastHover(const ImVec2& a, const ImVec2& b) {
     if (ImGui::GetStyle().Alpha < 0.5f) return false;
@@ -39,12 +43,15 @@ bool FastHover(const ImVec2& a, const ImVec2& b) {
 void EdgeHoverSound(ImGuiID id, bool hovered) {
     if (id == 0) return;
     static int s_lastSoundFrame = -1;
-    auto it = g_hoverWas.find(id);
-    const bool was = it != g_hoverWas.end() && it->second;
-    if (hovered) g_hoverWas[id] = true;
-    else if (it != g_hoverWas.end()) it->second = false;
-    if (!hovered || was) return;
     const int frame = ImGui::GetFrameCount();
+    HoverState& st = g_hoverWas[id];
+    // A widget that was not drawn in the previous frame (a closed tab, a
+    // hidden row) starts fresh, so opening a tab under the pointer plays its
+    // hover tick cleanly instead of staying stuck "already hovered".
+    const bool was = st.hovered && st.frame >= frame - 1;
+    st.hovered = hovered;
+    st.frame = frame;
+    if (!hovered || was) return;
     if (s_lastSoundFrame == frame) return;
     s_lastSoundFrame = frame;
     PlayUiSound(6);
@@ -53,8 +60,8 @@ void EdgeHoverSound(ImGuiID id, bool hovered) {
 void HoverSoundHere() { EdgeHoverSound(ImGui::GetItemID(), ImGui::IsItemHovered()); }
 
 constexpr float kKeybindRowH = 34.0f; // logical pixels (taller rows)
-constexpr float kSectionAnimSeconds = 0.0f; // tabs open instantly
-constexpr float kSectionScrollSeconds = 0.0f; // and scroll instantly: no delay/freeze on open
+constexpr float kSectionAnimSeconds = 0.15f;  // smooth tab open/close
+constexpr float kSectionScrollSeconds = 0.18f; // smooth scroll with the open tab
 
 // Rounded, collapsible section. Height is measured once per language with an
 // invisible pass, then the body child slides open/closed to that height.
@@ -141,10 +148,10 @@ void DrawSection(SectionUi& s, const char* bodyId, const char* title, bool& open
     if (clicked) {
         open = !open;
         s.scrollPending = open;
-        // Tabs open and close instantly: no slide delay.
-        s.anim = open ? 1.0f : 0.0f;
+        s.scrollStart = ImGui::GetTime();
+        // Start a fresh tween from the current shown height.
         s.animFrom = s.anim;
-        s.animTo = s.anim;
+        s.animTo = open ? 1.0f : 0.0f;
         s.animStart = ImGui::GetTime();
         PlayUiSound(0);
     }
@@ -170,7 +177,9 @@ void DrawSection(SectionUi& s, const char* bodyId, const char* title, bool& open
     const char* const icon = SectionIcon(SectionIconKind(bodyId));
     const ImVec4 iconCol = open ? kAccent : MixCol(kMuted, kText, s.hover);
     if (icon != nullptr) {
-        icons::DrawCentered(dl, icon, ImVec2(p.x + 21.0f * scale, p.y + rowH * 0.5f + 5.0f * scale), 16.0f * scale,
+        // Exact ink-box centre on the row's middle line, the same line the
+        // title text is centred on.
+        icons::DrawCentered(dl, icon, ImVec2(p.x + 21.0f * scale, p.y + rowH * 0.5f), 16.0f * scale,
                             ColU32(iconCol));
     }
     const std::string titleShown = ElideText(title, std::max(1.0f, rowW - 62.0f * scale));
@@ -248,6 +257,8 @@ void DrawSection(SectionUi& s, const char* bodyId, const char* title, bool& open
     } else {
         s.scrollPending = false;
     }
+    // Full height of this row plus its open body, used for the scroll target.
+    s.totalH = rowH + (s.height > 0.0f ? 6.0f * scale + (s.height + padY * 2.0f) : 0.0f) * s.anim;
 }
 
 struct RowCardResult {
@@ -1259,7 +1270,10 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarRounding, 3.0f * scale_);
     ImGui::BeginChild("##menu_scroll", ImVec2(0.0f, scrollH), ImGuiChildFlags_None, ImGuiWindowFlags_None);
     // Wheel input cancels the smooth scroll that follows a section opening.
-    if (listScrollAnim_ && ImGui::GetIO().MouseWheel != 0.0f) listScrollAnim_ = false;
+    if (ImGui::GetIO().MouseWheel != 0.0f) {
+        listScrollAnim_ = false;
+        for (SectionUi& section : sections_) section.scrollPending = false;
+    }
     if (listScrollAnim_) {
         if (kSectionScrollSeconds <= 0.0f) {
             // Instant jump: no animated scroll, so opening a tab never stutters.
@@ -1812,31 +1826,37 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
 
     ImGui::Dummy(ImVec2(0.0f, 8.0f * scale_));
     listContentH_ = std::max(0.0f, ImGui::GetCursorPosY() - spacingY);
-    // A section that was just opened scrolls itself to the top of the list
-    // while it is still expanding: one smooth tween that follows the growing
-    // content height until the section is fully open.
-    for (SectionUi& section : sections_) {
-        if (!section.initialized || !section.scrollPending) continue;
-        if (!section.lastOpen) {
-            section.scrollPending = false;
-            continue;
-        }
-        const float maxScroll = std::max(0.0f, ImGui::GetScrollMaxY());
-        const float target = std::clamp(section.headerContentY - 4.0f * scale_, 0.0f, maxScroll);
-        if (listScrollAnim_) {
-            listScrollTo_ = target;
-        } else {
-            const float cur = ImGui::GetScrollY();
-            if (std::fabs(target - cur) > 1.0f) {
-                listScrollFrom_ = cur;
-                listScrollTo_ = target;
-                listScrollStart_ = ImGui::GetTime();
-                listScrollAnim_ = true;
-            } else if (section.anim >= 0.999f) {
+    // A section that was just opened scrolls the list with it while it grows:
+    // the scroll target uses this frame's content height (not last frame's),
+    // so the whole opened section is visible as soon as it is open.
+    {
+        const float viewH = ImGui::GetWindowHeight();
+        const float freshMax = std::max(0.0f, listContentH_ - viewH);
+        for (SectionUi& section : sections_) {
+            if (!section.initialized || !section.scrollPending) continue;
+            if (!section.lastOpen) {
                 section.scrollPending = false;
+                continue;
             }
+            const float topTarget = std::clamp(section.headerContentY - 4.0f * scale_, 0.0f, freshMax);
+            // If the section fits in the list, top target shows all of it; if
+            // it sits near the bottom, freshMax scrolls just enough to show
+            // its bottom edge as well.
+            const float target = topTarget;
+            if (listScrollAnim_) {
+                listScrollTo_ = target;
+            } else {
+                const float cur = ImGui::GetScrollY();
+                if (std::fabs(target - cur) > 1.0f) {
+                    listScrollFrom_ = cur;
+                    listScrollTo_ = target;
+                    listScrollStart_ = ImGui::GetTime();
+                    listScrollAnim_ = true;
+                }
+            }
+            const double elapsed = ImGui::GetTime() - section.scrollStart;
+            if (!listScrollAnim_ && elapsed > 0.35 && section.anim >= 0.999f) section.scrollPending = false;
         }
-        if (!listScrollAnim_ && section.anim >= 0.999f) section.scrollPending = false;
     }
     // Update notice: scroll the list down once so the user sees it.
     if (bannerScrollPending_) {

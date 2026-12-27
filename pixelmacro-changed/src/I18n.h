@@ -302,6 +302,13 @@ enum Str : int {
     // v1.7.24: own Setup step for the visibility choice
     S_VIS_BODY,
     S_EXPERIMENTAL_DISABLED,
+    // v1.7.27: copy key and sign out
+    S_COPY_SIGN_OUT,
+    S_SIGN_OUT_TITLE,
+    S_SIGN_OUT_WARN,
+    S_COPY_KEY,
+    S_KEY_COPIED,
+    S_SIGN_OUT,
     S_COUNT
 };
 

@@ -25,6 +25,8 @@ struct SectionUi {
     bool initialized = false;
     bool lastOpen = false;
     bool scrollPending = false; // opened by click: scroll the list to it once fully open
+    double scrollStart = 0.0;   // time the section was opened
+    float totalH = 0.0f;        // header + open body height, for the scroll target
     float headerContentY = 0.0f; // header Y in the list's content space
     std::string title; // translated section title (drawn in the sticky header)
 };
@@ -38,6 +40,7 @@ struct GuiInputs {
     const char* configPath = "";
     const char* notice = "";
     const char* licensePlan = "";
+    const char* licenseKey = ""; // full active key, shown in the sign-out page
     double licenseSeconds = -1.0; // negative means lifetime
     bool setupActive = false;
     bool invis = false;
@@ -136,7 +139,8 @@ inline bool SetupIsPositionStep(int step) { return step == kSetupFullPos || step
 inline bool SetupShowsBox(int step) { return SetupIsPositionStep(step) || SetupIsScanStep(step); }
 
 // Short built-in UI sounds (defined in main.cpp): 0 tap/click, 1 next ding,
-// 2 scan blip, 3 success ding, 4 not found, 5 finish jingle, 6 soft hover.
+// 2 scan blip, 3 success ding, 4 not found, 5 finish jingle, 6 soft hover,
+// 7 all-done jingle ("dadadada du da").
 // The click and hover sounds use the user's own files when present (see
 // %USERPROFILE%\Downloads\sounds). The volume is a percentage copied from the
 // settings (Settings section slider).
@@ -152,6 +156,7 @@ struct GuiOutputs {
     bool toggleHudLock = false;
     bool requestExit = false;
     bool activate = false;
+    bool requestSignOut = false;
     bool requestReset = false;
     bool setupNext = false;
     bool setupSkip = false;
@@ -268,6 +273,8 @@ private:
     double setupLastTime_ = 0.0;
     // One shared smooth scroll for the section list: every section opens with
     // the same scroll timing, and only the section just opened asks for it.
+    bool signOutOpen_ = false;
+    bool signOutCopied_ = false;
     bool listScrollAnim_ = false;
     float listScrollFrom_ = 0.0f;
     float listScrollTo_ = 0.0f;

@@ -303,6 +303,12 @@ const char* kEn[] = {
     "System tray",
     "You can change this later in the Window tab.",
     "Experimental mode is off in this version.",
+    "Copy my key and sign out",
+    "Save your key first",
+    "Save this key now. If you sign out without saving it, the key is gone.",
+    "Copy key",
+    "Key copied.",
+    "Sign out",
 };
 
 const char* kFr[] = {
@@ -596,6 +602,12 @@ const char* kFr[] = {
     "Zone de notification",
     "Vous pouvez changer ceci plus tard dans l'onglet Fenêtre.",
     "Le mode expérimental est désactivé dans cette version.",
+    "Copier ma clé et me déconnecter",
+    "Enregistrez d'abord votre clé",
+    "Enregistrez cette clé maintenant. Si vous vous déconnectez sans l'enregistrer, la clé est perdue.",
+    "Copier la clé",
+    "Clé copiée.",
+    "Se déconnecter",
 };
 
 const char* kDe[] = {
@@ -889,6 +901,12 @@ const char* kDe[] = {
     "System-Tray",
     "Du kannst das später im Reiter Fenster ändern.",
     "Der Experimentalmodus ist in dieser Version ausgeschaltet.",
+    "Schlüssel kopieren und abmelden",
+    "Speichere zuerst deinen Schlüssel",
+    "Speichere diesen Schlüssel jetzt. Wenn du dich ohne Speichern abmeldest, ist der Schlüssel weg.",
+    "Schlüssel kopieren",
+    "Schlüssel kopiert.",
+    "Abmelden",
 };
 
 const char* kRu[] = {
@@ -1182,6 +1200,12 @@ const char* kRu[] = {
     "Системный трей",
     "Это можно изменить позже во вкладке «Окно».",
     "Экспериментальный режим отключён в этой версии.",
+    "Скопировать ключ и выйти",
+    "Сначала сохраните ключ",
+    "Сохраните этот ключ сейчас. Если выйти без сохранения, ключ пропадёт.",
+    "Копировать ключ",
+    "Ключ скопирован.",
+    "Выйти",
 };
 
 template <typename T, size_t N>
