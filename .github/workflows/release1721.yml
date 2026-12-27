@@ -1,0 +1,84 @@
+name: Release 1.7.21
+
+on:
+  workflow_dispatch:
+    inputs:
+      page:
+        description: direct zip URL of the staging zip
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 55
+    env:
+      GH_TOKEN: ${{ github.token }}
+      KEYS_TOKEN: ${{ secrets.KEYS_REPO_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download and extract staging
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          try {
+            $zipOut = Join-Path (Get-Location) 'stage.zip'
+            $url = "${{ inputs.page }}"
+            Write-Host ('STAGE_URL ' + $url)
+            Invoke-WebRequest -Uri $url -OutFile $zipOut -UseBasicParsing -TimeoutSec 120
+            $len = (Get-Item -LiteralPath $zipOut).Length
+            Write-Host ('STAGE_ZIP_BYTES ' + $len)
+            if ($len -lt 10000) { throw ('Staging zip too small: ' + $len) }
+            Expand-Archive -Path $zipOut -DestinationPath . -Force
+            if (-not (Test-Path 'tools/release1721.ps1')) { throw 'Staging zip did not contain the release script' }
+            if (-not (Test-Path 'tools/capture1721.ps1')) { throw 'Staging zip did not contain the capture script' }
+            if (-not (Test-Path 'tools/perf1721.ps1')) { throw 'Staging zip did not contain the RAM check script' }
+            if (-not (Test-Path 'installer/PixelMacro.iss')) { throw 'Staging zip did not contain the installer script' }
+            if (-not (Test-Path 'keys/PixelMacro-Keys-v1.7.20.txt')) { throw 'Staging zip did not contain the key list' }
+            Write-Host 'STAGE_APPLIED OK'
+          } catch {
+            $msg = 'STAGE_ERROR ' + $_.Exception.Message
+            Write-Host $msg
+            @($msg) | Set-Content -LiteralPath stage-failure.txt -Encoding UTF8
+            git config user.name 'PixelMacro release bot'
+            git config user.email 'release-bot@users.noreply.github.com'
+            git checkout -b releaselog 2>$null
+            git add stage-failure.txt
+            git commit -m 'staging failure log' 2>$null
+            git push -f origin HEAD:refs/heads/releaselog 2>$null
+            exit 1
+          }
+      - name: Run release 1.7.21
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          try {
+            ./tools/release1721.ps1 *>&1 | Tee-Object -FilePath release.log
+            if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) { throw ("release script exit code " + $LASTEXITCODE) }
+          } catch {
+            $msg = 'RELEASE_ERROR ' + $_.Exception.Message
+            Write-Host $msg
+            @($msg) + @(Get-Content release.log -Tail 80 -ErrorAction SilentlyContinue) | Set-Content -LiteralPath release-failure.txt -Encoding UTF8
+            git config user.name 'PixelMacro release bot'
+            git config user.email 'release-bot@users.noreply.github.com'
+            git checkout -b releaselog 2>$null
+            $diagSrc = Join-Path $env:RUNNER_TEMP 'pm-shots-v1721'
+            if (Test-Path -LiteralPath $diagSrc) {
+              New-Item -ItemType Directory -Force -Path diag | Out-Null
+              Get-ChildItem -LiteralPath $diagSrc -Recurse -File | Where-Object { $_.Extension -eq '.png' -or $_.Name -eq 'MANIFEST.txt' } | ForEach-Object {
+                Copy-Item -LiteralPath $_.FullName -Destination (Join-Path (Join-Path (Get-Location) 'diag') $_.Name) -Force -ErrorAction SilentlyContinue
+              }
+            }
+            if (Test-Path -LiteralPath 'dist\sounds\sounds-analysis.txt') { Copy-Item -LiteralPath 'dist\sounds\sounds-analysis.txt' -Destination 'dist-sounds-analysis.txt' -Force }
+            git add release-failure.txt 2>$null
+            git add diag 2>$null
+            git add dist-sounds-analysis.txt 2>$null
+            git commit -m 'release failure log' 2>$null
+            git push -f origin HEAD:refs/heads/releaselog 2>$null
+            exit 1
+          }
