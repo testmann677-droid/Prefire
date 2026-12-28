@@ -1,0 +1,32 @@
+name: Upload v1.8.3 screenshots
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download zip, update sums, upload
+        run: |
+          set -e
+          REPO="${{ github.repository }}"
+          TAG="v1.8.3"
+          ZIP="AuroraPrefire-v1.8.3-screenshots.zip"
+          cp "shots-183/$ZIP" "$ZIP"
+          SIZE=$(stat -c%s "$ZIP")
+          HASH=$(sha256sum "$ZIP" | awk '{print $1}')
+          echo "ZIP_SIZE=$SIZE"
+          echo "ZIP_SHA256=$HASH"
+          curl -fsSL -o sums_old.txt "https://github.com/$REPO/releases/download/$TAG/SHA256SUMS.txt"
+          tr -d '\r' < sums_old.txt | grep -v 'AuroraPrefire-v1.8.3-screenshots.zip$' > SHA256SUMS.txt || true
+          printf '%s  %s\n' "$HASH" "$ZIP" >> SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$TAG" "$ZIP" SHA256SUMS.txt --clobber --repo "$REPO"
+          gh release view "$TAG" --repo "$REPO" --json assets
