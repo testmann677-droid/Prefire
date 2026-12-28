@@ -1,0 +1,18 @@
+﻿AuroraPrefire v1.8.5 - real Windows screenshots (GitHub runner)
+Runner: https://github.com/testmann677-droid/Prefire run 52342825623
+Desktop: 1024x768
+
+Files:
+01-setup-step01-intro.png  34330 bytes
+02-setup-step02-language.png  22785 bytes
+03-setup-step03-display.png  27190 bytes
+04-setup-step04-keybinds.png  46073 bytes
+05-setup-step05-visibility.png  25312 bytes
+06-setup-step06-build-two-walls.png  220506 bytes
+07-setup-step07-full-wall-position.png  265076 bytes
+08-setup-step08-full-wall-scan.png  24778 bytes
+09-setup-step09-damaged-wall-position.png  304436 bytes
+10-setup-step10-damaged-wall-scan.png  24812 bytes
+11-setup-step11-done.png  22166 bytes
+12-main-menu.png  30276 bytes
+13-main-menu-tabs.png  29273 bytes
