@@ -455,6 +455,8 @@ private:
     std::chrono::steady_clock::time_point uiActiveUntil_{};
     std::chrono::steady_clock::time_point uiWarmUntil_{};
     DWORD lastInputTick_ = 0;
+    POINT lastHudCursor_{};
+    bool haveHudCursor_ = false;
     unsigned long long framesRendered_ = 0;
 
     License license_;
@@ -2613,8 +2615,12 @@ void App::UpdateEngineConfig() {
 // The scan box follows the DrawBox switch and Invis only. F3 (hide window)
 // leaves the scan box on screen so the macro can run with a clean desktop.
 void App::UpdateScanBox() {
-    const bool setupBox = setupActive_ && SetupShowsBox(setupStep_) && !invis_ && !locked_;
-    const bool analyzerOn = analyzerActive_ && !invis_ && !locked_;
+    // v1.8.8: the capture box is hidden for the whole scan ("Analyzing...").
+    // Before, the box came back a few milliseconds after the scan started, so
+    // the screenshot contained the red box over the health bar and the picked
+    // colour was wrong. SetupBoxVisible returns false while the scan runs.
+    const bool setupBox = setupActive_ && SetupBoxVisible(setupStep_, setupStatus_) && !invis_ && !locked_;
+    const bool analyzerOn = analyzerActive_ && !AnalyzerIsAnalyzing(analyzerStatus_) && !invis_ && !locked_;
     const bool show = !setupActive_ && !analyzerActive_ && cfg_.drawBox && !invis_ && !locked_;
     if (show) {
         boxOverlay_.SetVisible(true);
@@ -2846,34 +2852,57 @@ void App::Tick() {
 
     if (!renderTarget_) return;
 
-    // Frame pacing: keep the CPU load low. The window renders smoothly (about
-    // 60 fps) while the setup is open, a section is sliding, or the user is
-    // giving input; after 2 s without input it drops to one frame every 5 s
-    // (the licence line only changes once a minute). A message wakes the loop
-    // at once, so input and hotkeys are never blocked or late.
+    // Frame pacing (v1.8.8): the HUD and the wall scan stay low on CPU.
+    // - HUD mode: only the pointer over the HUD window (or a hotkey, a drag or
+    //   a button animation) makes it draw fast. Mouse and keyboard input in
+    //   the game no longer keeps the HUD at 60 fps; it idles at 10 fps on its
+    //   small window, which is almost zero CPU.
+    // - Wall scan (Setup / wall capture "Analyzing..."): the spinner runs at
+    //   about 30 fps, so the CPU does not climb while the screenshot is taken
+    //   and read.
+    // - Menu and Setup: smooth as before (about 60 fps on input and
+    //   animations). The menu may use a little more CPU for its animations.
+    // A hotkey message wakes the loop at once, so input is never late.
     const auto frameNow = std::chrono::steady_clock::now();
-    LASTINPUTINFO lastInput{};
-    lastInput.cbSize = sizeof(lastInput);
-    if (GetLastInputInfo(&lastInput) && lastInput.dwTime != lastInputTick_) {
-        lastInputTick_ = lastInput.dwTime;
-        uiActiveUntil_ = frameNow + std::chrono::milliseconds(600);
-        uiWarmUntil_ = frameNow + std::chrono::milliseconds(2000);
+    if (hudMode_ && hwnd_) {
+        // Only real pointer movement over the HUD (or a mouse button held
+        // there, for drag, resize and click animations) turns the HUD fast.
+        // A parked cursor and input in the game keep it at the idle rate.
+        POINT cursor{};
+        RECT hudRect{};
+        if (GetCursorPos(&cursor) && GetWindowRect(hwnd_, &hudRect) && PtInRect(&hudRect, cursor)) {
+            const bool moved = !haveHudCursor_ || cursor.x != lastHudCursor_.x || cursor.y != lastHudCursor_.y;
+            const bool buttonDown = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0 ||
+                                    (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
+            lastHudCursor_ = cursor;
+            haveHudCursor_ = true;
+            if (moved || buttonDown) {
+                uiActiveUntil_ = frameNow + std::chrono::milliseconds(500);
+                uiWarmUntil_ = frameNow + std::chrono::milliseconds(1200);
+            }
+        } else {
+            haveHudCursor_ = false;
+        }
+    } else {
+        LASTINPUTINFO lastInput{};
+        lastInput.cbSize = sizeof(lastInput);
+        if (GetLastInputInfo(&lastInput) && lastInput.dwTime != lastInputTick_) {
+            lastInputTick_ = lastInput.dwTime;
+            uiActiveUntil_ = frameNow + std::chrono::milliseconds(600);
+            uiWarmUntil_ = frameNow + std::chrono::milliseconds(2000);
+        }
     }
     const auto renderNow = std::chrono::steady_clock::now();
     const bool inputNow = renderNow < uiActiveUntil_;
-    const bool smoothNow = setupActive_ || analyzerActive_ || gui_.RecordingKey() || gui_.Animating() ||
-                           inputNow || triggerHeld || winAnim_;
-    // v1.7.24: the menu may use a little more CPU for smooth animations:
-    // ~120 fps while the mouse/keyboard is active, 16 ms while Setup/HUD moves.
-    // Hidden and HUD-only states keep the same low frame counts as before.
-    // v1.8.5: while something moves (Setup, HUD animation, input, window
-    // resize) do not gate with a 16 ms sleep: Present(1, 0) already waits for
-    // the display's vertical sync. A 16 ms sleep on top of vsync skipped every
-    // other frame and made the Setup spinner choppy. A small 4 ms gate with
-    // the 1 ms timer resolution keeps the loop in step with the display.
-    const auto minFrame = smoothNow ? std::chrono::milliseconds(4)
-                                    : (renderNow < uiWarmUntil_ ? std::chrono::milliseconds(100)
-                                                                : std::chrono::milliseconds(5000));
+    const bool scanning = (setupActive_ && SetupIsScanStep(setupStep_) && setupStatus_ == 1) ||
+                          (analyzerActive_ && AnalyzerIsAnalyzing(analyzerStatus_));
+    // The menu may use a little more CPU for smooth animations. In HUD mode a
+    // held trigger key no longer forces fast drawing (the scan box colour is
+    // updated every tick anyway).
+    const bool smoothNow = gui_.RecordingKey() || gui_.Animating() || inputNow || winAnim_ ||
+                           ((setupActive_ || analyzerActive_) && !scanning) || (!hudMode_ && triggerHeld);
+    const auto minFrame = std::chrono::milliseconds(
+        FrameIntervalMs(hudMode_, scanning, smoothNow, renderNow < uiWarmUntil_));
     if (lastRender_.time_since_epoch().count() != 0 && renderNow - lastRender_ < minFrame) {
         const long long remainMs =
             std::chrono::duration_cast<std::chrono::milliseconds>(minFrame - (renderNow - lastRender_)).count();
@@ -3014,9 +3043,14 @@ bool App::HandleMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam,
             return true;
         }
         return false;
-    case WM_HOTKEY:
+    case WM_HOTKEY: {
+        // A hotkey must show at once, also when the HUD idles at 10 fps.
+        const auto hotkeyNow = std::chrono::steady_clock::now();
+        uiActiveUntil_ = hotkeyNow + std::chrono::milliseconds(250);
+        uiWarmUntil_ = hotkeyNow + std::chrono::milliseconds(600);
         RequestHotkey(static_cast<int>(wParam));
         return true;
+    }
     case WM_NCHITTEST:
         // Never let the hidden frame take clicks for caption drag or resize:
         // the app owns dragging and resizing.

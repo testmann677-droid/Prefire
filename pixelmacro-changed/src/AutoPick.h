@@ -26,7 +26,8 @@ struct AutoPickResult {
 
 // Finds a horizontal green or orange health bar in the middle area of a
 // top-down BGRA8 frame, then reads the 3x3 pixel block centred 3 right and
-// 3 down from the bar's top-left corner and stores its average colour.
+// 3 down from the bar's top-left corner and stores the average of the bar
+// pixels in that block.
 // Returns false when no health bar is found. When
 // `roiOverride` is given (frame pixel coordinates), only that area is scanned.
 // `preferSlot`: -1 = any bar, 0 = green (full health) bar only, 1 = orange

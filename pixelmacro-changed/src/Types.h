@@ -83,6 +83,19 @@ constexpr int kMinScanIntervalMs = 1;
 constexpr int kMaxScanIntervalMs = 16;
 constexpr UINT kAcquireTimeoutMs = 1; // was 4 ms
 
+// App loop frame interval in milliseconds (v1.8.8). The HUD and the wall scan
+// are paced low so the CPU stays near zero; the menu may render smoothly.
+//   scanning: wall scan "Analyzing..." (spinner about 30 fps)
+//   smooth:   menu/Setup animation, pointer on the HUD, input, window move
+//   hudMode:  HUD waiting for input: 10 fps on a small window
+//   menu:     100 ms warm after input, then 5 s (the licence line only)
+inline int FrameIntervalMs(bool hudMode, bool scanning, bool smooth, bool warm) {
+    if (scanning) return 16;
+    if (smooth) return 4;
+    if (hudMode) return 100;
+    return warm ? 100 : 5000;
+}
+
 // Appearance defaults: the main window and the HUD always have real rounded
 // corners (8..24 px). The closed-menu tracker keeps its own setting.
 constexpr int kMinWindowRounding = 8;      // px, smallest visible rounding

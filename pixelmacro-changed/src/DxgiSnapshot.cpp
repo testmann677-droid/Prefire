@@ -253,6 +253,27 @@ bool CaptureOutput(IDXGIAdapter1* adapter, IDXGIOutput* output, const DXGI_OUTPU
     if (xBegin < xEnd && yBegin < yEnd) {
         const auto* sourceBase = static_cast<const std::uint8_t*>(mapped.pData);
         const int sourcePitch = static_cast<int>(mapped.RowPitch);
+        // v1.8.8: fast copy for the normal landscape BGRA8 desktop (no
+        // rotation). One memcpy per row instead of a per-pixel loop keeps the
+        // CPU low while a wall scan runs. The scan reads only the RGB bytes.
+        const bool plainBgra = rotation == DXGI_MODE_ROTATION_IDENTITY &&
+                               sourceWidth == desktopWidth && sourceHeight == desktopHeight &&
+                               (sourceDesc.Format == DXGI_FORMAT_B8G8R8A8_UNORM ||
+                                sourceDesc.Format == DXGI_FORMAT_B8G8R8X8_UNORM ||
+                                sourceDesc.Format == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB);
+        if (plainBgra) {
+            for (int dy = yBegin; dy < yEnd; ++dy) {
+                const std::uint8_t* sourceRow = sourceBase + static_cast<std::size_t>(dy) *
+                                                               static_cast<std::size_t>(sourcePitch) +
+                                                static_cast<std::size_t>(xBegin) * 4u;
+                std::uint8_t* destinationRow =
+                    pixels + static_cast<std::size_t>(destinationTop + dy) * static_cast<std::size_t>(stride) +
+                    static_cast<std::size_t>(destinationLeft + xBegin) * 4u;
+                std::memcpy(destinationRow, sourceRow, static_cast<std::size_t>(xEnd - xBegin) * 4u);
+            }
+            context->Unmap(staging.Get(), 0);
+            return true;
+        }
         for (int dy = yBegin; dy < yEnd; ++dy) {
             std::uint8_t* destinationRow =
                 pixels + static_cast<std::size_t>(destinationTop + dy) * static_cast<std::size_t>(stride);

@@ -44,9 +44,12 @@ struct Rgb8 {
     std::uint8_t r = 0, g = 0, b = 0;
 };
 
-// Average of the 3x3 block centred at (cx, cy), clipped to the frame edges.
-// The picked wall colour is this block average, not one single pixel.
-Rgb8 AverageBlock3(const std::uint8_t* pixels, int width, int height, int stride, int cx, int cy) {
+// Average of the bar pixels in the 3x3 block centred at (cx, cy), clipped to
+// the frame edges. Only pixels of the same bar kind count, so a rounded
+// corner, a border or a background pixel inside the block never changes the
+// picked colour. The picked wall colour is this block average, not one pixel.
+Rgb8 AverageBlock3(const std::uint8_t* pixels, int width, int height, int stride, int cx, int cy,
+                   BarKind kind) {
     int sr = 0, sg = 0, sb = 0, n = 0;
     for (int dy = -1; dy <= 1; ++dy) {
         const int y = cy + dy;
@@ -56,6 +59,7 @@ Rgb8 AverageBlock3(const std::uint8_t* pixels, int width, int height, int stride
             if (x < 0 || x >= width) continue;
             const std::uint8_t* p = pixels + static_cast<std::size_t>(y) * static_cast<std::size_t>(stride) +
                                     static_cast<std::size_t>(x) * 4u;
+            if (KindOf(p[2], p[1], p[0]) != kind) continue;
             sb += p[0];
             sg += p[1];
             sr += p[2];
@@ -182,7 +186,7 @@ bool DetectHealthBar(const std::uint8_t* pixels, int width, int height, int stri
         const int sx = bar.left + kAutoPickOffsetX;
         const int sy = bar.top + kAutoPickOffsetY;
         if (sx < 0 || sy < 0 || sx >= width || sy >= height) return BarKind::None;
-        const Rgb8 s = AverageBlock3(pixels, width, height, stride, sx, sy);
+        const Rgb8 s = AverageBlock3(pixels, width, height, stride, sx, sy, bar.kind);
         return KindOf(s.r, s.g, s.b);
     };
     const Bar* best = nullptr;
@@ -208,7 +212,7 @@ bool DetectHealthBar(const std::uint8_t* pixels, int width, int height, int stri
     const int sy = best->top + kAutoPickOffsetY;
     if (sx < 0 || sy < 0 || sx >= width || sy >= height) return false;
 
-    const Rgb8 sample = AverageBlock3(pixels, width, height, stride, sx, sy);
+    const Rgb8 sample = AverageBlock3(pixels, width, height, stride, sx, sy, best->kind);
     if (KindOf(sample.r, sample.g, sample.b) != best->kind) return false;
     out.found = true;
     out.slot = best->kind == BarKind::Green ? 0 : 1;
@@ -487,7 +491,8 @@ void ScanTargets(const std::uint8_t* pixels, int width, int height, int stride,
         const int sx = bar->left + kAutoPickOffsetX;
         const int sy = bar->top + kAutoPickOffsetY;
         if (sx < 0 || sy < 0 || sx >= width || sy >= height) return false;
-        const Rgb8 sample = AverageBlock3(pixels, width, height, stride, sx, sy);
+        const Rgb8 sample = AverageBlock3(pixels, width, height, stride, sx, sy, bar->kind);
+        if (KindOf(sample.r, sample.g, sample.b) != bar->kind) return false;
         const std::uint8_t bytes[4] = {sample.b, sample.g, sample.r, 255};
         return BoundsMatch(bytes, target);
     };

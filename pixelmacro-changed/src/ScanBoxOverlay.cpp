@@ -343,10 +343,9 @@ void AnalyzerBoxOverlay::Redraw() {
         const BYTE g = GetGValue(colour_);
         const BYTE b = GetBValue(colour_);
 
-        // Faint fill so the chosen area is easy to see without hiding the game.
-        Gdiplus::SolidBrush fillBrush(Gdiplus::Color(14, r, g, b));
-        graphics.FillRectangle(&fillBrush, static_cast<float>(margin_), static_cast<float>(margin_),
-                               static_cast<float>(bw), static_cast<float>(bh));
+        // v1.8.8: the box is hollow. No fill colour inside: the pixels in the
+        // box stay exactly as the game draws them, so the scan reads the real
+        // health bar colour.
 
         // Outline stroke sits centred on the box edge, with a soft halo.
         const float x = static_cast<float>(margin_) - t / 2.0f;

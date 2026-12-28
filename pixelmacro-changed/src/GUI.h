@@ -139,6 +139,16 @@ inline bool SetupIsScanStep(int step) { return step == kSetupFullScan || step ==
 inline bool SetupIsPositionStep(int step) { return step == kSetupFullPos || step == kSetupHalfPos; }
 inline bool SetupShowsBox(int step) { return SetupIsPositionStep(step) || SetupIsScanStep(step); }
 
+// v1.8.8: the capture box is hidden while a scan runs ("Analyzing...").
+// The box outline and handles must never be in the screenshot: they sat on
+// the health bar and changed the picked colour. Status 0 = waiting, 1 =
+// analyzing, 2 = found, 3 = not found.
+inline bool SetupBoxVisible(int step, int status) {
+    if (!SetupShowsBox(step)) return false;
+    if (SetupIsScanStep(step) && status == 1) return false;
+    return true;
+}
+
 // Short built-in UI sounds (defined in main.cpp): 0 tap/click, 1 next ding,
 // 2 scan blip, 3 success ding, 4 not found, 5 finish jingle, 6 soft hover,
 // 7 all-done jingle ("dadadada du da").
