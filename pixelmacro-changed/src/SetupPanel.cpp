@@ -823,9 +823,11 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
                                     bigFs * 0.86f, ColA(kAmber, alpha), innerW * 0.92f);
             } else {
                 // Waiting: crosshair in the circle (ink-box centre). Done: the
-                // green checkmark is back inside the green circle (v1.8.5).
+                // green checkmark inside the green circle, 2 pixels lower
+                // (v1.8.7).
                 if (ok) {
-                    icons::DrawCentered(dl, icons::kCheck, ic, 26.0f * scale_ * pop, ColA(kGreen, ringA));
+                    icons::DrawCentered(dl, icons::kCheck, ImVec2(ic.x, ic.y + 2.0f * scale_),
+                                        26.0f * scale_ * pop, ColA(kGreen, ringA));
                 } else {
                     icons::DrawCentered(dl, icons::kCrosshair, ImVec2(ic.x, ic.y + 1.0f * scale_), 22.0f * scale_ * pop,
                                         ColA(kAccent, ringA));

@@ -473,7 +473,9 @@ void TestAutoPick(Report& report) {
     //    colour so the test proves the offset pixel is read, not the corner.
     std::vector<std::uint8_t> frame = makeFrame();
     fillBar(frame, 220, 220, 180, 18, 40, 200, 60);
-    put(frame, 220 + kAutoPickOffsetX, 220 + kAutoPickOffsetY, 33, 177, 77);
+    for (int dy = -1; dy <= 1; ++dy)
+        for (int dx = -1; dx <= 1; ++dx)
+            put(frame, 220 + kAutoPickOffsetX + dx, 220 + kAutoPickOffsetY + dy, 33, 177, 77);
     AutoPickResult res;
     const bool greenFound = DetectHealthBar(frame.data(), W, H, stride, res);
     report.Check("autopick_green_bar_found", greenFound && res.found && res.slot == 0, "slot=" + std::to_string(res.slot));
@@ -489,7 +491,9 @@ void TestAutoPick(Report& report) {
     // 2) Orange health bar, different position and size.
     frame = makeFrame();
     fillBar(frame, 180, 200, 260, 22, 255, 128, 0);
-    put(frame, 180 + kAutoPickOffsetX, 200 + kAutoPickOffsetY, 250, 150, 40);
+    for (int dy = -1; dy <= 1; ++dy)
+        for (int dx = -1; dx <= 1; ++dx)
+            put(frame, 180 + kAutoPickOffsetX + dx, 200 + kAutoPickOffsetY + dy, 250, 150, 40);
     res = AutoPickResult{};
     const bool orangeFound = DetectHealthBar(frame.data(), W, H, stride, res);
     report.Check("autopick_orange_bar_found", orangeFound && res.found && res.slot == 1,
@@ -502,6 +506,13 @@ void TestAutoPick(Report& report) {
                  res.found && res.color.set && res.color.r == 250 && res.color.g == 150 && res.color.b == 40 &&
                      res.sampleX == 183 && res.sampleY == 203,
                  "picked=" + rgb(res.color) + " at " + std::to_string(res.sampleX) + "," + std::to_string(res.sampleY));
+
+    // 2b) A brown wall / wood bar is not the orange health bar.
+    frame = makeFrame();
+    fillBar(frame, 180, 200, 260, 22, 170, 110, 60);
+    res = AutoPickResult{};
+    const bool brownFound = DetectHealthBar(frame.data(), W, H, stride, res);
+    report.Check("autopick_brown_wall_not_orange", !brownFound && !res.found);
 
     // 3) Screen without a health bar: must not pick anything.
     frame = makeFrame();
@@ -528,7 +539,9 @@ void TestAutoPick(Report& report) {
     //    is inside it and ignores a bar outside it.
     frame = makeFrame();
     fillBar(frame, 220, 220, 180, 18, 40, 200, 60);
-    put(frame, 220 + kAutoPickOffsetX, 220 + kAutoPickOffsetY, 33, 177, 77);
+    for (int dy = -1; dy <= 1; ++dy)
+        for (int dx = -1; dx <= 1; ++dx)
+            put(frame, 220 + kAutoPickOffsetX + dx, 220 + kAutoPickOffsetY + dy, 33, 177, 77);
     res = AutoPickResult{};
     const RECT insideBox{180, 190, 460, 300};
     const bool boxFound = DetectHealthBar(frame.data(), W, H, stride, res, &insideBox);
@@ -550,7 +563,8 @@ void TestAutoPick(Report& report) {
         // corner pixel itself is the bar colour, not the target colour.
         frame = makeFrame();
         fillBar(frame, 220, 220, 180, 18, 40, 200, 60);
-        put(frame, 223, 223, 33, 177, 77);
+        for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx) put(frame, 223 + dx, 223 + dy, 33, 177, 77);
         fillBar(frame, 60, 90, 160, 16, 40, 200, 60);
         put(frame, 63, 93, 255, 128, 0); // orange target does not match green slot
         TargetColor tg{33, 177, 77, true};
@@ -567,12 +581,20 @@ void TestAutoPick(Report& report) {
         put(frame, 220, 220, 33, 177, 77);
         scanTargets(frame, tg, to, fg, fo);
         report.Check("scantargets_does_not_match_first_bar_pixel", !fg && !fo);
+        // A brown wall bar is never picked as the orange health bar.
+        frame = makeFrame();
+        fillBar(frame, 220, 220, 180, 18, 170, 110, 60);
+        for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx) put(frame, 223 + dx, 223 + dy, 170, 110, 60);
+        scanTargets(frame, tg, to, fg, fo);
+        report.Check("scantargets_brown_wall_not_orange", !fg && !fo);
 
         // Orange bar moved to a different place: the offset pixel matches the
         // orange slot only.
         frame = makeFrame();
         fillBar(frame, 100, 300, 150, 16, 255, 128, 0);
-        put(frame, 103, 303, 250, 150, 40);
+        for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx) put(frame, 103 + dx, 303 + dy, 250, 150, 40);
         TargetColor to2{250, 150, 40, true};
         scanTargets(frame, tg, to2, fg, fo);
         report.Check("scantargets_orange_bar_offset_pixel_matches", !fg && fo);
@@ -1187,7 +1209,7 @@ void TestUpdate(Report& report) {
     UpdateInfo bad;
     report.Check("update_parse_release_no_asset_fails",
                  !ParseLatestReleaseJson("{\"tag_name\":\"v1.7.4\",\"assets\":[]}", bad));
-    report.Check("update_current_version", std::string(CurrentVersion()) == "1.8.6",
+    report.Check("update_current_version", std::string(CurrentVersion()) == "1.8.7",
                  std::string("version=") + CurrentVersion());
     report.Check("update_asset_names", ExeAssetName() == "AuroraPrefire.exe" && NewExeName() == "AuroraPrefire.new.exe",
                  ExeAssetName() + " " + NewExeName());

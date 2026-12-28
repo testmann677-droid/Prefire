@@ -25,8 +25,9 @@ struct AutoPickResult {
 };
 
 // Finds a horizontal green or orange health bar in the middle area of a
-// top-down BGRA8 frame, then reads the pixel 3 right and 3 down from the
-// bar's top-left corner. Returns false when no health bar is found. When
+// top-down BGRA8 frame, then reads the 3x3 pixel block centred 3 right and
+// 3 down from the bar's top-left corner and stores its average colour.
+// Returns false when no health bar is found. When
 // `roiOverride` is given (frame pixel coordinates), only that area is scanned.
 // `preferSlot`: -1 = any bar, 0 = green (full health) bar only, 1 = orange
 // (damaged wall) bar only. Setup / Rescan / Auto Pick pass the wanted slot so
@@ -38,7 +39,8 @@ bool DetectHealthBar(const std::uint8_t* pixels, int width, int height, int stri
 // DetectHealthBar to a whole frame (the scan box): find the green health bar
 // and the orange health bar, go to the bar's top-left corner (the first green
 // or orange bar pixel, top to bottom then left to right), move 3 pixels right
-// and 3 pixels down, and read that pixel. The offset pixel is compared with
+// and 3 pixels down, and read the average of the 3x3 block there. The picked
+// colour is compared with
 // the stored wall colours: greenTarget for the green bar, orangeTarget for the
 // orange bar. No other pixel in the frame can set foundGreen or foundOrange.
 // When one target colour is not set, its flag mirrors the old ScanFrame rule

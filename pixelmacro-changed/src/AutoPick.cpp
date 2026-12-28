@@ -20,9 +20,10 @@ enum class BarKind { None, Green, Orange };
 // the game's green/orange bars match while grey walls and UI stay out.
 BarKind KindOf(std::uint8_t r, std::uint8_t g, std::uint8_t b) {
     if (g >= 115 && g - r >= 35 && g - b >= 35) return BarKind::Green;
-    // The orange health bar (damaged wall) ranges from bright amber to deep
-    // orange depending on lighting, so the window is wider than before.
-    if (r >= 150 && g >= 65 && g <= 215 && r - g >= 35 && g - b >= 35 && r - b >= 90 && r >= g) {
+    // Orange health bar (damaged wall): bright, saturated orange. Brown wall
+    // and wood colours are darker and less saturated (small green-over-blue
+    // gap), so they must not count as the orange bar.
+    if (r >= 175 && g >= 70 && g <= 195 && r - g >= 45 && g - b >= 60 && r - b >= 120 && r >= g) {
         return BarKind::Orange;
     }
     return BarKind::None;
@@ -38,6 +39,37 @@ struct Bar {
     int width() const { return right - left; }
     int height() const { return bottom - top; }
 };
+
+struct Rgb8 {
+    std::uint8_t r = 0, g = 0, b = 0;
+};
+
+// Average of the 3x3 block centred at (cx, cy), clipped to the frame edges.
+// The picked wall colour is this block average, not one single pixel.
+Rgb8 AverageBlock3(const std::uint8_t* pixels, int width, int height, int stride, int cx, int cy) {
+    int sr = 0, sg = 0, sb = 0, n = 0;
+    for (int dy = -1; dy <= 1; ++dy) {
+        const int y = cy + dy;
+        if (y < 0 || y >= height) continue;
+        for (int dx = -1; dx <= 1; ++dx) {
+            const int x = cx + dx;
+            if (x < 0 || x >= width) continue;
+            const std::uint8_t* p = pixels + static_cast<std::size_t>(y) * static_cast<std::size_t>(stride) +
+                                    static_cast<std::size_t>(x) * 4u;
+            sb += p[0];
+            sg += p[1];
+            sr += p[2];
+            ++n;
+        }
+    }
+    Rgb8 out;
+    if (n > 0) {
+        out.r = static_cast<std::uint8_t>((sr + n / 2) / n);
+        out.g = static_cast<std::uint8_t>((sg + n / 2) / n);
+        out.b = static_cast<std::uint8_t>((sb + n / 2) / n);
+    }
+    return out;
+}
 
 } // namespace
 
@@ -150,9 +182,8 @@ bool DetectHealthBar(const std::uint8_t* pixels, int width, int height, int stri
         const int sx = bar.left + kAutoPickOffsetX;
         const int sy = bar.top + kAutoPickOffsetY;
         if (sx < 0 || sy < 0 || sx >= width || sy >= height) return BarKind::None;
-        const std::uint8_t* s =
-            pixels + static_cast<std::size_t>(sy) * static_cast<std::size_t>(stride) + static_cast<std::size_t>(sx) * 4u;
-        return KindOf(s[2], s[1], s[0]);
+        const Rgb8 s = AverageBlock3(pixels, width, height, stride, sx, sy);
+        return KindOf(s.r, s.g, s.b);
     };
     const Bar* best = nullptr;
     long long bestArea = 0;
@@ -177,9 +208,8 @@ bool DetectHealthBar(const std::uint8_t* pixels, int width, int height, int stri
     const int sy = best->top + kAutoPickOffsetY;
     if (sx < 0 || sy < 0 || sx >= width || sy >= height) return false;
 
-    const std::uint8_t* sample =
-        pixels + static_cast<std::size_t>(sy) * static_cast<std::size_t>(stride) + static_cast<std::size_t>(sx) * 4u;
-    if (KindOf(sample[2], sample[1], sample[0]) != best->kind) return false;
+    const Rgb8 sample = AverageBlock3(pixels, width, height, stride, sx, sy);
+    if (KindOf(sample.r, sample.g, sample.b) != best->kind) return false;
     out.found = true;
     out.slot = best->kind == BarKind::Green ? 0 : 1;
     out.barLeft = best->left;
@@ -188,9 +218,9 @@ bool DetectHealthBar(const std::uint8_t* pixels, int width, int height, int stri
     out.barHeight = best->height();
     out.sampleX = sx;
     out.sampleY = sy;
-    out.color.b = sample[0];
-    out.color.g = sample[1];
-    out.color.r = sample[2];
+    out.color.b = sample.b;
+    out.color.g = sample.g;
+    out.color.r = sample.r;
     out.color.set = true;
     return true;
 }
@@ -301,7 +331,7 @@ struct LiveBar {
 inline bool IsKindPixel(std::uint8_t r, std::uint8_t g, std::uint8_t b, BarKind kind) {
     if (kind == BarKind::Green) return g >= 115 && g - r >= 35 && g - b >= 35;
     if (kind == BarKind::Orange) {
-        return r >= 150 && g >= 65 && g <= 215 && r - g >= 35 && g - b >= 35 && r - b >= 90 && r >= g;
+        return r >= 175 && g >= 70 && g <= 195 && r - g >= 45 && g - b >= 60 && r - b >= 120 && r >= g;
     }
     return false;
 }
@@ -457,9 +487,9 @@ void ScanTargets(const std::uint8_t* pixels, int width, int height, int stride,
         const int sx = bar->left + kAutoPickOffsetX;
         const int sy = bar->top + kAutoPickOffsetY;
         if (sx < 0 || sy < 0 || sx >= width || sy >= height) return false;
-        const std::uint8_t* sample =
-            pixels + static_cast<size_t>(sy) * static_cast<size_t>(stride) + static_cast<size_t>(sx) * 4u;
-        return BoundsMatch(sample, target);
+        const Rgb8 sample = AverageBlock3(pixels, width, height, stride, sx, sy);
+        const std::uint8_t bytes[4] = {sample.b, sample.g, sample.r, 255};
+        return BoundsMatch(bytes, target);
     };
     if (useG) foundGreen = pick(bestG, greenTarget);
     if (useO) foundOrange = pick(bestO, orangeTarget);
