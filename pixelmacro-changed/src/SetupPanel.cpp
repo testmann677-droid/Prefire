@@ -130,8 +130,8 @@ const ImVec4 kInk(0.045f, 0.075f, 0.055f, 1.0f);
 //  congratulations, language, device and keys, build two walls (picture 1),
 //  put the red box on the full wall (picture 2), scan, damaged wall
 //  (picture 3), scan, all set. Every step has Back and Next (Finish on the
-//  last step) at the bottom; Enter and Backspace do the same and Esc closes
-//  setup. One "Skip setup" link sits at the top right.
+//  last step) at the bottom; Enter and Backspace do the same. Only the X at
+//  the top right closes setup (v1.8.11: Esc does not close it).
 void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     PollRecorder(cfg, in);
     images_.Ensure();
@@ -232,14 +232,25 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         dl->AddText(font, titleFs, ImVec2(std::floor(innerX + 2.0f * scale_), std::floor(topY + (headerH - titleFs) * 0.5f)),
                     ColA(kTextBright, 1.0f), title.c_str());
 
-        // v1.8.5: no "Skip setup (F7)" text. Only an X button on the right.
-        // Esc closes Setup.
+        // v1.8.11: the X has no box (no fill, no border, no hover box): it is a
+        // bare icon. It is the only way to close Setup; Esc no longer does.
         const float skipH = 26.0f * scale_;
         const float skipW = skipH;
-        ImGui::SetCursorScreenPos(ImVec2(innerX + innerW - skipW, topY + (headerH - skipH) * 0.5f));
-        bool skipHovered = false;
-        if (AnimButton("##setup_skip", "", icons::kX, nullptr, ImVec2(skipW, skipH), 2, dt, false,
-                       nullptr, &skipHovered)) {
+        const ImVec2 closePos(innerX + innerW - skipW, topY + (headerH - skipH) * 0.5f);
+        ImGui::SetCursorScreenPos(closePos);
+        ImGui::PushID("##setup_skip");
+        const ImGuiID closeId = ImGui::GetID("##setup_skip_btn");
+        ImGui::InvisibleButton("##setup_skip_btn", ImVec2(skipW, skipH));
+        const bool skipHovered = ImGui::IsItemHovered();
+        const bool skipClicked = ImGui::IsItemClicked();
+        ImGui::PopID();
+        HoverTick(closeId, skipHovered);
+        const float closeHover = HoverT(closeId, skipHovered, dt);
+        const ImVec4 closeCol = MixCol(kMuted, kTextBright, closeHover);
+        icons::DrawCentered(dl, icons::kX, ImVec2(closePos.x + skipW * 0.5f, closePos.y + skipH * 0.5f),
+                            16.0f * scale_, ColA(closeCol, alpha));
+        if (skipClicked) {
+            PlayUiSound(0);
             out.setupSkip = true;
             out.setupClick = true;
         }
@@ -550,11 +561,11 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
                         ColA(selected ? kTextBright : kText, alpha), shown.c_str());
             if (clicked) {
                 PlayUiSound(0);
-                if (cfg.setupMonitor != i) {
-                    cfg.setupMonitor = i;
-                    cfg.box = DefaultScanBoxForMonitor(i);
-                    ClampConfig(cfg);
-                }
+                // v1.8.11: every press sets the box to the standard size for
+                // that monitor, centred on the screen (also the same one).
+                cfg.setupMonitor = i;
+                cfg.box = DefaultScanBoxForMonitor(i);
+                ClampConfig(cfg);
                 out.setupClick = true;
             }
         }

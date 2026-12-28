@@ -1434,14 +1434,13 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
                 const bool selected = mon == i;
                 if (selected) PushAccentButton();
                 const std::string lblShown = ElideText(lbl, std::max(1.0f, bw3 - 12.0f * scale_));
-                if (ImGui::Button(lblShown.c_str(), ImVec2(bw3, 26.0f * scale_)) && !selected) {
-                    const double sx = static_cast<double>(kMonW[i]) / static_cast<double>(kMonW[mon]);
-                    const double sy = static_cast<double>(kMonH[i]) / static_cast<double>(kMonH[mon]);
-                    const RECT nb{static_cast<LONG>(std::lround(cfg.box.left * sx)),
-                                  static_cast<LONG>(std::lround(cfg.box.top * sy)),
-                                  static_cast<LONG>(std::lround(cfg.box.right * sx)),
-                                  static_cast<LONG>(std::lround(cfg.box.bottom * sy))};
-                    cfg.box = nb;
+                if (ImGui::Button(lblShown.c_str(), ImVec2(bw3, 26.0f * scale_))) {
+                    // v1.8.11: pressing a monitor size always sets the box to
+                    // the standard size for that monitor, centred on the
+                    // screen. Before, the old box coordinates were only
+                    // multiplied, so the box drifted off-centre after a few
+                    // size changes.
+                    cfg.box = DefaultScanBoxForMonitor(i);
                     cfg.setupMonitor = i;
                     mon = i;
                     ClampConfig(cfg);

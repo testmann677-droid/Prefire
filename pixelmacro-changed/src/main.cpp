@@ -425,7 +425,7 @@ private:
     bool setupRPrev_ = false;     // R key edge for a rescan
     bool setupBackPrev_ = false;  // Backspace edge to go one setup step back
     bool setupF7Prev_ = false;    // F7 edge to skip setup
-    bool setupEscPrev_ = false;   // Esc edge to close setup
+    bool setupEscPrev_ = false;   // Esc edge (kept for the step start state)
     bool reqSetupNext_ = false;   // footer Next / Finish button clicked
     bool reqSetupBack_ = false;   // footer Back button clicked
     bool reqSetupRedo_ = false;   // footer Redo button clicked
@@ -2110,9 +2110,10 @@ void App::UpdateSetup() {
     if (!setupActive_) return;
     if (setupStep_ < 0 || setupStep_ >= kSetupSteps) return;
     // Enter / Next moves on and starts a scan; Backspace / Back returns to the
-    // previous step; Esc closes setup (v1.8.5: no F7 skip, only the X button).
-    // There is no R / Redo option any more (v1.8.4). The footer buttons set
-    // the request flags through ApplyGuiOutputs.
+    // previous step. v1.8.11: Esc does not close setup; only the X button
+    // does (Esc still cancels a keybind recording in the GUI). There is no
+    // R / Redo option any more. The footer buttons set the request flags
+    // through ApplyGuiOutputs.
     const bool enterDown = (GetAsyncKeyState(VK_RETURN) & 0x8000) != 0;
     const bool backDown = (GetAsyncKeyState(VK_BACK) & 0x8000) != 0;
     const bool escDown = (GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0;
@@ -2126,13 +2127,9 @@ void App::UpdateSetup() {
     const bool escPressed = escDown && !setupEscPrev_;
     setupEscPrev_ = escDown;
 
-    // Esc closes setup at once (all steps, including Rescan). Esc first
-    // cancels a keybind recording, then a second Esc closes setup.
-    if (escPressed && !gui_.RecordingKey()) {
-        PlayUiSound(0);
-        CloseSetup(false);
-        return;
-    }
+    // v1.8.11: Esc no longer closes setup. Only the X button does. Esc still
+    // cancels a keybind recording (handled in the GUI).
+    (void)escPressed;
 
     const bool nextReq = enterPressed || reqSetupNext_;
     const bool backReq = backPressed || reqSetupBack_;
