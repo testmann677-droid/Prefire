@@ -177,9 +177,9 @@ void DrawSection(SectionUi& s, const char* bodyId, const char* title, bool& open
     const char* const icon = SectionIcon(SectionIconKind(bodyId));
     const ImVec4 iconCol = open ? kAccent : MixCol(kMuted, kText, s.hover);
     if (icon != nullptr) {
-        // Exact ink-box centre on the row's middle line, shifted 2 pixels
+        // Exact ink-box centre on the row's middle line, shifted 1 pixel
         // down, the same line the middle of the title letters sits on.
-        icons::DrawCentered(dl, icon, ImVec2(p.x + 21.0f * scale, p.y + rowH * 0.5f + 2.0f * scale), 16.0f * scale,
+        icons::DrawCentered(dl, icon, ImVec2(p.x + 21.0f * scale, p.y + rowH * 0.5f + 1.0f * scale), 16.0f * scale,
                             ColU32(iconCol));
     }
     const std::string titleShown = ElideText(title, std::max(1.0f, rowW - 62.0f * scale));
