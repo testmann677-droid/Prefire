@@ -827,7 +827,8 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
                 if (ok) {
                     icons::DrawCentered(dl, icons::kCheck, ic, 26.0f * scale_ * pop, ColA(kGreen, ringA));
                 } else {
-                    icons::DrawCentered(dl, icons::kCrosshair, ic, 22.0f * scale_ * pop, ColA(kAccent, ringA));
+                    icons::DrawCentered(dl, icons::kCrosshair, ImVec2(ic.x, ic.y + 1.0f * scale_), 22.0f * scale_ * pop,
+                                        ColA(kAccent, ringA));
                 }
                 const std::string text = ok ? T(step == kSetupFullScan ? S_SETUP_HALFWAY : S_SETUP_ALL_SET)
                                             : T(cfg.setupDevice == 1 ? S_SETUP_SCAN_KEY_PAD : S_SETUP_SCAN_KEY_KB);
@@ -901,9 +902,9 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         dl->AddCircleFilled(ImVec2(cx, baseCy), r + 9.0f * scale_, ColA(kGreen, 0.10f * alpha), 48);
         dl->AddCircleFilled(ImVec2(cx, baseCy), r, ColA(kGreen, 0.18f * alpha), 48);
         dl->AddCircle(ImVec2(cx, baseCy), r, ColA(kGreen, 0.65f * alpha), 48, 2.0f * scale_);
-        // The tick sits a little left in the circle, 3 more pixels down
-        // than in v1.8.3 (v1.8.4).
-        icons::DrawCentered(dl, icons::kCheck, ImVec2(cx - 2.0f * scale_, baseCy + 10.5f * scale_),
+        // The tick sits a little left in the circle. v1.8.6: 2 pixels up
+        // (v1.8.4 had it 3 pixels lower still).
+        icons::DrawCentered(dl, icons::kCheck, ImVec2(cx - 2.0f * scale_, baseCy + 8.5f * scale_),
                             34.0f * scale_ * pop, ColA(kGreen, alpha));
         const float doneFs = baseFs * 1.75f;
         const std::string doneTitle = CutText(T(S_SETUP_DONE_TITLE), innerW, font, doneFs);
