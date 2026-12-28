@@ -177,9 +177,10 @@ void DrawSection(SectionUi& s, const char* bodyId, const char* title, bool& open
     const char* const icon = SectionIcon(SectionIconKind(bodyId));
     const ImVec4 iconCol = open ? kAccent : MixCol(kMuted, kText, s.hover);
     if (icon != nullptr) {
-        // Exact ink-box centre on the row's middle line. v1.8.4: the icon and
-        // the title both moved 2 pixels down.
-        icons::DrawCentered(dl, icon, ImVec2(p.x + 21.0f * scale, p.y + rowH * 0.5f + 3.0f * scale), 16.0f * scale,
+        // Exact ink-box centre on the row's middle line. v1.8.4 moved the
+        // icon and the title 2 pixels down. v1.8.5 moves the icon 2 pixels
+        // up again (+1); the title stays where it is (+2).
+        icons::DrawCentered(dl, icon, ImVec2(p.x + 21.0f * scale, p.y + rowH * 0.5f + 1.0f * scale), 16.0f * scale,
                             ColU32(iconCol));
     }
     const std::string titleShown = ElideText(title, std::max(1.0f, rowW - 62.0f * scale));
@@ -436,16 +437,19 @@ bool GUI::AnimButton(const char* id, const char* label, const char* icon, const 
     dl->AddRectFilled(p, ImVec2(p.x + size.x, p.y + size.y), ColU32(fill, alpha), rounding);
     dl->AddRect(p, ImVec2(p.x + size.x, p.y + size.y), ColU32(border, alpha), rounding, 0, 1.0f);
 
+    const bool hasLabel = label != nullptr && label[0] != '\0';
     const float iconSize = 16.0f * scale_;
     const float padX = 12.0f * scale_;
     const float gap = 7.0f * scale_;
-    const float leadW = icon ? icons::Measure(icon, iconSize).x + gap : 0.0f;
-    const float trailW = trailingIcon ? gap + icons::Measure(trailingIcon, iconSize).x : 0.0f;
+    const float labelGap = hasLabel ? gap : 0.0f;
+    const float leadW = icon ? icons::Measure(icon, iconSize).x + labelGap : 0.0f;
+    const float trailW = trailingIcon ? labelGap + icons::Measure(trailingIcon, iconSize).x : 0.0f;
     const float maxText = std::max(1.0f, size.x - padX * 2.0f - leadW - trailW);
-    const std::string shown = ElideText(label, maxText);
+    const std::string shown = hasLabel ? ElideText(label, maxText) : std::string();
     const float tw = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, shown.c_str()).x;
     const float totalW = leadW + tw + trailW;
-    float x = p.x + std::max(padX, (size.x - totalW) * 0.5f);
+    // An icon-only button (empty label) centres the icon on the button middle.
+    float x = p.x + std::max(hasLabel ? padX : 0.0f, (size.x - totalW) * 0.5f);
     const float cy = p.y + size.y * 0.5f;
     if (icon) {
         // Left-align the ink edge so the icon-to-label gap is exactly `gap`
@@ -454,10 +458,12 @@ bool GUI::AnimButton(const char* id, const char* label, const char* icon, const 
         x += leadW;
     }
     // Draw the text so the middle of its ink sits on `cy`, the icon line.
-    dl->AddText(font, fs, ImVec2(std::floor(x), std::floor(cy - icons::TextInkMid(shown.c_str(), fs))),
-                ColU32(text, alpha), shown.c_str());
+    if (hasLabel) {
+        dl->AddText(font, fs, ImVec2(std::floor(x), std::floor(cy - icons::TextInkMid(shown.c_str(), fs))),
+                    ColU32(text, alpha), shown.c_str());
+    }
     if (trailingIcon) {
-        icons::DrawLeft(dl, trailingIcon, x + tw + gap, cy, iconSize, ColU32(iconCol, alpha));
+        icons::DrawLeft(dl, trailingIcon, x + tw + labelGap, cy, iconSize, ColU32(iconCol, alpha));
     }
     if (hovered && tooltip != nullptr && tooltip[0]) ImGui::SetTooltip("%s", tooltip);
     return clicked && !disabled;
@@ -770,12 +776,12 @@ void GUI::DrawKeybindRow(AppConfig& cfg, const char* label, UINT& key, int slot,
     const std::string keyShown = ElideText(keyText.c_str(), std::max(1.0f, leftW * 0.60f));
     const float keyW = ImGui::CalcTextSize(keyShown.c_str()).x;
     const float keyX = p.x + avail - btnW - gap - keyW;
-    const float iconW = (icon != nullptr) ? 24.0f * scale_ : 0.0f; // icon column only when an icon is given
+    const float iconW = (icon != nullptr) ? 20.0f * scale_ : 0.0f; // icon column only when an icon is given
     const std::string labelShown = ElideText(label, std::max(0.0f, keyX - p.x - gap - iconW));
     const float textY = p.y + rowH * 0.5f - icons::TextInkMid(labelShown.c_str(), ImGui::GetFontSize());
     ImDrawList* dl = ImGui::GetWindowDrawList();
     if (icon != nullptr) {
-        icons::DrawLeft(dl, icon, p.x + 2.0f * scale_, p.y + rowH * 0.5f, 16.0f * scale_,
+        icons::DrawLeft(dl, icon, p.x + 3.0f * scale_, p.y + rowH * 0.5f, 13.0f * scale_,
                         ImGui::GetColorU32(recording ? kText : kMuted));
     }
     dl->AddText(ImVec2(p.x + iconW, textY), ImGui::GetColorU32(kMuted), labelShown.c_str());

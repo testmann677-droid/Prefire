@@ -1,4 +1,5 @@
 #include <windows.h>
+#include <objbase.h>
 #include <d3d11.h>
 #include <dxgi.h>
 #include <dwmapi.h>
@@ -359,8 +360,8 @@ private:
     void UpdateAnalyzer();
     void CloseAnalyzer();
     void StartSetupStep(int step);
-    void RunSetupPick();
     void StartSetupDetect();
+    void FinishSetupScan(bool applyResult);
     void UpdateSetup();
     void ApplyBestSettings();
     void CloseSetup(bool finished);
@@ -402,6 +403,17 @@ private:
     bool setupFound_[2] = {false, false}; // auto detect result per wall colour
     int setupColor_ = 0;      // wall colour being detected in the setup
     bool setupPickQueued_ = false;
+    // v1.8.5: the setup screenshot runs on a worker thread, so the spinner on
+    // the UI thread keeps spinning smoothly while the screen is captured.
+    std::thread setupScanThread_;
+    std::atomic<bool> setupScanDone_{false};
+    bool setupScanRunning_ = false;
+    bool setupScanWasVisible_ = false;
+    bool setupScanExcluded_ = false;
+    LONG_PTR setupScanOldEx_ = 0;
+    bool setupScanMacroWasEnabled_ = false;
+    int setupScanColor_ = 0;
+    AutoPickResult setupScanResult_;
     long long setupStartMs_ = 0;
     long long setupDoneMs_ = 0;     // time the scan result or the done card showed
     bool setupEnterPrev_ = false; // Enter key edge for the setup scan
@@ -552,6 +564,8 @@ int Run(HINSTANCE instance) {
         return 1;
     }
 
+    // 1 ms message wait while Setup / HUD animates: smooth 60 fps spinner.
+    timeBeginPeriod(1);
     MSG message{};
     bool running = true;
     while (running) {
@@ -568,6 +582,7 @@ int Run(HINSTANCE instance) {
     }
 
     app.Shutdown();
+    timeEndPeriod(1);
     g_app = nullptr;
     UnregisterClassW(kWindowClass, instance);
     return 0;
@@ -1104,6 +1119,7 @@ void App::StartFeatures(bool forceSetup) {
     setupActive_ = forceSetup || SetupAutoOpens(cfg_);
     wantAutoArm_ = !setupActive_;
     if (setupActive_) {
+        notice_.clear();
         setupStep_ = kSetupIntro;
         setupStatus_ = 0;
         setupFound_[0] = setupFound_[1] = false;
@@ -1473,8 +1489,11 @@ void App::OpenColorPicker(int slot) {
         // No colour value in the notice line: values live only in Advanced
         // Settings with the manual picker.
         SetNotice(Fmt(S_NOTICE_PICKED, T(slot == 0 ? S_FULL_HP : S_HALF_HP)));
+    } else if (!error.empty()) {
+        SetNotice(Fmt(S_NOTICE_PICK_FAILED, error));
     } else {
-        SetNotice(error.empty() ? T(S_NOTICE_PICK_CANCELLED) : Fmt(S_NOTICE_PICK_FAILED, error));
+        // The user cancelled with Esc or right click: no "cancelled" notice.
+        notice_.clear();
     }
 
     engine_.SetConfig(cfg_);
@@ -1684,14 +1703,19 @@ void PlayUiSound(int kind) {
     if (idx == 6 && !g_hoverSoundEnabled.load()) return;
     const float volume = static_cast<float>(std::clamp(g_uiSoundVolume.load(), 0, 100)) / 100.0f;
     if (volume <= 0.001f) return;
-    // Hover ticks only need a short gap (18 ms): each row edge gets its own
-    // clean tick while sweeping, and hover is no longer blocked by other
-    // sounds, so it never skips. Clicks and jingles are never throttled.
+    // PlaySoundW has one channel: a new sound stops the one that is playing.
+    // A hover tick must never cut a step / click / scan / jingle sound, so a
+    // tick is dropped while a real UI sound is still playing (plus a small
+    // safety gap). Hover ticks keep their short 18 ms gap among themselves.
     static unsigned long long s_lastHoverMs = 0;
+    static unsigned long long s_mainSoundEndMs = 0;
     const unsigned long long soundNowMs = GetTickCount64();
     if (idx == 6) {
+        if (soundNowMs < s_mainSoundEndMs + 30) return;
         if (soundNowMs - s_lastHoverMs < 18) return;
         s_lastHoverMs = soundNowMs;
+    } else {
+        s_mainSoundEndMs = soundNowMs + static_cast<unsigned long long>(defs[idx].totalMs);
     }
     const float baseGain = (idx == 0 || idx == 6) ? 0.55f : 0.80f;
     const float gain = baseGain * volume;
@@ -1820,6 +1844,7 @@ void App::TriggerAnalyzer() {
     analyzerActive_ = false;
     setupRescan_ = true;
     setupActive_ = true;
+    notice_.clear();
     hudMode_ = false;
     ApplyWindowLayout();
     // v1.7.24: Rescan is the Setup tutorial wall scan, 1 to 1: the same
@@ -1939,6 +1964,7 @@ void App::CloseAnalyzer() {
 // moves on. The Full position page starts the red box centred on the work
 // area so it can be dragged onto the health bar, as in picture 2.
 void App::StartSetupStep(int step) {
+    FinishSetupScan(false);
     setupStep_ = std::clamp(step, 0, kSetupSteps - 1);
     setupStatus_ = 0;
     setupFound_[0] = setupFound_[1] = false;
@@ -1974,92 +2000,110 @@ void App::StartSetupStep(int step) {
 
 // One setup scan for the current scan page: FullScan reads the full health
 // wall (green bar, slot 0), HalfScan reads the damaged wall (orange, slot 1).
+// v1.8.5: the scan starts at once and the spinner runs on the UI thread while
+// a worker thread takes the screenshot and reads the health bar. The UI never
+// blocks, so the spinner never freezes.
 void App::StartSetupDetect() {
     if (!SetupIsScanStep(setupStep_)) return;
+    if (setupScanRunning_) return;
     setupColor_ = (setupStep_ == kSetupHalfScan) ? 1 : 0;
     setupFound_[setupColor_] = false;
     setupStatus_ = 1; // analyzing
-    setupPickQueued_ = true;
+    setupPickQueued_ = false;
     setupStartMs_ = MsNow();
     PlayUiSound(2);
-}
-
-// One setup scan: the window and the red box hide, the screen is captured
-// once, and the health bar is read inside the red box only. Found: the wall
-// colour goes into its slot (full health = slot 0, damaged = slot 1). The
-// picked colour is never shown as a value.
-void App::RunSetupPick() {
     if (!hwnd_) return;
+
     const RECT& liveBox = analyzerBox_.Box();
     if (liveBox.right > liveBox.left && liveBox.bottom > liveBox.top) cfg_.analyzerBox = liveBox;
-    const bool wasVisible = IsWindowVisible(hwnd_) != FALSE;
-    const bool macroWasEnabled = engine_.Enabled();
-    if (macroWasEnabled) engine_.SetEnabled(false);
+    const RECT scanBox = cfg_.analyzerBox;
+    const int color = setupColor_;
+
+    // The window stays open and visible while scanning. On Windows 10 2004+
+    // it is excluded from the capture for the short screenshot
+    // (WDA_EXCLUDEFROMCAPTURE): the user still sees the window, but the DXGI
+    // capture sees the game behind it. Only older Windows falls back to hiding
+    // it for the capture.
+    setupScanWasVisible_ = IsWindowVisible(hwnd_) != FALSE;
+    setupScanMacroWasEnabled_ = engine_.Enabled();
+    if (setupScanMacroWasEnabled_) engine_.SetEnabled(false);
     engine_.Stop();
-    // v1.8.4: the Setup window stays open and visible while scanning. On
-    // Windows 10 2004+ the window is excluded from the capture for the short
-    // screenshot (SetWindowDisplayAffinity with WDA_EXCLUDEFROMCAPTURE): the
-    // user still sees the window, but the DXGI capture sees the game behind
-    // it. Only older Windows falls back to hiding it for the capture.
     constexpr DWORD kExcludeFromCapture = 0x00000011; // WDA_EXCLUDEFROMCAPTURE
-    bool excluded = false;
-    if (wasVisible) excluded = SetWindowDisplayAffinity(hwnd_, kExcludeFromCapture) != FALSE;
-    const LONG_PTR oldEx = GetWindowLongPtrW(hwnd_, GWL_EXSTYLE);
-    if (wasVisible && !excluded) {
-        SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, oldEx | WS_EX_LAYERED);
+    setupScanExcluded_ = false;
+    setupScanOldEx_ = GetWindowLongPtrW(hwnd_, GWL_EXSTYLE);
+    if (setupScanWasVisible_) setupScanExcluded_ = SetWindowDisplayAffinity(hwnd_, kExcludeFromCapture) != FALSE;
+    if (setupScanWasVisible_ && !setupScanExcluded_) {
+        SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, setupScanOldEx_ | WS_EX_LAYERED);
         SetLayeredWindowAttributes(hwnd_, 0, 0, LWA_ALPHA);
     }
     analyzerBox_.SetVisible(false);
     DwmFlush();
-    Sleep(45);
 
-    int originX = 0, originY = 0, width = 0, height = 0, stride = 0;
-    std::vector<std::uint8_t> pixels;
-    std::string error;
-    AutoPickResult result;
-    const bool captured = CaptureScreenForAutoPick(originX, originY, width, height, pixels, stride, error);
-    if (captured) {
-        const RECT roi{cfg_.analyzerBox.left - originX, cfg_.analyzerBox.top - originY,
-                       cfg_.analyzerBox.right - originX, cfg_.analyzerBox.bottom - originY};
-        DetectHealthBar(pixels.data(), width, height, stride, result, &roi, setupColor_);
-    }
+    setupScanColor_ = color;
+    setupScanResult_ = AutoPickResult{};
+    setupScanDone_.store(false, std::memory_order_release);
+    setupScanRunning_ = true;
+    setupScanThread_ = std::thread([this, scanBox, color]() {
+        CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        Sleep(45);
+        int originX = 0, originY = 0, width = 0, height = 0, stride = 0;
+        std::vector<std::uint8_t> pixels;
+        std::string error;
+        AutoPickResult result;
+        const bool captured = CaptureScreenForAutoPick(originX, originY, width, height, pixels, stride, error);
+        if (captured) {
+            const RECT roi{scanBox.left - originX, scanBox.top - originY, scanBox.right - originX,
+                           scanBox.bottom - originY};
+            DetectHealthBar(pixels.data(), width, height, stride, result, &roi, color);
+        }
+        setupScanResult_ = result;
+        setupScanDone_.store(true, std::memory_order_release);
+        CoUninitialize();
+    });
+}
 
-    if (wasVisible) {
-        if (excluded) {
+// Finishes the worker scan on the UI thread: joins the thread, restores the
+// window and the macro, and (when applyResult is true) saves the picked colour
+// and restarts the engine. Safe to call when no scan is running.
+void App::FinishSetupScan(bool applyResult) {
+    if (!setupScanRunning_) return;
+    if (setupScanThread_.joinable()) setupScanThread_.join();
+    setupScanRunning_ = false;
+    if (hwnd_ && setupScanWasVisible_) {
+        if (setupScanExcluded_) {
             SetWindowDisplayAffinity(hwnd_, 0); // back to normal
         } else {
             SetLayeredWindowAttributes(hwnd_, 0, 255, LWA_ALPHA);
-            if (!clickThrough_) SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, oldEx);
+            if (!clickThrough_) SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, setupScanOldEx_);
         }
-        if (!hidden_) {
-            ForceForeground(hwnd_);
+        if (!hidden_) ForceForeground(hwnd_);
+    }
+    const AutoPickResult& result = setupScanResult_;
+    const bool slotOk = result.slot == setupScanColor_;
+    const bool found = setupScanDone_.load(std::memory_order_acquire) && result.found && result.color.set && slotOk;
+    if (applyResult && setupScanColor_ >= 0 && setupScanColor_ < 2) {
+        setupFound_[setupScanColor_] = found;
+        if (found) {
+            cfg_.target[setupScanColor_] = result.color;
+            SaveConfig(false);
         }
     }
-
-    const bool slotOk = result.slot == setupColor_;
-    const bool found = result.found && result.color.set && slotOk;
-    setupFound_[setupColor_] = found;
-    if (found) {
-        cfg_.target[setupColor_] = result.color;
-        SaveConfig(false);
-    }
-
     engine_.SetConfig(cfg_);
     engineCfg_ = cfg_;
-    engine_.Start(hwnd_);
-    if (macroWasEnabled) engine_.SetEnabled(true);
+    if (hwnd_ && !locked_ && !invis_) engine_.Start(hwnd_);
+    if (setupScanMacroWasEnabled_) engine_.SetEnabled(true);
+    UpdateScanBox();
 }
 
 void App::UpdateSetup() {
     if (!setupActive_) return;
     if (setupStep_ < 0 || setupStep_ >= kSetupSteps) return;
     // Enter / Next moves on and starts a scan; Backspace / Back returns to the
-    // previous step; F7 and Esc close setup. There is no R / Redo option any
-    // more (v1.8.4). The footer buttons set the request flags through
-    // ApplyGuiOutputs.
+    // previous step; Esc closes setup (v1.8.5: no F7 skip, only the X button).
+    // There is no R / Redo option any more (v1.8.4). The footer buttons set
+    // the request flags through ApplyGuiOutputs.
     const bool enterDown = (GetAsyncKeyState(VK_RETURN) & 0x8000) != 0;
     const bool backDown = (GetAsyncKeyState(VK_BACK) & 0x8000) != 0;
-    const bool f7Down = (GetAsyncKeyState(VK_F7) & 0x8000) != 0;
     const bool escDown = (GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0;
     const UINT padNow = PadMask();
     const bool padDownPressed = ((padNow & ~setupPadMask_) & PadBit(PadButton::DpadDown)) != 0;
@@ -2068,14 +2112,12 @@ void App::UpdateSetup() {
     setupEnterPrev_ = enterDown;
     const bool backPressed = backDown && !setupBackPrev_;
     setupBackPrev_ = backDown;
-    const bool f7Pressed = f7Down && !setupF7Prev_;
-    setupF7Prev_ = f7Down;
     const bool escPressed = escDown && !setupEscPrev_;
     setupEscPrev_ = escDown;
 
-    // F7 and Esc close setup at once (all steps, including Rescan). Esc first
+    // Esc closes setup at once (all steps, including Rescan). Esc first
     // cancels a keybind recording, then a second Esc closes setup.
-    if (f7Pressed || (escPressed && !gui_.RecordingKey())) {
+    if (escPressed && !gui_.RecordingKey()) {
         PlayUiSound(0);
         CloseSetup(false);
         return;
@@ -2115,14 +2157,12 @@ void App::UpdateSetup() {
             if (nextReq) StartSetupDetect();
             return;
         }
-        if (setupPickQueued_) {
-            setupPickQueued_ = false;
-            RunSetupPick();
-            // The spinner starts after the capture, so it always spins the
-            // full analyze time and never pops straight to the result.
-            setupStartMs_ = MsNow();
+        if (setupScanRunning_ && setupScanDone_.load(std::memory_order_acquire)) {
+            FinishSetupScan(true);
         }
-        if (setupStatus_ == 1 && MsNow() - setupStartMs_ >= kSetupAnalyzeMs) {
+        // Wait for the worker capture and for the analyze time, so the
+        // spinner always runs its full length and never pops to the result.
+        if (setupStatus_ == 1 && !setupScanRunning_ && MsNow() - setupStartMs_ >= kSetupAnalyzeMs) {
             // v1.7.26: success comes only from this fresh scan. Never fall
             // back to the colours that were saved before.
             const bool found = setupFound_[setupColor_];
@@ -2173,6 +2213,7 @@ void App::ApplyBestSettings() {
 }
 
 void App::CloseSetup(bool finished) {
+    FinishSetupScan(false);
     if (finished) ApplyBestSettings();
     setupRescan_ = false;
     setupActive_ = false;
@@ -2196,8 +2237,10 @@ void App::RequestHotkey(int id) {
     switch (id) {
     case HotkeyManager::kToggleMacro: requestToggle_ = true; break;
     case HotkeyManager::kToggleBox: requestBox_ = true; break;
-    case HotkeyManager::kPick1: requestPickSlot_ = 0; break;
-    case HotkeyManager::kPick2: requestPickSlot_ = 1; break;
+    // Colour-pick hotkeys are off while Setup is open, so a key press in
+    // Setup never hides the window or shows a "picking cancelled" notice.
+    case HotkeyManager::kPick1: if (!setupActive_) requestPickSlot_ = 0; break;
+    case HotkeyManager::kPick2: if (!setupActive_) requestPickSlot_ = 1; break;
     case HotkeyManager::kToggleMenu: requestMenu_ = true; break;
     case HotkeyManager::kHideAll: requestHide_ = true; break;
     case HotkeyManager::kInvis: requestInvis_ = true; break;
@@ -2270,7 +2313,7 @@ void App::ProcessHotkeys() {
         return;
     }
     const int pickSlot = requestPickSlot_.exchange(-1);
-    if (pickSlot >= 0) OpenColorPicker(pickSlot);
+    if (pickSlot >= 0 && !setupActive_) OpenColorPicker(pickSlot);
     if (requestMenu_.exchange(false)) ToggleMenu();
 }
 
@@ -2748,6 +2791,7 @@ void App::Tick() {
     if (gui_.TakeSetupRequest()) {
         setupRescan_ = false;
         setupActive_ = true;
+        notice_.clear();
         hudMode_ = false;
         ApplyWindowLayout();
         StartSetupStep(kSetupIntro);
@@ -2822,13 +2866,14 @@ void App::Tick() {
     // v1.7.24: the menu may use a little more CPU for smooth animations:
     // ~120 fps while the mouse/keyboard is active, 16 ms while Setup/HUD moves.
     // Hidden and HUD-only states keep the same low frame counts as before.
-    const bool hudQuiet = hudMode_ && !inputNow;
-    const auto minFrame = winAnim_ ? std::chrono::milliseconds(8)
-                                   : (inputNow && !hudQuiet ? std::chrono::milliseconds(8)
-                                                            : (smoothNow ? std::chrono::milliseconds(16)
-                                                                         : (renderNow < uiWarmUntil_
-                                                                                ? std::chrono::milliseconds(100)
-                                                                                : std::chrono::milliseconds(5000))));
+    // v1.8.5: while something moves (Setup, HUD animation, input, window
+    // resize) do not gate with a 16 ms sleep: Present(1, 0) already waits for
+    // the display's vertical sync. A 16 ms sleep on top of vsync skipped every
+    // other frame and made the Setup spinner choppy. A small 4 ms gate with
+    // the 1 ms timer resolution keeps the loop in step with the display.
+    const auto minFrame = smoothNow ? std::chrono::milliseconds(4)
+                                    : (renderNow < uiWarmUntil_ ? std::chrono::milliseconds(100)
+                                                                : std::chrono::milliseconds(5000));
     if (lastRender_.time_since_epoch().count() != 0 && renderNow - lastRender_ < minFrame) {
         const long long remainMs =
             std::chrono::duration_cast<std::chrono::milliseconds>(minFrame - (renderNow - lastRender_)).count();
@@ -2999,6 +3044,7 @@ bool App::HandleMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam,
 }
 
 void App::Shutdown() {
+    FinishSetupScan(false);
     engine_.Stop();
     RemoveTrayIcon();
     UpdatePanelFromWindow();

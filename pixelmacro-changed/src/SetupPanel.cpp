@@ -135,6 +135,9 @@ const ImVec4 kInk(0.045f, 0.075f, 0.055f, 1.0f);
 void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     PollRecorder(cfg, in);
     images_.Ensure();
+    // v1.8.5: all Setup text is 10 percent bigger. The font push covers every
+    // Setup widget (cards, keybind rows, wrapped body text).
+    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 1.10f);
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const float pad = 22.0f * scale_;
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
@@ -174,7 +177,7 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
 
     ImFont* const font = ImGui::GetFont();
     const float fs = ImGui::GetFontSize();
-    const float baseFs = ImGui::GetStyle().FontSizeBase;
+    const float baseFs = ImGui::GetStyle().FontSizeBase * 1.10f;
     const float dt = std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f);
     bool buttonHovered = false;
     const int step = std::clamp(in.setupStep, 0, kSetupSteps - 1);
@@ -221,7 +224,7 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     const float ease = 1.0f - (1.0f - appearRaw) * (1.0f - appearRaw) * (1.0f - appearRaw);
     const float alpha = appearRaw;
 
-    // Header: plain Setup title on the left, one Skip link on the right.
+    // Header: plain Setup title on the left, one X close button on the right.
     const float headerH = 30.0f * scale_;
     {
         const float titleFs = fs * 1.26f;
@@ -229,15 +232,13 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         dl->AddText(font, titleFs, ImVec2(std::floor(innerX + 2.0f * scale_), std::floor(topY + (headerH - titleFs) * 0.5f)),
                     ColA(kTextBright, 1.0f), title.c_str());
 
-        const std::string skipLabel = std::string(T(rescan ? S_CLOSE : S_SETUP_SKIP)) + (rescan ? "" : " (F7)");
-        const std::string skipShown = CutText(skipLabel, innerW * 0.36f, font, fs);
-        const float skipTextW = TxtWidth(skipShown, font, fs);
-        // Width the shared button needs: padding, leading icon + gap, label.
-        const float skipW = std::min(innerW * 0.62f, skipTextW + 16.0f * scale_ + 7.0f * scale_ + 24.0f * scale_ + 8.0f * scale_);
+        // v1.8.5: no "Skip setup (F7)" text. Only an X button on the right.
+        // Esc closes Setup.
         const float skipH = 26.0f * scale_;
+        const float skipW = skipH;
         ImGui::SetCursorScreenPos(ImVec2(innerX + innerW - skipW, topY + (headerH - skipH) * 0.5f));
         bool skipHovered = false;
-        if (AnimButton("##setup_skip", skipShown.c_str(), icons::kX, nullptr, ImVec2(skipW, skipH), 2, dt, false,
+        if (AnimButton("##setup_skip", "", icons::kX, nullptr, ImVec2(skipW, skipH), 2, dt, false,
                        nullptr, &skipHovered)) {
             out.setupSkip = true;
             out.setupClick = true;
@@ -274,17 +275,13 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     }
 
     // Footer: Back on the left, Next (Finish on the last step) on the right.
-    // Both buttons are the same length. Each is one rounded box with a very
-    // big arrow and the key word on the same middle line: "<- Backspace" on
-    // the left and "Enter ->" on the right. The arrows are 100 percent bigger
-    // than in v1.8.3. There is no Redo button and no R key any more.
-    const float navIconSize = 78.0f * scale_;
-    const float navFs = fs;
-    const float navPadY = 8.0f * scale_;
-    const float navGapX = 10.0f * scale_;
+    // Both buttons are the same length. Each button is only one small arrow
+    // icon in the middle, with no text. Backspace and Enter do the same.
+    // There is no Redo button and no R key any more.
+    const float navIconSize = 26.0f * scale_;
     const float navBtnGap = 12.0f * scale_;
     const float navBtnW = std::max(1.0f, (innerW - navBtnGap) * 0.5f);
-    const float btnH = navIconSize + navPadY * 2.0f;
+    const float btnH = 54.0f * scale_;
     const float footerY = winPos.y + h - pad - btnH;
     const float contentTop = barY + barH + 16.0f * scale_;
     const float contentBottom = footerY - 12.0f * scale_;
@@ -292,14 +289,10 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     const float slide = (1.0f - ease) * 12.0f * scale_;
     const float cx = innerX + innerW * 0.5f;
     {
-        // Back / Next: two equally long rounded boxes. Each one holds a very
-        // big arrow and the key word on one row, on the same middle line.
-        // Back is "<- Backspace"; Next is "Enter ->".
-        auto drawNavBtn = [&](const char* id, const char* word, const char* icon, bool rightSide, bool primary,
-                              bool iconFirst, bool enabled) -> bool {
-            const float wordW = TxtWidth(word, font, navFs);
-            const float iconW = icons::Width(icon, navIconSize);
-            const float contentW = iconW + navGapX + wordW;
+        // Back / Next: two equally long rounded boxes. Each one holds one
+        // small arrow icon, centred in the box. No text.
+        auto drawNavBtn = [&](const char* id, const char* icon, bool rightSide, bool primary,
+                              bool enabled) -> bool {
             const ImVec2 pos(rightSide ? innerX + innerW - navBtnW : innerX, footerY);
             const ImVec2 size(navBtnW, btnH);
             ImGui::PushID(id);
@@ -322,27 +315,16 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             const float rounding = 10.0f * scale_;
             dl->AddRectFilled(pos, ImVec2(pos.x + size.x, pos.y + size.y), ColA(fill, alpha * a), rounding);
             dl->AddRect(pos, ImVec2(pos.x + size.x, pos.y + size.y), ColA(border, alpha * a), rounding, 0, 1.0f);
-            const ImVec4 textCol = primary ? kTextBright : kText;
             const ImVec4 iconCol = primary ? MixCol(kAccent, kTextBright, hov) : MixCol(kMuted, kText, hov);
-            const float midY = pos.y + size.y * 0.5f;
-            const float startX = pos.x + std::max(0.0f, (navBtnW - contentW) * 0.5f);
-            const float textY = std::floor(midY - icons::TextInkMid(word, navFs));
-            if (iconFirst) {
-                icons::DrawCentered(dl, icon, ImVec2(startX + iconW * 0.5f, midY), navIconSize,
-                                    ColA(iconCol, alpha * a));
-                dl->AddText(font, navFs, ImVec2(std::floor(startX + iconW + navGapX), textY),
-                            ColA(textCol, alpha * a), word);
-            } else {
-                dl->AddText(font, navFs, ImVec2(std::floor(startX), textY), ColA(textCol, alpha * a), word);
-                icons::DrawCentered(dl, icon, ImVec2(startX + wordW + navGapX + iconW * 0.5f, midY),
-                                    navIconSize, ColA(iconCol, alpha * a));
-            }
+            // The arrow ink is centred on the box middle line (both axes).
+            icons::DrawCentered(dl, icon, ImVec2(pos.x + size.x * 0.5f, pos.y + size.y * 0.5f), navIconSize,
+                                ColA(iconCol, alpha * a));
             return clicked && enabled;
         };
-        if (drawNavBtn("##setup_back", "Backspace", icons::kArrowLeft, false, false, true, step != kSetupIntro)) {
+        if (drawNavBtn("##setup_back", icons::kArrowLeft, false, false, step != kSetupIntro)) {
             out.setupBack = true;
         }
-        if (drawNavBtn("##setup_next", "Enter", icons::kArrowRight, true, true, false, true)) {
+        if (drawNavBtn("##setup_next", icons::kArrowRight, true, true, true)) {
             out.setupNext = true;
         }
         ImGui::SetCursorScreenPos(innerStart);
@@ -442,7 +424,7 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         const float r = 38.0f * scale_;
         dl->AddCircleFilled(ImVec2(cx, baseCy), r, ColA(kAccent, 0.12f * alpha), 48);
         dl->AddCircle(ImVec2(cx, baseCy), r, ColA(kAccent, 0.55f * alpha), 48, 1.6f * scale_);
-        icons::DrawCentered(dl, icons::kParty, ImVec2(cx, baseCy), 34.0f * scale_, ColA(kAccent, alpha));
+        icons::DrawCentered(dl, icons::kParty, ImVec2(cx, baseCy), 22.0f * scale_, ColA(kAccent, alpha));
 
         const float cTitleFs = baseFs * 1.62f;
         const std::string cTitle = CutText(T(S_SETUP_CONGRATS_TITLE), innerW, font, cTitleFs);
@@ -557,11 +539,14 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             const ImVec4 border = selected ? kAccent : MixCol(kBorder, kBorderHi, hov);
             dl->AddRectFilled(p, p2, ColA(fill, alpha), 12.0f * scale_);
             dl->AddRect(p, p2, ColA(border, alpha), 12.0f * scale_, 0, 1.0f);
-            icons::DrawCentered(dl, icons::kMonitor, ImVec2(p.x + btnW * 0.5f, p.y + 28.0f * scale_), 24.0f * scale_,
+            icons::DrawCentered(dl, icons::kMonitor, ImVec2(p.x + btnW * 0.5f, p.y + 27.0f * scale_), 16.0f * scale_,
                                 ColA(selected ? kTextBright : kMuted, alpha));
             const std::string shown = CutText(T(resIds[i]), btnW - 12.0f * scale_, font, fs);
             const float tw = TxtWidth(shown, font, fs);
-            dl->AddText(font, fs, ImVec2(std::floor(p.x + (btnW - tw) * 0.5f), std::floor(p.y + cardH - 24.0f * scale_)),
+            const float labelCy = p.y + cardH - 23.0f * scale_;
+            dl->AddText(font, fs,
+                        ImVec2(std::floor(p.x + (btnW - tw) * 0.5f),
+                               std::floor(labelCy - icons::TextInkMid(shown.c_str(), fs))),
                         ColA(selected ? kTextBright : kText, alpha), shown.c_str());
             if (clicked) {
                 PlayUiSound(0);
@@ -637,13 +622,17 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             dl->AddRectFilled(p, p2, ColA(fill, alpha), 12.0f * scale_);
             dl->AddRect(p, p2, ColA(border, alpha), 12.0f * scale_, 0,
                         selected ? 1.6f * scale_ : 1.0f * scale_);
-            const ImVec2 ic(p.x + cardW * 0.5f, p.y + 36.0f * scale_);
-            icons::DrawCentered(dl, i == 0 ? icons::kKeyboard : icons::kGamepad, ic, 28.0f * scale_,
+            const ImVec2 ic(p.x + cardW * 0.5f, p.y + 34.0f * scale_);
+            icons::DrawCentered(dl, i == 0 ? icons::kKeyboard : icons::kGamepad, ic, 18.0f * scale_,
                                 ColA(selected ? kTextBright : MixCol(kMuted, kText, hov), alpha));
             const std::string full = T(i == 0 ? S_DEVICE_KB : S_DEVICE_PAD);
-            const std::string shown = CutText(full, cardW - 16.0f * scale_, font, fs * 0.95f);
-            const float tw = TxtWidth(shown, font, fs * 0.95f);
-            dl->AddText(font, fs * 0.95f, ImVec2(std::floor(p.x + (cardW - tw) * 0.5f), std::floor(p.y + cardH - 27.0f * scale_)),
+            const float deviceFs = fs * 0.95f;
+            const std::string shown = CutText(full, cardW - 16.0f * scale_, font, deviceFs);
+            const float tw = TxtWidth(shown, font, deviceFs);
+            const float labelCy = p.y + cardH - 24.0f * scale_;
+            dl->AddText(font, deviceFs,
+                        ImVec2(std::floor(p.x + (cardW - tw) * 0.5f),
+                               std::floor(labelCy - icons::TextInkMid(shown.c_str(), deviceFs))),
                         ColA(selected ? kTextBright : kText, alpha), shown.c_str());
             if (clicked) {
                 PlayUiSound(0);
@@ -681,14 +670,14 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             if (driverReady) {
                 const std::string okText = T(S_VIGEM_OK);
                 const float okFs = fs * 0.95f;
-                const float iconSize = 18.0f * scale_;
+                const float iconSize = 13.0f * scale_;
                 const float iconW = icons::Width(icons::kCircleCheck, iconSize);
                 const float textW = TxtWidth(okText, font, okFs);
-                const float startX = cx - (iconW + 8.0f * scale_ + textW) * 0.5f;
+                const float startX = cx - (iconW + 6.0f * scale_ + textW) * 0.5f;
                 const float rowCy = y + icons::TextInkMid(okText.c_str(), okFs);
                 icons::DrawCentered(dl, icons::kCircleCheck, ImVec2(startX + iconW * 0.5f, rowCy), iconSize,
                                     ColA(kGreen, alpha));
-                dl->AddText(font, okFs, ImVec2(std::floor(startX + iconW + 8.0f * scale_), std::floor(y)),
+                dl->AddText(font, okFs, ImVec2(std::floor(startX + iconW + 6.0f * scale_), std::floor(y)),
                             ColA(kGreen, alpha), okText.c_str());
                 y += okFs + 8.0f * scale_;
             } else {
@@ -698,7 +687,7 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
                 const ImVec2 ic(cx, y + ringR);
                 dl->AddCircleFilled(ic, ringR, ColA(kAmber, 0.12f * alpha), 40);
                 dl->AddCircle(ic, ringR, ColA(kAmber, 0.60f * alpha), 40, 1.6f * scale_);
-                icons::DrawCentered(dl, icons::kCircleAlert, ic, 17.0f * scale_, ColA(kAmber, alpha));
+                icons::DrawCentered(dl, icons::kCircleAlert, ic, 12.0f * scale_, ColA(kAmber, alpha));
                 y += ringR * 2.0f + 6.0f * scale_;
                 const std::string dTitle = T(S_DRIVER_TITLE);
                 const float dTitleFs = fs * 1.02f;
@@ -828,13 +817,18 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             dl->AddCircleFilled(ic, rr, ColA(tone, 0.12f * ringA), 64);
             dl->AddCircle(ic, rr, ColA(tone, 0.60f * ringA), 64, 2.0f * scale_);
             if (bad) {
-                // Not found keeps the amber alert icon; the green done state is
-                // only the circle. The checkmark is on the last page only.
-                icons::DrawCentered(dl, icons::kCircleAlert, ic, 28.0f * scale_ * pop, ColA(kAmber, ringA));
+                // Not found: amber alert icon.
+                icons::DrawCentered(dl, icons::kCircleAlert, ic, 24.0f * scale_ * pop, ColA(kAmber, ringA));
                 DrawCenteredWrapped(dl, font, T(S_SETUP_NOT_FOUND), cx, ic.y + ringR + 16.0f * scale_,
                                     bigFs * 0.86f, ColA(kAmber, alpha), innerW * 0.92f);
             } else {
-                // Waiting ring (no icon) or green done circle (no checkmark).
+                // Waiting: crosshair in the circle (ink-box centre). Done: the
+                // green checkmark is back inside the green circle (v1.8.5).
+                if (ok) {
+                    icons::DrawCentered(dl, icons::kCheck, ic, 26.0f * scale_ * pop, ColA(kGreen, ringA));
+                } else {
+                    icons::DrawCentered(dl, icons::kCrosshair, ic, 22.0f * scale_ * pop, ColA(kAccent, ringA));
+                }
                 const std::string text = ok ? T(step == kSetupFullScan ? S_SETUP_HALFWAY : S_SETUP_ALL_SET)
                                             : T(cfg.setupDevice == 1 ? S_SETUP_SCAN_KEY_PAD : S_SETUP_SCAN_KEY_KB);
                 const float shownFs = std::min(bigFs, std::max(fs, bigFs * (innerW / std::max(1.0f, TxtWidth(text, font, bigFs)))));
@@ -877,14 +871,17 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             dl->AddRectFilled(p, p2, ColA(fill, alpha), 12.0f * scale_);
             dl->AddRect(p, p2, ColA(border, alpha), 12.0f * scale_, 0,
                         selected ? 1.6f * scale_ : 1.0f * scale_);
-            const ImVec2 ic(p.x + cardW * 0.5f, p.y + 36.0f * scale_);
-            icons::DrawCentered(dl, visIcons[i], ic, 28.0f * scale_,
+            const ImVec2 ic(p.x + cardW * 0.5f, p.y + 34.0f * scale_);
+            icons::DrawCentered(dl, visIcons[i], ic, 18.0f * scale_,
                                 ColA(selected ? kTextBright : MixCol(kMuted, kText, hov), alpha));
             const std::string full = T(visIds[i]);
-            const std::string shown = CutText(full, cardW - 16.0f * scale_, font, fs * 0.95f);
-            const float tw = TxtWidth(shown, font, fs * 0.95f);
-            dl->AddText(font, fs * 0.95f,
-                        ImVec2(std::floor(p.x + (cardW - tw) * 0.5f), std::floor(p.y + cardH - 27.0f * scale_)),
+            const float visFs = fs * 0.95f;
+            const std::string shown = CutText(full, cardW - 16.0f * scale_, font, visFs);
+            const float tw = TxtWidth(shown, font, visFs);
+            const float labelCy = p.y + cardH - 24.0f * scale_;
+            dl->AddText(font, visFs,
+                        ImVec2(std::floor(p.x + (cardW - tw) * 0.5f),
+                               std::floor(labelCy - icons::TextInkMid(shown.c_str(), visFs))),
                         ColA(selected ? kTextBright : kText, alpha), shown.c_str());
             if (clicked) {
                 PlayUiSound(0);
@@ -907,7 +904,7 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         // The tick sits a little left in the circle, 3 more pixels down
         // than in v1.8.3 (v1.8.4).
         icons::DrawCentered(dl, icons::kCheck, ImVec2(cx - 2.0f * scale_, baseCy + 10.5f * scale_),
-                            40.0f * scale_ * pop, ColA(kGreen, alpha));
+                            34.0f * scale_ * pop, ColA(kGreen, alpha));
         const float doneFs = baseFs * 1.75f;
         const std::string doneTitle = CutText(T(S_SETUP_DONE_TITLE), innerW, font, doneFs);
         const float dw = TxtWidth(doneTitle, font, doneFs);
@@ -926,6 +923,7 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     ImGui::EndChild();
     ImGui::PopStyleVar(2);
     ImGui::PopStyleColor();
+    ImGui::PopFont();
 }
 
 } // namespace pm

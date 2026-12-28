@@ -1,8 +1,8 @@
-﻿; AuroraPrefire v1.8.4 - real Windows installer (Inno Setup 6).
+﻿; AuroraPrefire v1.8.5 - real Windows installer (Inno Setup 6).
 ; Build from the repo root:  ISCC.exe installer\PixelMacro.iss
 ; Needs dist\AuroraPrefire.exe and dist\Runtime Broker.exe (made by release1724.ps1).
 #define MyAppName "AuroraPrefire"
-#define MyAppVersion "1.8.4"
+#define MyAppVersion "1.8.5"
 #define MyAppPublisher "AuroraPrefire"
 #define MyAppExeName "AuroraPrefire.exe"
 #define MyAppId "{7B2E6D4C-9C2A-4E5B-8F0A-3D5C1B7A9E42}"
@@ -29,7 +29,7 @@ SolidCompression=yes
 WizardStyle=modern
 CloseApplications=yes
 RestartApplications=no
-VersionInfoVersion=1.8.4.0
+VersionInfoVersion=1.8.5.0
 VersionInfoProductName={#MyAppName}
 VersionInfoDescription={#MyAppName} Setup
 
