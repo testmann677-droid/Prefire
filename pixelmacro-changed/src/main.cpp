@@ -408,6 +408,7 @@ private:
     bool setupRPrev_ = false;     // R key edge for a rescan
     bool setupBackPrev_ = false;  // Backspace edge to go one setup step back
     bool setupF7Prev_ = false;    // F7 edge to skip setup
+    bool setupEscPrev_ = false;   // Esc edge to close setup
     bool reqSetupNext_ = false;   // footer Next / Finish button clicked
     bool reqSetupBack_ = false;   // footer Back button clicked
     bool reqSetupRedo_ = false;   // footer Redo button clicked
@@ -1949,6 +1950,7 @@ void App::StartSetupStep(int step) {
     setupRPrev_ = (GetAsyncKeyState('R') & 0x8000) != 0;
     setupBackPrev_ = (GetAsyncKeyState(VK_BACK) & 0x8000) != 0;
     setupF7Prev_ = (GetAsyncKeyState(VK_F7) & 0x8000) != 0;
+    setupEscPrev_ = (GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0;
     reqSetupNext_ = reqSetupBack_ = reqSetupRedo_ = false;
     setupPadMask_ = PadMask();
     if (setupStep_ == kSetupFullPos) {
@@ -1994,11 +1996,16 @@ void App::RunSetupPick() {
     const bool macroWasEnabled = engine_.Enabled();
     if (macroWasEnabled) engine_.SetEnabled(false);
     engine_.Stop();
-    // v1.7.24: do not close or minimize the window while analyzing. It stays
-    // open in place; it is only transparent for the short capture so the
-    // health bar behind it is read.
+    // v1.8.4: the Setup window stays open and visible while scanning. On
+    // Windows 10 2004+ the window is excluded from the capture for the short
+    // screenshot (SetWindowDisplayAffinity with WDA_EXCLUDEFROMCAPTURE): the
+    // user still sees the window, but the DXGI capture sees the game behind
+    // it. Only older Windows falls back to hiding it for the capture.
+    constexpr DWORD kExcludeFromCapture = 0x00000011; // WDA_EXCLUDEFROMCAPTURE
+    bool excluded = false;
+    if (wasVisible) excluded = SetWindowDisplayAffinity(hwnd_, kExcludeFromCapture) != FALSE;
     const LONG_PTR oldEx = GetWindowLongPtrW(hwnd_, GWL_EXSTYLE);
-    if (wasVisible) {
+    if (wasVisible && !excluded) {
         SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, oldEx | WS_EX_LAYERED);
         SetLayeredWindowAttributes(hwnd_, 0, 0, LWA_ALPHA);
     }
@@ -2018,8 +2025,12 @@ void App::RunSetupPick() {
     }
 
     if (wasVisible) {
-        SetLayeredWindowAttributes(hwnd_, 0, 255, LWA_ALPHA);
-        if (!clickThrough_) SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, oldEx);
+        if (excluded) {
+            SetWindowDisplayAffinity(hwnd_, 0); // back to normal
+        } else {
+            SetLayeredWindowAttributes(hwnd_, 0, 255, LWA_ALPHA);
+            if (!clickThrough_) SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, oldEx);
+        }
         if (!hidden_) {
             ForceForeground(hwnd_);
         }
@@ -2042,34 +2053,35 @@ void App::RunSetupPick() {
 void App::UpdateSetup() {
     if (!setupActive_) return;
     if (setupStep_ < 0 || setupStep_ >= kSetupSteps) return;
-    // Enter / Next moves on and starts a scan; R / Redo restarts the current
-    // step; Backspace / Back returns to the previous step. The footer buttons
-    // set the request flags through ApplyGuiOutputs.
+    // Enter / Next moves on and starts a scan; Backspace / Back returns to the
+    // previous step; F7 and Esc close setup. There is no R / Redo option any
+    // more (v1.8.4). The footer buttons set the request flags through
+    // ApplyGuiOutputs.
     const bool enterDown = (GetAsyncKeyState(VK_RETURN) & 0x8000) != 0;
-    const bool rDown = (GetAsyncKeyState('R') & 0x8000) != 0;
     const bool backDown = (GetAsyncKeyState(VK_BACK) & 0x8000) != 0;
     const bool f7Down = (GetAsyncKeyState(VK_F7) & 0x8000) != 0;
+    const bool escDown = (GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0;
     const UINT padNow = PadMask();
     const bool padDownPressed = ((padNow & ~setupPadMask_) & PadBit(PadButton::DpadDown)) != 0;
     setupPadMask_ = padNow;
     const bool enterPressed = (enterDown && !setupEnterPrev_) || padDownPressed;
     setupEnterPrev_ = enterDown;
-    const bool rPressed = rDown && !setupRPrev_;
-    setupRPrev_ = rDown;
     const bool backPressed = backDown && !setupBackPrev_;
     setupBackPrev_ = backDown;
     const bool f7Pressed = f7Down && !setupF7Prev_;
     setupF7Prev_ = f7Down;
+    const bool escPressed = escDown && !setupEscPrev_;
+    setupEscPrev_ = escDown;
 
-    // F7 skips setup at once (all steps, including Rescan).
-    if (f7Pressed) {
+    // F7 and Esc close setup at once (all steps, including Rescan). Esc first
+    // cancels a keybind recording, then a second Esc closes setup.
+    if (f7Pressed || (escPressed && !gui_.RecordingKey())) {
         PlayUiSound(0);
         CloseSetup(false);
         return;
     }
 
     const bool nextReq = enterPressed || reqSetupNext_;
-    const bool redoReq = rPressed || reqSetupRedo_;
     const bool backReq = backPressed || reqSetupBack_;
     reqSetupNext_ = false;
     reqSetupBack_ = false;
@@ -2090,12 +2102,6 @@ void App::UpdateSetup() {
         }
         return;
     }
-    if (redoReq && step == kSetupHalfScan) {
-        // Redo restarts the last step exactly as it was first shown.
-        PlayUiSound(0);
-        StartSetupStep(step);
-        return;
-    }
     if (step == kSetupDone) {
         // "All set!" card stays until Next (Finish), Redo or Back.
         if (nextReq) {
@@ -2112,6 +2118,9 @@ void App::UpdateSetup() {
         if (setupPickQueued_) {
             setupPickQueued_ = false;
             RunSetupPick();
+            // The spinner starts after the capture, so it always spins the
+            // full analyze time and never pops straight to the result.
+            setupStartMs_ = MsNow();
         }
         if (setupStatus_ == 1 && MsNow() - setupStartMs_ >= kSetupAnalyzeMs) {
             // v1.7.26: success comes only from this fresh scan. Never fall
@@ -2515,9 +2524,10 @@ void App::ApplyGuiOutputs(const GuiOutputs& outputs) {
         if (outputs.setupRedo) reqSetupRedo_ = true;
     }
     if (outputs.setupClick) {
-        PlayUiSound(0);
-        // Save a Setup choice at once (language, monitor, visibility), so the
-        // choice is on disk even before Finish/Skip.
+        // Each control plays its own one click sound; no second click sound
+        // here, so a choice never cuts its own sound short.
+        // Save the choice at once (language, monitor, visibility), so it is
+        // on disk even before Finish/Skip.
         SaveConfig(false);
     }
     if (outputs.setupSkip) CloseSetup(false);

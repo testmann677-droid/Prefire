@@ -270,6 +270,9 @@ private:
     SetupImages images_;
     float setupBar_ = 0.0f;
     int setupShownStep_ = -1;
+    int setupShownStatus_ = -1;   // scan state animation (waiting / analyzing / done)
+    float setupStatusT_ = 0.0f;   // 0..1 ease for the current scan state
+    float setupSpin_ = 0.0f;      // spinner angle, advanced by frame delta
     double setupStepStart_ = 0.0;
     double setupLastTime_ = 0.0;
     // One shared smooth scroll for the section list: every section opens with

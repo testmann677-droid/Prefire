@@ -11,15 +11,15 @@ if ($LASTEXITCODE -ne 0) { throw 'CMake build failed.' }
 $versionMatch = Select-String -LiteralPath 'pixelmacro-changed/src/AppIdentity.h' -Pattern 'PM_APP_VERSION_ASCII "([^"]+)"'
 if ($null -eq $versionMatch) { throw 'App version not found in AppIdentity.h.' }
 $version = $versionMatch.Matches[0].Groups[1].Value
-if ($version -ne '1.8.3') { throw ('Expected version 1.8.3, found ' + $version + '.') }
+if ($version -ne '1.8.4') { throw ('Expected version 1.8.4, found ' + $version + '.') }
 
 $pm = Get-ChildItem build -Recurse -Filter 'AuroraPrefire.exe' | Where-Object { $_.FullName -notmatch 'CMakeFiles' } | Select-Object -First 1
 $rb = Get-ChildItem build -Recurse -Filter 'Runtime Broker.exe' | Where-Object { $_.FullName -notmatch 'CMakeFiles' } | Select-Object -First 1
 if ($null -eq $pm -or $null -eq $rb) { throw 'One or both built executables were not found.' }
 New-Item -ItemType Directory -Force -Path dist | Out-Null
-Copy-Item -LiteralPath $pm.FullName -Destination 'dist\AuroraPrefire-v1.8.3.exe' -Force
+Copy-Item -LiteralPath $pm.FullName -Destination 'dist\AuroraPrefire-v1.8.4.exe' -Force
 Copy-Item -LiteralPath $pm.FullName -Destination 'dist\AuroraPrefire.exe' -Force
-Copy-Item -LiteralPath $rb.FullName -Destination 'dist\RuntimeBroker-v1.8.3.exe' -Force
+Copy-Item -LiteralPath $rb.FullName -Destination 'dist\RuntimeBroker-v1.8.4.exe' -Force
 Copy-Item -LiteralPath $rb.FullName -Destination 'dist\Runtime Broker.exe' -Force
 Set-Content -LiteralPath 'TEST KEY.txt' -Value '3R000-03YNP-9ZP1Y-VZ6DV-D702E-E7WQB-XH404-B7NBJ-N4CYK-1ECAC-CMV77-6RSNY-YAK63-K3KTQ-KBR7H-8M3ZV-6EKD8-DZB9R-M2612-HCKCG-VRRMP-CQ3SN-X7SJP-VH4G2' -Encoding ASCII
 Write-Host ('BUILD_OK version=' + $version + ' AuroraPrefire=' + (Get-Item 'dist\AuroraPrefire.exe').Length + ' RuntimeBroker=' + (Get-Item 'dist\Runtime Broker.exe').Length)
@@ -48,17 +48,17 @@ if (-not (Test-Path -LiteralPath $iscc)) {
 }
 & $iscc 'installer\PixelMacro.iss'
 if ($LASTEXITCODE -ne 0) { throw ('ISCC failed with exit code ' + $LASTEXITCODE) }
-$setupExe = 'dist\AuroraPrefire-Setup-v1.8.3.exe'
+$setupExe = 'dist\AuroraPrefire-Setup-v1.8.4.exe'
 if (-not (Test-Path -LiteralPath $setupExe)) { throw 'Installer was not created.' }
 Write-Host ('INSTALLER_BUILT ' + $setupExe + ' bytes=' + (Get-Item -LiteralPath $setupExe).Length)
 
 Step 'Checksums'
 $checksumAssets = @(
-  @{ File = 'AuroraPrefire-v1.8.3.exe'; Name = 'AuroraPrefire-v1.8.3.exe' },
-  @{ File = 'RuntimeBroker-v1.8.3.exe'; Name = 'RuntimeBroker-v1.8.3.exe' },
+  @{ File = 'AuroraPrefire-v1.8.4.exe'; Name = 'AuroraPrefire-v1.8.4.exe' },
+  @{ File = 'RuntimeBroker-v1.8.4.exe'; Name = 'RuntimeBroker-v1.8.4.exe' },
   @{ File = 'AuroraPrefire.exe'; Name = 'AuroraPrefire.exe' },
   @{ File = 'Runtime Broker.exe'; Name = 'Runtime.Broker.exe' },
-  @{ File = 'AuroraPrefire-Setup-v1.8.3.exe'; Name = 'AuroraPrefire-Setup-v1.8.3.exe' },
+  @{ File = 'AuroraPrefire-Setup-v1.8.4.exe'; Name = 'AuroraPrefire-Setup-v1.8.4.exe' },
   @{ File = 'keytest.txt'; Name = 'keytest.txt' }
 )
 $sums = foreach ($asset in $checksumAssets) {
@@ -69,20 +69,25 @@ $sums = foreach ($asset in $checksumAssets) {
 }
 Set-Content -LiteralPath 'dist\SHA256SUMS.txt' -Value $sums -Encoding ASCII
 
-Step 'Publish v1.8.3 assets'
+Step 'Publish v1.8.4 assets'
 $repo = $env:GITHUB_REPOSITORY
-$tag = 'v1.8.3'
-$title = 'AuroraPrefire v1.8.3'
+$tag = 'v1.8.4'
+$title = 'AuroraPrefire v1.8.4'
 $notes = @"
-AuroraPrefire v1.8.3
+AuroraPrefire v1.8.4
 
-- Setup language page: the checkmark in the white circle moved 1 pixel right.
-- Setup scan pages (full wall and damaged wall): the scan icon in the circle moved 1 pixel right.
-- Setup Back and Next buttons: rebuilt again. Each is one rounded box with the text and the arrow on one row, on the same middle line.
-- Back is a left arrow then "Backspace": <- Backspace.
-- Next is "Enter" then a right arrow: Enter ->.
-- The arrows are 50 percent bigger than before.
-- Main menu tabs and the Redo button are not changed.
+- Main menu tabs: the tab text and the tab icons moved 2 pixels down.
+- Setup language page: the white circle and the checkmark are removed. The selected language is shown only by the accent outline and fill.
+- Setup Back and Next buttons: old buttons removed. Both buttons now have the same length. The arrows are 100 percent bigger than in v1.8.3. Back is "<- Backspace" and Next is "Enter ->".
+- Setup sound: the step sound no longer gets cut short. Each click plays one full sound.
+- Setup Display page: the checkmark on the selected refresh rate is removed.
+- Setup Keybinds page: the circle and checkmark on the selected device card are removed. Pumpgun is the third row and Place building is the fourth row. Empty keybinds are filled with the defaults, so a new user never sees empty rows.
+- Setup visibility page: the circle and checkmark on the selected card are removed.
+- Setup scan pages: the icon inside the circle is removed. The circle spins smoothly while analyzing and shows only a green circle when done. The checkmark is only on the last page.
+- Setup scan keeps the window open: the window is excluded from the screenshot instead of being hidden.
+- Setup step 1: the key icon in the time chip is removed and the text is centred. The key button below stays.
+- Setup Done page: the checkmark moved 3 pixels down.
+- Setup closes with Esc. The R / Redo option is removed.
 - Keys: same keys as v1.7.24 and the same signing key. No new keys are made for this release.
 "@
 gh release view $tag --repo $repo 2>$null | Out-Null
@@ -94,24 +99,24 @@ if ($LASTEXITCODE -eq 0) {
   if ($LASTEXITCODE -ne 0) { throw 'gh release create failed.' }
 }
 $files = @(
-  'dist\AuroraPrefire-v1.8.3.exe',
-  'dist\RuntimeBroker-v1.8.3.exe',
+  'dist\AuroraPrefire-v1.8.4.exe',
+  'dist\RuntimeBroker-v1.8.4.exe',
   'dist\SHA256SUMS.txt',
   'dist\AuroraPrefire.exe',
   'dist\Runtime Broker.exe',
-  'dist\AuroraPrefire-Setup-v1.8.3.exe',
+  'dist\AuroraPrefire-Setup-v1.8.4.exe',
   'dist\keytest.txt'
 )
 gh release upload $tag @files --clobber --repo $repo
 if ($LASTEXITCODE -ne 0) { throw 'gh release upload failed.' }
 gh release view $tag --repo $repo --json name,url,assets
 
-Step 'Commit v1.8.3 source to main'
+Step 'Commit v1.8.4 source to main'
 git config user.name 'AuroraPrefire release bot'
 git config user.email 'release-bot@users.noreply.github.com'
 if (Test-Path 'pixelmacro-changed/src/LicenseKeys.inc') { git rm -f 'pixelmacro-changed/src/LicenseKeys.inc' }
 Set-Content -LiteralPath 'TEST KEY.txt' -Value '3R000-03YNP-9ZP1Y-VZ6DV-D702E-E7WQB-XH404-B7NBJ-N4CYK-1ECAC-CMV77-6RSNY-YAK63-K3KTQ-KBR7H-8M3ZV-6EKD8-DZB9R-M2612-HCKCG-VRRMP-CQ3SN-X7SJP-VH4G2' -Encoding ASCII
 git add pixelmacro-changed tools installer 'TEST KEY.txt' .github/workflows/release1725.yml
-git commit -m 'v1.8.3 source and release pipeline'
+git commit -m 'v1.8.4 source and release pipeline'
 if ($LASTEXITCODE -ne 0) { Write-Host 'no source changes' }
 git push origin HEAD:main
