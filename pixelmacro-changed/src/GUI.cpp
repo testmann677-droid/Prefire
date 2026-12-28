@@ -91,7 +91,7 @@ const char* SectionIcon(int kind) {
     case 3: return icons::kScan;
     case 4: return icons::kSliders;
     case 5: return icons::kKeyboard;
-    case 6: return icons::kGamepad;
+    case 6: return icons::kKeyboard;
     case 7: return icons::kFlask;
     case 8: return icons::kAppWindow;
     case 9: return icons::kRefresh;
@@ -177,9 +177,9 @@ void DrawSection(SectionUi& s, const char* bodyId, const char* title, bool& open
     const char* const icon = SectionIcon(SectionIconKind(bodyId));
     const ImVec4 iconCol = open ? kAccent : MixCol(kMuted, kText, s.hover);
     if (icon != nullptr) {
-        // Exact ink-box centre on the row's middle line, the same line the
-        // middle of the title letters sits on.
-        icons::DrawCentered(dl, icon, ImVec2(p.x + 21.0f * scale, p.y + rowH * 0.5f), 16.0f * scale,
+        // Exact ink-box centre on the row's middle line, shifted 2 pixels
+        // down, the same line the middle of the title letters sits on.
+        icons::DrawCentered(dl, icon, ImVec2(p.x + 21.0f * scale, p.y + rowH * 0.5f + 2.0f * scale), 16.0f * scale,
                             ColU32(iconCol));
     }
     const std::string titleShown = ElideText(title, std::max(1.0f, rowW - 62.0f * scale));

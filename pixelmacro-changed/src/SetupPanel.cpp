@@ -297,31 +297,25 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             const std::string label = CutText(T(labelId), std::max(1.0f, size.x - 20.0f * scale_), font, fs);
             const float labelFs = fs;
             const float hintFs = fs * 0.82f;
-            const float lineGap = 1.0f * scale_;
-            const float blockH = labelFs + lineGap + hintFs;
-            const float top = std::floor(pos.y + (size.y - blockH) * 0.5f);
-            const float labelW = TxtWidth(label, font, labelFs);
-            const float iconSize = 16.0f * scale_;
-            const float iconW = icon ? icons::Measure(icon, iconSize).x : 0.0f;
-            const float gap = icon ? 7.0f * scale_ : 0.0f;
-            const float totalW = labelW + iconW + gap;
-            const float startX = pos.x + (size.x - totalW) * 0.5f;
-            // The icon centre sits on the middle of the label text.
-            const float textMidY = top + icons::TextInkMid(label.c_str(), labelFs);
+            // The arrow icon is bigger and centred in the button box. The
+            // label sits at the outer edge (left for Back, right for Next);
+            // the key hint sits below it at the same edge.
+            const float iconSize = 26.0f * scale_;
             const ImVec4 textCol = kind == 1 ? kTextBright : kText;
             const ImVec4 iconCol = kind == 1 ? MixCol(kAccent, kTextBright, hov) : MixCol(kMuted, kText, hov);
-            if (icon != nullptr && iconLeft) {
-                icons::DrawLeft(dl, icon, startX, textMidY, iconSize, ColA(iconCol, alpha * a));
-                dl->AddText(font, labelFs, ImVec2(std::floor(startX + iconW + gap), top), ColA(textCol, alpha * a),
-                            label.c_str());
-            } else {
-                dl->AddText(font, labelFs, ImVec2(std::floor(startX), top), ColA(textCol, alpha * a), label.c_str());
-                if (icon != nullptr) {
-                    icons::DrawLeft(dl, icon, startX + labelW + gap, textMidY, iconSize, ColA(iconCol, alpha * a));
-                }
+            if (icon != nullptr) {
+                icons::DrawCentered(dl, icon, ImVec2(pos.x + size.x * 0.5f, pos.y + size.y * 0.5f), iconSize,
+                                    ColA(iconCol, alpha * a));
             }
+            const float edgePad = 12.0f * scale_;
+            const float labelW = TxtWidth(label, font, labelFs);
+            const float labelX = iconLeft ? pos.x + edgePad : pos.x + size.x - edgePad - labelW;
+            const float labelY = std::floor(pos.y + size.y * 0.5f - icons::TextInkMid(label.c_str(), labelFs));
+            dl->AddText(font, labelFs, ImVec2(std::floor(labelX), labelY), ColA(textCol, alpha * a), label.c_str());
             const float hintW = TxtWidth(hint, font, hintFs);
-            dl->AddText(font, hintFs, ImVec2(std::floor(pos.x + (size.x - hintW) * 0.5f), top + labelFs + lineGap),
+            const float hintX = iconLeft ? pos.x + edgePad : pos.x + size.x - edgePad - hintW;
+            const float hintY = std::floor(pos.y + size.y - hintFs - 3.0f * scale_);
+            dl->AddText(font, hintFs, ImVec2(std::floor(hintX), hintY),
                         ColA(kind == 1 ? MixCol(kMuted, kText, 0.35f) : kMuted, alpha * a), hint);
             return clicked && enabled;
         };
@@ -535,7 +529,8 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
                 const ImVec2 tc(btnPos.x + btnW - 21.0f * scale_, btnPos.y + btnH * 0.5f);
                 const float tr = 10.0f * scale_;
                 dl->AddCircleFilled(tc, tr, ColA(kTextBright, alpha), 28);
-                icons::DrawCentered(dl, icons::kCheck, tc, 13.0f * scale_, ColA(kInk, alpha));
+                icons::DrawCentered(dl, icons::kCheck, ImVec2(tc.x, tc.y + 5.0f * scale_), 13.0f * scale_,
+                                    ColA(kInk, alpha));
             }
         }
         ImGui::SetCursorScreenPos(innerStart);
@@ -805,9 +800,9 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             dl->PathStroke(ColA(kAccent, alpha), 0, 3.2f * scale_);
             const ImVec2 spinHead(ic.x + std::cos(spin + 4.5f) * ringR, ic.y + std::sin(spin + 4.5f) * ringR);
             dl->AddCircleFilled(spinHead, 2.2f * scale_, ColA(kAccent, alpha), 14);
-            // The scan icon sits a few pixels right and down so its weight
-            // reads centred inside the ring.
-            icons::DrawCentered(dl, icons::kScan, ImVec2(ic.x + 2.5f * scale_, ic.y + 2.5f * scale_),
+            // The scan icon sits 2 pixels right and 2 pixels down inside the
+            // ring, as requested.
+            icons::DrawCentered(dl, icons::kScan, ImVec2(ic.x + 2.0f * scale_, ic.y + 2.0f * scale_),
                                 22.0f * scale_, ColA(kAccent, 0.75f * alpha));
             const std::string text = T(S_SETUP_ANALYZING);
             const float shownFs = std::min(bigFs, fs * 1.15f);
@@ -821,7 +816,8 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             const ImVec4 tone = ok ? kGreen : (bad ? kAmber : kAccent);
             dl->AddCircleFilled(ic, ringR, ColA(tone, 0.12f * alpha), 48);
             dl->AddCircle(ic, ringR, ColA(tone, 0.60f * alpha), 48, 1.6f * scale_);
-            icons::DrawCentered(dl, ok ? icons::kCheck : (bad ? icons::kCircleAlert : icons::kScan), ic,
+            const ImVec2 stateIcon = (ok || bad) ? ic : ImVec2(ic.x + 2.0f * scale_, ic.y + 2.0f * scale_);
+            icons::DrawCentered(dl, ok ? icons::kCheck : (bad ? icons::kCircleAlert : icons::kScan), stateIcon,
                                 28.0f * scale_, ColA(tone, alpha));
             if (ok || !bad) {
                 const std::string text = ok ? T(step == kSetupFullScan ? S_SETUP_HALFWAY : S_SETUP_ALL_SET)
@@ -901,8 +897,8 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         dl->AddCircleFilled(ImVec2(cx, baseCy), r + 9.0f * scale_, ColA(kGreen, 0.10f * alpha), 48);
         dl->AddCircleFilled(ImVec2(cx, baseCy), r, ColA(kGreen, 0.18f * alpha), 48);
         dl->AddCircle(ImVec2(cx, baseCy), r, ColA(kGreen, 0.65f * alpha), 48, 2.0f * scale_);
-        // The tick sits a little left and down in the circle to balance its weight.
-        icons::DrawCentered(dl, icons::kCheck, ImVec2(cx - 2.0f * scale_, baseCy + 2.5f * scale_),
+        // The tick sits a little left and 5 pixels lower in the circle.
+        icons::DrawCentered(dl, icons::kCheck, ImVec2(cx - 2.0f * scale_, baseCy + 7.5f * scale_),
                             40.0f * scale_ * pop, ColA(kGreen, alpha));
         const float doneFs = baseFs * 1.75f;
         const std::string doneTitle = CutText(T(S_SETUP_DONE_TITLE), innerW, font, doneFs);

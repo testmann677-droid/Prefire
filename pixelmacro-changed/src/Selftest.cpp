@@ -1,4 +1,4 @@
-#include "Selftest.h"
+﻿#include "Selftest.h"
 
 #include "AutoPick.h"
 #include "ColorMatcher.h"
@@ -1187,7 +1187,7 @@ void TestUpdate(Report& report) {
     UpdateInfo bad;
     report.Check("update_parse_release_no_asset_fails",
                  !ParseLatestReleaseJson("{\"tag_name\":\"v1.7.4\",\"assets\":[]}", bad));
-    report.Check("update_current_version", std::string(CurrentVersion()) == "1.8.0",
+    report.Check("update_current_version", std::string(CurrentVersion()) == "1.8.1",
                  std::string("version=") + CurrentVersion());
     report.Check("update_asset_names", ExeAssetName() == "AuroraPrefire.exe" && NewExeName() == "AuroraPrefire.new.exe",
                  ExeAssetName() + " " + NewExeName());
