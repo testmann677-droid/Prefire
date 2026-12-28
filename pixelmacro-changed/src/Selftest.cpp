@@ -1069,16 +1069,16 @@ void TestHud(Report& report) {
                  !SetupBoxVisible(kSetupFullScan, 1) && !SetupBoxVisible(kSetupHalfScan, 1) &&
                      SetupBoxVisible(kSetupFullScan, 0) && SetupBoxVisible(kSetupHalfScan, 2) &&
                      SetupBoxVisible(kSetupFullPos, 0) && !SetupBoxVisible(kSetupBuild, 0));
-    // v1.8.8: HUD idles at 10 fps, the wall scan spinner runs at about 30 fps,
-    // and the menu keeps its smooth drawing.
+    // v1.8.9: HUD idles at 10 fps, the wall scan spinner runs at about 60 fps,
+    // the menu draws at 60 fps on input and never idles longer than 250 ms.
     report.Check("frame_pacing_hud_and_scan",
                  FrameIntervalMs(true, false, false, false) == 100 &&
-                     FrameIntervalMs(true, false, true, false) == 4 &&
+                     FrameIntervalMs(true, false, true, false) == 16 &&
                      FrameIntervalMs(true, true, true, false) == 16 &&
                      FrameIntervalMs(false, true, true, false) == 16 &&
-                     FrameIntervalMs(false, false, false, false) == 5000 &&
+                     FrameIntervalMs(false, false, false, false) == 250 &&
                      FrameIntervalMs(false, false, false, true) == 100 &&
-                     FrameIntervalMs(false, false, true, false) == 4);
+                     FrameIntervalMs(false, false, true, false) == 16);
 
     // HUD position stays on the virtual screen; -1 stays "default position".
     AppConfig autoPos;
@@ -1226,7 +1226,7 @@ void TestUpdate(Report& report) {
     UpdateInfo bad;
     report.Check("update_parse_release_no_asset_fails",
                  !ParseLatestReleaseJson("{\"tag_name\":\"v1.7.4\",\"assets\":[]}", bad));
-    report.Check("update_current_version", std::string(CurrentVersion()) == "1.8.8",
+    report.Check("update_current_version", std::string(CurrentVersion()) == "1.8.9",
                  std::string("version=") + CurrentVersion());
     report.Check("update_asset_names", ExeAssetName() == "AuroraPrefire.exe" && NewExeName() == "AuroraPrefire.new.exe",
                  ExeAssetName() + " " + NewExeName());

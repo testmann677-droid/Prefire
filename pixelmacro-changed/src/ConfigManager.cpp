@@ -6,6 +6,7 @@
 #include <cwchar>
 #include <filesystem>
 #include <iterator>
+#include <string>
 
 namespace pm {
 namespace fs = std::filesystem;
@@ -47,10 +48,6 @@ bool ParseColor(const std::wstring& text, TargetColor& out) {
     out.b = static_cast<std::uint8_t>(value & 0xFF);
     out.set = true;
     return true;
-}
-
-void FormatColor(const TargetColor& color, wchar_t* buffer, size_t count) {
-    std::swprintf(buffer, count, L"%02X%02X%02X", color.r, color.g, color.b);
 }
 
 int ReadInt(const wchar_t* section, const wchar_t* key, int fallback, const std::wstring& path) {
@@ -405,134 +402,169 @@ bool ConfigManager::Save(const AppConfig& cfg, std::string& error) const {
     CreateDirectoryW(dir_.c_str(), nullptr);
 
     const std::wstring temp = path_ + L".tmp";
-    DeleteFileW(temp.c_str());
 
-    wchar_t color1[16]{};
-    wchar_t color2[16]{};
-    if (state.target[0].set) FormatColor(state.target[0], color1, std::size(color1));
-    if (state.target[1].set) FormatColor(state.target[1], color2, std::size(color2));
-
-    auto writeInt = [&temp](const wchar_t* section, const wchar_t* key, int value) {
-        wchar_t buffer[32]{};
-        std::swprintf(buffer, std::size(buffer), L"%d", value);
-        WritePrivateProfileStringW(section, key, buffer, temp.c_str());
+    auto colorText = [](const TargetColor& color) -> std::string {
+        if (!color.set) return std::string();
+        char buffer[16]{};
+        std::snprintf(buffer, sizeof(buffer), "%02X%02X%02X", color.r, color.g, color.b);
+        return buffer;
     };
 
-    WritePrivateProfileStringW(L"General", L"Version", L"5", temp.c_str());
-    writeInt(L"General", L"Configured", state.configured ? 1 : 0);
-    writeInt(L"General", L"SetupDone", state.setupDone ? 1 : 0);
-    writeInt(L"General", L"Language", static_cast<int>(state.language));
+    // v1.8.9: the whole file is built in memory and written with one call.
+    // Before, every key was its own WritePrivateProfileStringW call (about
+    // 130 open/read/write/close cycles) and the rename asked for a
+    // write-through flush. That froze the app for a moment after almost every
+    // settings change (a tab open state is saved too) and on every Setup click.
+    std::string text;
+    text.reserve(8192);
+    auto addSection = [&text](const char* name) {
+        text += '[';
+        text += name;
+        text += "]\r\n";
+    };
+    auto writeInt = [&text](const char* key, int value) {
+        text += key;
+        text += '=';
+        text += std::to_string(value);
+        text += "\r\n";
+    };
+    auto writeFlag = [&writeInt](const char* key, bool value) { writeInt(key, value ? 1 : 0); };
 
-    WritePrivateProfileStringW(L"Targets", L"Color1", color1, temp.c_str());
-    WritePrivateProfileStringW(L"Targets", L"Color2", color2, temp.c_str());
-    writeInt(L"Targets", L"Tolerance", state.tolerance);
+    addSection("General");
+    writeInt("Version", 5);
+    writeFlag("Configured", state.configured);
+    writeFlag("SetupDone", state.setupDone);
+    writeInt("Language", static_cast<int>(state.language));
 
-    writeInt(L"Scan", L"X", static_cast<int>(state.box.left));
-    writeInt(L"Scan", L"Y", static_cast<int>(state.box.top));
-    writeInt(L"Scan", L"Width", BoxWidth(state.box));
-    writeInt(L"Scan", L"Height", BoxHeight(state.box));
-    writeInt(L"Scan", L"MissThreshold", state.missThreshold);
-    writeInt(L"Scan", L"UseMissThreshold", state.missThresholdEnabled ? 1 : 0);
-    writeInt(L"Scan", L"ScanIntervalMs", state.scanIntervalMs);
+    addSection("Targets");
+    text += "Color1=" + colorText(state.target[0]) + "\r\n";
+    text += "Color2=" + colorText(state.target[1]) + "\r\n";
+    writeInt("Tolerance", state.tolerance);
 
-    writeInt(L"Input", L"TriggerDelayMs", state.triggerDelayMs);
-    writeInt(L"Input", L"PumpAfterKill", state.pumpAfterKill ? 1 : 0);
-    writeInt(L"Input", L"PumpDelayMs", state.pumpDelayMs);
-    writeInt(L"Input", L"PumpBuildDelayMs", state.pumpBuildDelayMs);
-    writeInt(L"Input", L"SingleShot", state.singleShot ? 1 : 0);
-    writeInt(L"Input", L"FireMode", state.fireMode);
-    writeInt(L"Input", L"ShootKey", static_cast<int>(state.shootKey));
-    writeInt(L"Input", L"WallKey", static_cast<int>(state.wallKey));
-    writeInt(L"Input", L"PlaceKey", static_cast<int>(state.placeKey));
-    writeInt(L"Input", L"PumpKey", static_cast<int>(state.pumpKey));
-    writeInt(L"Input", L"StairKey", static_cast<int>(state.stairKey));
-    writeInt(L"Input", L"ConeKey", static_cast<int>(state.coneKey));
-    writeInt(L"Input", L"FloorKey", static_cast<int>(state.floorKey));
-    writeInt(L"Input", L"AutoShootKey", static_cast<int>(state.autoShootKey));
-    writeInt(L"Input", L"AutoWallKey", static_cast<int>(state.autoWallKey));
-    writeInt(L"Input", L"ExperimentalBuild", state.experimentalBuilds ? 1 : 0);
-    writeInt(L"Input", L"WallDelayMs", state.wallDelayMs);
+    addSection("Scan");
+    writeInt("X", static_cast<int>(state.box.left));
+    writeInt("Y", static_cast<int>(state.box.top));
+    writeInt("Width", BoxWidth(state.box));
+    writeInt("Height", BoxHeight(state.box));
+    writeInt("MissThreshold", state.missThreshold);
+    writeFlag("UseMissThreshold", state.missThresholdEnabled);
+    writeInt("ScanIntervalMs", state.scanIntervalMs);
 
-    writeInt(L"Ui", L"DrawBox", state.drawBox ? 1 : 0);
-    writeInt(L"Ui", L"PanelX", state.panelX);
-    writeInt(L"Ui", L"PanelY", state.panelY);
-    writeInt(L"Ui", L"BoxR", state.boxR);
-    writeInt(L"Ui", L"BoxG", state.boxG);
-    writeInt(L"Ui", L"BoxB", state.boxB);
-    writeInt(L"Ui", L"BoxActiveColor", state.boxActiveColor ? 1 : 0);
-    writeInt(L"Ui", L"BoxActiveR", state.boxActiveR);
-    writeInt(L"Ui", L"BoxActiveG", state.boxActiveG);
-    writeInt(L"Ui", L"BoxActiveB", state.boxActiveB);
-    writeInt(L"Ui", L"BoxThickness", state.boxThickness);
-    writeInt(L"Ui", L"BoxRoundness", state.boxRoundness);
-    writeInt(L"Ui", L"WindowRounding", state.windowRounding);
-    writeInt(L"Ui", L"TrackerRounding", state.trackerRounding);
-    writeInt(L"Ui", L"UiVolume", state.uiVolume);
-    writeInt(L"Ui", L"HoverSound", state.hoverSound ? 1 : 0);
-    writeInt(L"Ui", L"SetupMonitor", state.setupMonitor);
-    writeInt(L"Ui", L"SetupRefresh", state.setupRefresh);
-    writeInt(L"Ui", L"HudX", state.hudX);
-    writeInt(L"Ui", L"HudY", state.hudY);
-    writeInt(L"Ui", L"SetupX", state.setupX);
-    writeInt(L"Ui", L"SetupY", state.setupY);
-    writeInt(L"Ui", L"AnalyzerX", state.analyzerX);
-    writeInt(L"Ui", L"AnalyzerY", state.analyzerY);
-    writeInt(L"Ui", L"AnalyzerBoxX", static_cast<int>(state.analyzerBox.left));
-    writeInt(L"Ui", L"AnalyzerBoxY", static_cast<int>(state.analyzerBox.top));
-    writeInt(L"Ui", L"AnalyzerBoxW", BoxWidth(state.analyzerBox));
-    writeInt(L"Ui", L"AnalyzerBoxH", BoxHeight(state.analyzerBox));
-    writeInt(L"Ui", L"HudLocked", state.hudLocked ? 1 : 0);
-    writeInt(L"Ui", L"PanelW", state.panelW);
-    writeInt(L"Ui", L"PanelH", state.panelH);
-    writeInt(L"Ui", L"HudW", state.hudW);
-    writeInt(L"Ui", L"HudH", state.hudH);
-    writeInt(L"Ui", L"HideToTray", state.hideToTray ? 1 : 0);
-    writeInt(L"Ui", L"HideFromTaskbar", state.hideFromTaskbar ? 1 : 0);
-    writeInt(L"Ui", L"Visibility", state.visibilityMode);
-    writeInt(L"Ui", L"SecColours", state.secColours ? 1 : 0);
-    writeInt(L"Ui", L"SecDetection", state.secDetection ? 1 : 0);
-    writeInt(L"Ui", L"SecScanBox", state.secScanBox ? 1 : 0);
-    writeInt(L"Ui", L"SecAdvanced", state.secAdvanced ? 1 : 0);
-    writeInt(L"Ui", L"SecHotkeys", state.secHotkeys ? 1 : 0);
-    writeInt(L"Ui", L"SecKeybinds", state.secKeybinds ? 1 : 0);
-    writeInt(L"Ui", L"SecExperimental", state.secExperimental ? 1 : 0);
-    writeInt(L"Ui", L"SecWindow", state.secWindow ? 1 : 0);
-    writeInt(L"Ui", L"SecAppearance", state.secAppearance ? 1 : 0);
-    writeInt(L"Ui", L"SecUpdates", state.secUpdates ? 1 : 0);
-    writeInt(L"Ui", L"SecContent", state.secContent ? 1 : 0);
-    writeInt(L"Ui", L"UpdateChoice", state.updateChoice);
-    writeInt(L"Ui", L"InstallHidden", state.installHidden ? 1 : 0);
-    writeInt(L"Ui", L"SetupDevice", state.setupDevice);
-    writeInt(L"Controller", L"Layout", state.padLayout);
-    writeInt(L"Controller", L"ActiveProfile", state.activeBindProfile);
-    writeInt(L"Controller", L"ProfilesVersion", 1);
-    const wchar_t* bindSections[kBindProfileCount] = {L"BindsKBM", L"BindsPS5", L"BindsXbox"};
-    const wchar_t* bindKeys[kBindProfileSlots] = {
-        L"ShootKey", L"WallKey", L"PlaceKey", L"PumpKey", L"StairKey", L"ConeKey", L"FloorKey",
-        L"AutoShootKey", L"AutoWallKey", L"AutoPickKey", L"Arm", L"Menu", L"Box", L"Pick1",
-        L"Pick2", L"Hide", L"Invis", L"HudLock"};
+    addSection("Input");
+    writeInt("TriggerDelayMs", state.triggerDelayMs);
+    writeFlag("PumpAfterKill", state.pumpAfterKill);
+    writeInt("PumpDelayMs", state.pumpDelayMs);
+    writeInt("PumpBuildDelayMs", state.pumpBuildDelayMs);
+    writeFlag("SingleShot", state.singleShot);
+    writeInt("FireMode", state.fireMode);
+    writeInt("ShootKey", static_cast<int>(state.shootKey));
+    writeInt("WallKey", static_cast<int>(state.wallKey));
+    writeInt("PlaceKey", static_cast<int>(state.placeKey));
+    writeInt("PumpKey", static_cast<int>(state.pumpKey));
+    writeInt("StairKey", static_cast<int>(state.stairKey));
+    writeInt("ConeKey", static_cast<int>(state.coneKey));
+    writeInt("FloorKey", static_cast<int>(state.floorKey));
+    writeInt("AutoShootKey", static_cast<int>(state.autoShootKey));
+    writeInt("AutoWallKey", static_cast<int>(state.autoWallKey));
+    writeFlag("ExperimentalBuild", state.experimentalBuilds);
+    writeInt("WallDelayMs", state.wallDelayMs);
+
+    addSection("Ui");
+    writeFlag("DrawBox", state.drawBox);
+    writeInt("PanelX", state.panelX);
+    writeInt("PanelY", state.panelY);
+    writeInt("BoxR", state.boxR);
+    writeInt("BoxG", state.boxG);
+    writeInt("BoxB", state.boxB);
+    writeFlag("BoxActiveColor", state.boxActiveColor);
+    writeInt("BoxActiveR", state.boxActiveR);
+    writeInt("BoxActiveG", state.boxActiveG);
+    writeInt("BoxActiveB", state.boxActiveB);
+    writeInt("BoxThickness", state.boxThickness);
+    writeInt("BoxRoundness", state.boxRoundness);
+    writeInt("WindowRounding", state.windowRounding);
+    writeInt("TrackerRounding", state.trackerRounding);
+    writeInt("UiVolume", state.uiVolume);
+    writeFlag("HoverSound", state.hoverSound);
+    writeInt("SetupMonitor", state.setupMonitor);
+    writeInt("SetupRefresh", state.setupRefresh);
+    writeInt("HudX", state.hudX);
+    writeInt("HudY", state.hudY);
+    writeInt("SetupX", state.setupX);
+    writeInt("SetupY", state.setupY);
+    writeInt("AnalyzerX", state.analyzerX);
+    writeInt("AnalyzerY", state.analyzerY);
+    writeInt("AnalyzerBoxX", static_cast<int>(state.analyzerBox.left));
+    writeInt("AnalyzerBoxY", static_cast<int>(state.analyzerBox.top));
+    writeInt("AnalyzerBoxW", BoxWidth(state.analyzerBox));
+    writeInt("AnalyzerBoxH", BoxHeight(state.analyzerBox));
+    writeFlag("HudLocked", state.hudLocked);
+    writeInt("PanelW", state.panelW);
+    writeInt("PanelH", state.panelH);
+    writeInt("HudW", state.hudW);
+    writeInt("HudH", state.hudH);
+    writeFlag("HideToTray", state.hideToTray);
+    writeFlag("HideFromTaskbar", state.hideFromTaskbar);
+    writeInt("Visibility", state.visibilityMode);
+    writeFlag("SecColours", state.secColours);
+    writeFlag("SecDetection", state.secDetection);
+    writeFlag("SecScanBox", state.secScanBox);
+    writeFlag("SecAdvanced", state.secAdvanced);
+    writeFlag("SecHotkeys", state.secHotkeys);
+    writeFlag("SecKeybinds", state.secKeybinds);
+    writeFlag("SecExperimental", state.secExperimental);
+    writeFlag("SecWindow", state.secWindow);
+    writeFlag("SecAppearance", state.secAppearance);
+    writeFlag("SecUpdates", state.secUpdates);
+    writeFlag("SecContent", state.secContent);
+    writeInt("UpdateChoice", state.updateChoice);
+    writeFlag("InstallHidden", state.installHidden);
+    writeInt("SetupDevice", state.setupDevice);
+
+    addSection("Controller");
+    writeInt("Layout", state.padLayout);
+    writeInt("ActiveProfile", state.activeBindProfile);
+    writeInt("ProfilesVersion", 1);
+
+    const char* bindSections[kBindProfileCount] = {"BindsKBM", "BindsPS5", "BindsXbox"};
+    const char* bindKeys[kBindProfileSlots] = {
+        "ShootKey", "WallKey", "PlaceKey", "PumpKey", "StairKey", "ConeKey", "FloorKey",
+        "AutoShootKey", "AutoWallKey", "AutoPickKey", "Arm", "Menu", "Box", "Pick1",
+        "Pick2", "Hide", "Invis", "HudLock"};
     for (int profile = 0; profile < kBindProfileCount; ++profile) {
+        addSection(bindSections[profile]);
         for (int slot = 0; slot < kBindProfileSlots; ++slot) {
-            writeInt(bindSections[profile], bindKeys[slot], static_cast<int>(state.bindProfiles[profile].values[slot]));
+            writeInt(bindKeys[slot], static_cast<int>(state.bindProfiles[profile].values[slot]));
         }
     }
 
-    writeInt(L"Hotkeys", L"Arm", static_cast<int>(state.hkArm));
-    writeInt(L"Hotkeys", L"Menu", static_cast<int>(state.hkMenu));
-    writeInt(L"Hotkeys", L"Box", static_cast<int>(state.hkBox));
-    writeInt(L"Hotkeys", L"Pick1", static_cast<int>(state.hkPick1));
-    writeInt(L"Hotkeys", L"Pick2", static_cast<int>(state.hkPick2));
-    writeInt(L"Hotkeys", L"Hide", static_cast<int>(state.hkHide));
-    writeInt(L"Hotkeys", L"Invis", static_cast<int>(state.hkInvis));
-    writeInt(L"Hotkeys", L"HudLock", static_cast<int>(state.hkHudLock));
-    writeInt(L"Hotkeys", L"AutoPick", static_cast<int>(state.hkAutoPick));
+    addSection("Hotkeys");
+    writeInt("Arm", static_cast<int>(state.hkArm));
+    writeInt("Menu", static_cast<int>(state.hkMenu));
+    writeInt("Box", static_cast<int>(state.hkBox));
+    writeInt("Pick1", static_cast<int>(state.hkPick1));
+    writeInt("Pick2", static_cast<int>(state.hkPick2));
+    writeInt("Hide", static_cast<int>(state.hkHide));
+    writeInt("Invis", static_cast<int>(state.hkInvis));
+    writeInt("HudLock", static_cast<int>(state.hkHudLock));
+    writeInt("AutoPick", static_cast<int>(state.hkAutoPick));
 
-    if (!FileExists(temp)) {
+    HANDLE handle = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                                FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
         error = "Could not create the settings file.";
         return false;
     }
+    DWORD written = 0;
+    const BOOL wrote = WriteFile(handle, text.data(), static_cast<DWORD>(text.size()), &written, nullptr);
+    CloseHandle(handle);
+    if (!wrote || written != static_cast<DWORD>(text.size())) {
+        error = "Could not write the settings file.";
+        DeleteFileW(temp.c_str());
+        return false;
+    }
 
-    if (!MoveFileExW(temp.c_str(), path_.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    if (!MoveFileExW(temp.c_str(), path_.c_str(), MOVEFILE_REPLACE_EXISTING)) {
         error = "Could not replace " + PathUtf8() + " (error " + std::to_string(GetLastError()) + ").";
         DeleteFileW(temp.c_str());
         return false;

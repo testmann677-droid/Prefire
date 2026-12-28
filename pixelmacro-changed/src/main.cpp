@@ -375,6 +375,11 @@ private:
     void UpdateScanBox();
     void UpdatePanelFromWindow();
     void SaveConfig(bool announce);
+    void NoteUiActivity(int activeMs, int warmMs) {
+        const auto now = std::chrono::steady_clock::now();
+        uiActiveUntil_ = now + std::chrono::milliseconds(activeMs);
+        uiWarmUntil_ = now + std::chrono::milliseconds(warmMs);
+    }
     void SetNotice(std::string text);
     void TryAutoArm();
     void ApplyTrayState();
@@ -2599,11 +2604,12 @@ void App::ApplyGuiOutputs(const GuiOutputs& outputs) {
 
 void App::UpdateEngineConfig() {
     if (!SameSettings(cfg_, engineCfg_)) {
-        const bool boxMoved = cfg_.box.left != engineCfg_.box.left || cfg_.box.top != engineCfg_.box.top ||
-                              cfg_.box.right != engineCfg_.box.right || cfg_.box.bottom != engineCfg_.box.bottom;
         engine_.SetConfig(cfg_);
         engineCfg_ = cfg_;
-        if (boxMoved) engine_.RequestReinit();
+        // v1.8.9: a scan box change no longer restarts the whole desktop
+        // capture. The capture resizes its own staging texture to the new box,
+        // so dragging a box slider (or the overlay box) does not reset DXGI on
+        // every frame. A display change still requests a reinit.
     }
     if (!SameHotkeys(cfg_, hotkeysCfg_)) {
         HotkeyManager::UnregisterAll(hwnd_);
@@ -2863,6 +2869,11 @@ void App::Tick() {
     // - Menu and Setup: smooth as before (about 60 fps on input and
     //   animations). The menu may use a little more CPU for its animations.
     // A hotkey message wakes the loop at once, so input is never late.
+    // v1.8.9: every pointer or key message to our window (HandleMessage) also
+    // marks the UI active, and the menu only counts input that is over the
+    // menu or while the menu is the active window. Input in the game no longer
+    // keeps the open menu drawing fast, and a click on a setting is drawn at
+    // once instead of waiting for the idle timer.
     const auto frameNow = std::chrono::steady_clock::now();
     if (hudMode_ && hwnd_) {
         // Only real pointer movement over the HUD (or a mouse button held
@@ -2888,8 +2899,19 @@ void App::Tick() {
         lastInput.cbSize = sizeof(lastInput);
         if (GetLastInputInfo(&lastInput) && lastInput.dwTime != lastInputTick_) {
             lastInputTick_ = lastInput.dwTime;
-            uiActiveUntil_ = frameNow + std::chrono::milliseconds(600);
-            uiWarmUntil_ = frameNow + std::chrono::milliseconds(2000);
+            // Menu: only input over the menu (or while the menu is the active
+            // window) keeps it drawing fast. Input in the game does not.
+            bool ours = true;
+            if (hwnd_) {
+                POINT cursor{};
+                RECT rect{};
+                const bool over = GetCursorPos(&cursor) && GetWindowRect(hwnd_, &rect) && PtInRect(&rect, cursor);
+                ours = over || GetForegroundWindow() == hwnd_;
+            }
+            if (ours) {
+                uiActiveUntil_ = frameNow + std::chrono::milliseconds(600);
+                uiWarmUntil_ = frameNow + std::chrono::milliseconds(2000);
+            }
         }
     }
     const auto renderNow = std::chrono::steady_clock::now();
@@ -2975,6 +2997,35 @@ void App::Tick() {
 
 bool App::HandleMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam, LRESULT& result) {
     (void)window;
+    // v1.8.9: any pointer or key message to our window counts as UI activity at
+    // once, so a settings click, a hover or a keybind press is drawn in the
+    // next frame. The app never waits for the idle timer while the user works.
+    switch (message) {
+    case WM_MOUSEMOVE:
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONUP:
+    case WM_LBUTTONDBLCLK:
+    case WM_RBUTTONDOWN:
+    case WM_RBUTTONUP:
+    case WM_RBUTTONDBLCLK:
+    case WM_MBUTTONDOWN:
+    case WM_MBUTTONUP:
+    case WM_MBUTTONDBLCLK:
+    case WM_XBUTTONDOWN:
+    case WM_XBUTTONUP:
+    case WM_XBUTTONDBLCLK:
+    case WM_MOUSEWHEEL:
+    case WM_MOUSEHWHEEL:
+    case WM_KEYDOWN:
+    case WM_KEYUP:
+    case WM_SYSKEYDOWN:
+    case WM_SYSKEYUP:
+    case WM_CHAR:
+        NoteUiActivity(600, 2000);
+        break;
+    default:
+        break;
+    }
     // While a keybind is recording, the next key or mouse button is captured
     // here so it never clicks a menu button or misses a fast press.
     if (gui_.HandleRecordingMessage(message, wParam)) return true;
@@ -3045,9 +3096,7 @@ bool App::HandleMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam,
         return false;
     case WM_HOTKEY: {
         // A hotkey must show at once, also when the HUD idles at 10 fps.
-        const auto hotkeyNow = std::chrono::steady_clock::now();
-        uiActiveUntil_ = hotkeyNow + std::chrono::milliseconds(250);
-        uiWarmUntil_ = hotkeyNow + std::chrono::milliseconds(600);
+        NoteUiActivity(600, 2000);
         RequestHotkey(static_cast<int>(wParam));
         return true;
     }
