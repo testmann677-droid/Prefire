@@ -257,18 +257,17 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
     }
 
     // Footer: Back on the left, Next (Finish on the last step) on the right.
-    // Each is one rounded box around a big arrow and the key name under it:
-    // "Backspace" under the left arrow, "Enter" under the right arrow. The
-    // arrow and the word share one horizontal centre line. Redo sits in the
-    // centre only on the last scan step, in its older boxed look.
+    // Each is one rounded box with one row of text and arrow on the same
+    // middle line: "<- Backspace" on the left and "Enter ->" on the right.
+    // The arrows are 50 percent bigger than the old 26 pixel arrows. Redo
+    // sits in the centre only on the last scan step, in its older boxed look.
     const float iconSize = 26.0f * scale_;
-    const float keyFs = fs * 0.82f;
-    const float navPadX = 16.0f * scale_;
-    const float navPadTop = 6.0f * scale_;
-    const float navPadBottom = 6.0f * scale_;
-    const float navGap = 2.0f * scale_;
-    const float navMinW = 92.0f * scale_;
-    const float btnH = navPadTop + iconSize + navGap + keyFs + navPadBottom;
+    const float navIconSize = iconSize * 1.5f;
+    const float navFs = fs;
+    const float navPadX = 14.0f * scale_;
+    const float navPadY = 7.0f * scale_;
+    const float navGapX = 8.0f * scale_;
+    const float btnH = navIconSize + navPadY * 2.0f;
     const float footerY = winPos.y + h - pad - btnH;
     const float contentTop = barY + barH + 16.0f * scale_;
     const float contentBottom = footerY - 12.0f * scale_;
@@ -325,13 +324,15 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
                         ColA(kind == 1 ? MixCol(kMuted, kText, 0.35f) : kMuted, alpha * a), hint);
             return clicked && enabled;
         };
-        // Back / Next: one rounded box per side, a big arrow on top and the
-        // key name centred under it. The arrow keeps its 26 pixel size.
+        // Back / Next: one rounded box per side, with a bigger arrow and the
+        // key word on one row. The middle of the text is the middle line of
+        // the arrow. Back is "<- Backspace"; Next is "Enter ->".
         auto drawNavBtn = [&](const char* id, const char* word, const char* icon, bool rightSide, bool primary,
-                              bool enabled) -> bool {
-            const float wordW = TxtWidth(word, font, keyFs);
-            const float iconW = icons::Width(icon, iconSize);
-            const float boxW = std::max(navMinW, std::max(iconW, wordW) + navPadX * 2.0f);
+                              bool iconFirst, bool enabled) -> bool {
+            const float wordW = TxtWidth(word, font, navFs);
+            const float iconW = icons::Width(icon, navIconSize);
+            const float contentW = iconW + navGapX + wordW;
+            const float boxW = contentW + navPadX * 2.0f;
             const ImVec2 pos(rightSide ? innerX + innerW - boxW : innerX, footerY);
             const ImVec2 size(boxW, btnH);
             ImGui::PushID(id);
@@ -355,15 +356,22 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             dl->AddRect(pos, ImVec2(pos.x + size.x, pos.y + size.y), ColA(border, alpha * a), rounding, 0, 1.0f);
             const ImVec4 textCol = primary ? kTextBright : kText;
             const ImVec4 iconCol = primary ? MixCol(kAccent, kTextBright, hov) : MixCol(kMuted, kText, hov);
-            const float midX = pos.x + size.x * 0.5f;
-            const float iconCy = pos.y + navPadTop + iconSize * 0.5f;
-            icons::DrawCentered(dl, icon, ImVec2(midX, iconCy), iconSize, ColA(iconCol, alpha * a));
-            const float wordTop = pos.y + navPadTop + iconSize + navGap;
-            const float wordY = std::floor(wordTop + keyFs * 0.5f - icons::TextInkMid(word, keyFs));
-            dl->AddText(font, keyFs, ImVec2(std::floor(midX - wordW * 0.5f), wordY), ColA(textCol, alpha * a), word);
+            const float midY = pos.y + size.y * 0.5f;
+            const float startX = pos.x + (boxW - contentW) * 0.5f;
+            const float textY = std::floor(midY - icons::TextInkMid(word, navFs));
+            if (iconFirst) {
+                icons::DrawCentered(dl, icon, ImVec2(startX + iconW * 0.5f, midY), navIconSize,
+                                    ColA(iconCol, alpha * a));
+                dl->AddText(font, navFs, ImVec2(std::floor(startX + iconW + navGapX), textY),
+                            ColA(textCol, alpha * a), word);
+            } else {
+                dl->AddText(font, navFs, ImVec2(std::floor(startX), textY), ColA(textCol, alpha * a), word);
+                icons::DrawCentered(dl, icon, ImVec2(startX + wordW + navGapX + iconW * 0.5f, midY),
+                                    navIconSize, ColA(iconCol, alpha * a));
+            }
             return clicked && enabled;
         };
-        if (drawNavBtn("##setup_back", "Backspace", icons::kArrowLeft, false, false, step != kSetupIntro)) {
+        if (drawNavBtn("##setup_back", "Backspace", icons::kArrowLeft, false, false, true, step != kSetupIntro)) {
             out.setupBack = true;
         }
         if (step == kSetupHalfScan) {
@@ -373,7 +381,7 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
                 out.setupRedo = true;
             }
         }
-        if (drawNavBtn("##setup_next", "Enter", icons::kArrowRight, true, true, true)) {
+        if (drawNavBtn("##setup_next", "Enter", icons::kArrowRight, true, true, false, true)) {
             out.setupNext = true;
         }
         ImGui::SetCursorScreenPos(innerStart);
@@ -571,7 +579,7 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
                 const ImVec2 tc(btnPos.x + btnW - 21.0f * scale_, btnPos.y + btnH * 0.5f);
                 const float tr = 10.0f * scale_;
                 dl->AddCircleFilled(tc, tr, ColA(kTextBright, alpha), 28);
-                icons::DrawCentered(dl, icons::kCheck, ImVec2(tc.x - 1.0f * scale_, tc.y + 3.0f * scale_), 13.0f * scale_,
+                icons::DrawCentered(dl, icons::kCheck, ImVec2(tc.x, tc.y + 3.0f * scale_), 13.0f * scale_,
                                     ColA(kInk, alpha));
             }
         }
@@ -842,9 +850,9 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             dl->PathStroke(ColA(kAccent, alpha), 0, 3.2f * scale_);
             const ImVec2 spinHead(ic.x + std::cos(spin + 4.5f) * ringR, ic.y + std::sin(spin + 4.5f) * ringR);
             dl->AddCircleFilled(spinHead, 2.2f * scale_, ColA(kAccent, alpha), 14);
-            // The scan icon sits 2 pixels down inside the ring (left 2 from
-            // the old shifted spot), as requested.
-            icons::DrawCentered(dl, icons::kScan, ImVec2(ic.x, ic.y + 2.0f * scale_),
+            // The scan icon sits 1 pixel right and 2 pixels down inside the
+            // ring, as requested.
+            icons::DrawCentered(dl, icons::kScan, ImVec2(ic.x + 1.0f * scale_, ic.y + 2.0f * scale_),
                                 22.0f * scale_, ColA(kAccent, 0.75f * alpha));
             const std::string text = T(S_SETUP_ANALYZING);
             const float shownFs = std::min(bigFs, fs * 1.15f);
@@ -858,7 +866,7 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
             const ImVec4 tone = ok ? kGreen : (bad ? kAmber : kAccent);
             dl->AddCircleFilled(ic, ringR, ColA(tone, 0.12f * alpha), 48);
             dl->AddCircle(ic, ringR, ColA(tone, 0.60f * alpha), 48, 1.6f * scale_);
-            const ImVec2 stateIcon = (ok || bad) ? ic : ImVec2(ic.x, ic.y + 2.0f * scale_);
+            const ImVec2 stateIcon = (ok || bad) ? ic : ImVec2(ic.x + 1.0f * scale_, ic.y + 2.0f * scale_);
             icons::DrawCentered(dl, ok ? icons::kCheck : (bad ? icons::kCircleAlert : icons::kScan), stateIcon,
                                 28.0f * scale_, ColA(tone, alpha));
             if (ok || !bad) {
