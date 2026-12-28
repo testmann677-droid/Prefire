@@ -488,17 +488,25 @@ inline RECT DefaultAnalyzerBox(int vx, int vy, int vw, int vh) {
 }
 
 // Default scan box for the monitor picked in Setup: 1080p = 980 x 821,
-// 1440p = 4/3 of that, 4K = 2x, always centred on the virtual desktop.
+// 1440p = 4/3 of that, 4K = 2x, centred on the primary monitor.
+// v1.8.12: before, the box was centred on the whole virtual desktop, so with
+// two or more monitors it sat between them instead of on the main screen.
 inline RECT DefaultScanBoxForMonitor(int monitorRes) {
     const double f = monitorRes == 2 ? 2.0 : (monitorRes == 1 ? 4.0 / 3.0 : 1.0);
-    const int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
-    const int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
-    const int vw = std::max(1, GetSystemMetrics(SM_CXVIRTUALSCREEN));
-    const int vh = std::max(1, GetSystemMetrics(SM_CYVIRTUALSCREEN));
-    const int w = std::min(vw, std::max(64, static_cast<int>((980.0 * f + 0.5))));
-    const int h = std::min(vh, std::max(64, static_cast<int>((821.0 * f + 0.5))));
-    const int x = vx + (vw - w) / 2;
-    const int y = vy + (vh - h) / 2;
+    RECT mon{0, 0, std::max(1, static_cast<int>(GetSystemMetrics(SM_CXSCREEN))),
+             std::max(1, static_cast<int>(GetSystemMetrics(SM_CYSCREEN)))};
+    const POINT origin{0, 0};
+    if (HMONITOR hm = MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY)) {
+        MONITORINFO mi{};
+        mi.cbSize = sizeof(mi);
+        if (GetMonitorInfoW(hm, &mi)) mon = mi.rcMonitor;
+    }
+    const int mw = std::max(1, static_cast<int>(mon.right - mon.left));
+    const int mh = std::max(1, static_cast<int>(mon.bottom - mon.top));
+    const int w = std::min(mw, std::max(64, static_cast<int>((980.0 * f + 0.5))));
+    const int h = std::min(mh, std::max(64, static_cast<int>((821.0 * f + 0.5))));
+    const int x = mon.left + (mw - w) / 2;
+    const int y = mon.top + (mh - h) / 2;
     return RECT{x, y, x + w, y + h};
 }
 

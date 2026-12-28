@@ -1513,7 +1513,8 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, kSurfaceHi);
         ImGui::PushStyleColor(ImGuiCol_Text, kMuted);
         if (ImGui::Button(resetBoxShown.c_str(), ImVec2(resetW, 24.0f * scale_))) {
-            cfg.box = RECT{392, 143, 1528, 938};
+            // v1.8.12: reset to the standard box centred on the primary monitor.
+            cfg.box = DefaultScanBoxForMonitor(cfg.setupMonitor);
             ClampConfig(cfg);
         }
         EdgeHoverSound(ImGui::GetItemID(), ImGui::IsItemHovered());
