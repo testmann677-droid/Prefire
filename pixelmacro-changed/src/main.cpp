@@ -611,6 +611,7 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
         }
         if (argc >= 3 && std::wstring(argv[1]) == L"--activate") {
             pm::License license;
+            license.Load(); // read the stored key and the used-key history first
             std::string errorCode;
             const std::string key = pm::Narrow(std::wstring(argv[2]));
             const bool ok = license.Activate(key, errorCode);
@@ -1246,6 +1247,9 @@ void App::TickGate() {
             gui_.ResetGate();
             PlayUiSound(7); // happy all-done jingle when a key is pasted
             StartFeatures(true); // Setup opens by itself after a key is entered
+        } else if (errorCode == "expired") {
+            // v1.8.10: a key that already ran out stays used up.
+            gateMessage_ = T(S_ERR_EXPIRED_KEY);
         } else {
             gateMessage_ = errorCode == "empty" ? T(S_ERR_EMPTY_KEY) : T(S_ERR_INVALID_KEY);
         }

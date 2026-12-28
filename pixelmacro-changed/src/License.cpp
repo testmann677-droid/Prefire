@@ -88,6 +88,9 @@ constexpr std::uint32_t kMaxMinutes = 5256000u; // 10 years; longer is rejected
 
 constexpr const char* kTagSalt = "PM4#integrity!7f3a";
 constexpr const wchar_t* kRegSubKey = L"Software\\" PM_DATA_DIR L"\\License";
+// The used-key history lives in a fixed place for every build (normal and
+// hidden), so switching builds or signing out never resets a key.
+constexpr const wchar_t* kHistoryRegSubKey = L"Software\\AuroraPrefire\\LicenseHistory";
 constexpr long long kRollbackToleranceSec = 60;
 
 int Base32Value(char c) {
@@ -178,6 +181,18 @@ std::wstring LicenseFileDir() {
 }
 
 std::wstring LicenseFilePath() { return (fs::path(LicenseFileDir()) / L"license.dat").wstring(); }
+
+std::wstring HistoryDir() {
+    wchar_t localAppData[MAX_PATH]{};
+    const DWORD length =
+        GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, static_cast<DWORD>(std::size(localAppData)));
+    if (length > 0 && length < std::size(localAppData)) {
+        return (fs::path(localAppData) / L"AuroraPrefire").wstring();
+    }
+    return L".";
+}
+
+std::wstring HistoryFilePath() { return (fs::path(HistoryDir()) / L"license-history.dat").wstring(); }
 
 std::string MaskKey(const std::string& normalized) {
     if (normalized.size() < 4) return "****";
@@ -361,6 +376,16 @@ long long RemainingSeconds(long long start, int durationSeconds, long long effec
     return left > 0 ? left : 0;
 }
 
+long long StrictStart(long long start, long long historyStart) {
+    if (historyStart <= 0) return start;
+    if (start <= 0) return historyStart;
+    return std::min(start, historyStart);
+}
+
+long long StrictMaxSeen(long long maxSeen, long long historyMaxSeen) {
+    return std::max(maxSeen, historyMaxSeen);
+}
+
 std::string NormalizeKey(const std::string& raw) {
     return DashedKey(KeyLettersOnly(raw, static_cast<size_t>(-1)));
 }
@@ -469,11 +494,161 @@ License::Record License::Parse(const std::string& data, const std::string& tag) 
     return record;
 }
 
+void License::LoadHistory() {
+    history_.clear();
+    historyLoaded_ = true;
+    auto merge = [this](const std::string& data, const std::string& tag) {
+        if (data.empty() || tag.empty()) return;
+        if (IntegrityTag(data) != tag) return;
+        if (data.rfind("PMH1|", 0) != 0) return;
+        size_t pos = 5;
+        while (pos < data.size()) {
+            const size_t bar = data.find('|', pos);
+            const std::string item = bar == std::string::npos ? data.substr(pos) : data.substr(pos, bar - pos);
+            pos = bar == std::string::npos ? data.size() : bar + 1;
+            const size_t comma1 = item.find(',');
+            if (comma1 == std::string::npos) continue;
+            const size_t comma2 = item.find(',', comma1 + 1);
+            if (comma2 == std::string::npos) continue;
+            const std::string hash = item.substr(0, comma1);
+            const long long start = std::atoll(item.substr(comma1 + 1, comma2 - comma1 - 1).c_str());
+            const long long maxSeen = std::atoll(item.substr(comma2 + 1).c_str());
+            if (hash.empty() || start <= 0) continue;
+            HistoryEntry* found = nullptr;
+            for (HistoryEntry& h : history_) {
+                if (h.hash == hash) {
+                    found = &h;
+                    break;
+                }
+            }
+            if (found == nullptr) {
+                history_.push_back(HistoryEntry{hash, start, std::max(start, maxSeen)});
+            } else {
+                found->start = StrictStart(found->start, start);
+                found->maxSeen = StrictMaxSeen(found->maxSeen, maxSeen);
+            }
+        }
+    };
+
+    // Copy 1: %LOCALAPPDATA%\AuroraPrefire\license-history.dat.
+    {
+        std::ifstream file(HistoryFilePath().c_str(), std::ios::binary);
+        if (file) {
+            std::string data;
+            std::string tag;
+            std::string line;
+            while (std::getline(file, line)) {
+                if (!line.empty() && line.back() == '\r') line.pop_back();
+                if (line.rfind("data=", 0) == 0) data = line.substr(5);
+                else if (line.rfind("tag=", 0) == 0) tag = line.substr(4);
+            }
+            merge(data, tag);
+        }
+    }
+
+    // Copy 2: registry HKCU\Software\AuroraPrefire\LicenseHistory.
+    {
+        HKEY key = nullptr;
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, kHistoryRegSubKey, 0, KEY_READ, &key) == ERROR_SUCCESS) {
+            auto readValue = [&key](const wchar_t* name) -> std::string {
+                wchar_t buffer[16384]{};
+                DWORD type = 0;
+                DWORD size = sizeof(buffer) - sizeof(wchar_t);
+                if (RegQueryValueExW(key, name, nullptr, &type, reinterpret_cast<LPBYTE>(buffer), &size) !=
+                        ERROR_SUCCESS ||
+                    type != REG_SZ) {
+                    return {};
+                }
+                buffer[size / sizeof(wchar_t)] = L'\0';
+                return WideToUtf8(buffer);
+            };
+            const std::string data = readValue(L"Data");
+            const std::string tag = readValue(L"Tag");
+            RegCloseKey(key);
+            merge(data, tag);
+        }
+    }
+}
+
+void License::SaveHistory() const {
+    std::string data = "PMH1";
+    for (const HistoryEntry& h : history_) {
+        data += "|";
+        data += h.hash;
+        data += "," + std::to_string(h.start) + "," + std::to_string(h.maxSeen);
+    }
+    const std::string tag = IntegrityTag(data);
+
+    const std::wstring dir = HistoryDir();
+    if (dir != L".") CreateDirectoryW(dir.c_str(), nullptr);
+    const std::wstring path = HistoryFilePath();
+    const std::wstring temp = path + L".tmp";
+    {
+        std::ofstream file(temp.c_str(), std::ios::binary | std::ios::trunc);
+        if (file) {
+            file << "data=" << data << "\n";
+            file << "tag=" << tag << "\n";
+        }
+    }
+    MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING);
+
+    HKEY key = nullptr;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, kHistoryRegSubKey, 0, nullptr, 0, KEY_WRITE, nullptr, &key,
+                        nullptr) == ERROR_SUCCESS) {
+        const std::wstring wideData = Utf8ToWide(data);
+        const std::wstring wideTag = Utf8ToWide(tag);
+        RegSetValueExW(key, L"Data", 0, REG_SZ, reinterpret_cast<const BYTE*>(wideData.c_str()),
+                       static_cast<DWORD>((wideData.size() + 1) * sizeof(wchar_t)));
+        RegSetValueExW(key, L"Tag", 0, REG_SZ, reinterpret_cast<const BYTE*>(wideTag.c_str()),
+                       static_cast<DWORD>((wideTag.size() + 1) * sizeof(wchar_t)));
+        RegCloseKey(key);
+    }
+}
+
+bool License::HistoryFor(const std::string& canonicalKey, HistoryEntry& out) const {
+    const std::string hash = ComputeKeyHash(NormalizeKey(canonicalKey));
+    for (const HistoryEntry& h : history_) {
+        if (h.hash == hash) {
+            out = h;
+            return true;
+        }
+    }
+    return false;
+}
+
+void License::RememberHistory(const std::string& canonicalKey, long long start, long long now) {
+    const std::string hash = ComputeKeyHash(NormalizeKey(canonicalKey));
+    bool changed = false;
+    HistoryEntry* found = nullptr;
+    for (HistoryEntry& h : history_) {
+        if (h.hash == hash) {
+            found = &h;
+            break;
+        }
+    }
+    if (found == nullptr) {
+        history_.push_back(HistoryEntry{hash, start, std::max(start, now)});
+        changed = true;
+    } else {
+        const long long earlier = StrictStart(found->start, start);
+        if (earlier != found->start) {
+            found->start = earlier;
+            changed = true;
+        }
+        if (now > found->maxSeen) {
+            found->maxSeen = now;
+            changed = true;
+        }
+    }
+    if (changed) SaveHistory();
+}
+
 void License::Load() {
     loaded_ = true;
     haveRecord_ = false;
     tampered_ = false;
     record_ = Record{};
+    LoadHistory();
 
     // Copy 1: %LOCALAPPDATA%\AuroraPrefire\license.dat ("data" line, "tag" line).
     auto readFile = [](const std::wstring& path) -> Record {
@@ -556,6 +731,15 @@ void License::Load() {
     if (chosen.valid) {
         record_ = chosen;
         haveRecord_ = true;
+        // v1.8.10: the used-key history is the strictest source. A key that
+        // was already used keeps its first start time and its highest seen
+        // time, even when the licence store was removed or edited.
+        HistoryEntry used;
+        if (HistoryFor(record_.key, used)) {
+            record_.start = StrictStart(record_.start, used.start);
+            record_.maxSeen = StrictMaxSeen(record_.maxSeen, used.maxSeen);
+            if (record_.maxSeen < record_.lastSeen) record_.maxSeen = record_.lastSeen;
+        }
         // Re-save both copies so a missing copy is restored and time is current.
         lastPersist_ = 0;
         Heartbeat();
@@ -613,10 +797,15 @@ bool License::Activate(const std::string& raw, std::string& errorCode) {
         errorCode = "invalid";
         return false;
     }
+    if (!historyLoaded_) LoadHistory();
 
     // Entering the same key again never restarts its clock.
     if (haveRecord_ && record_.valid && record_.key == normalized && record_.start > 0) {
         Heartbeat();
+        if (Status().state == LicenseState::Expired) {
+            errorCode = "expired";
+            return false;
+        }
         return true;
     }
     const long long now = static_cast<long long>(std::time(nullptr));
@@ -627,12 +816,27 @@ bool License::Activate(const std::string& raw, std::string& errorCode) {
     record.start = now;
     record.lastSeen = now;
     record.maxSeen = now;
+    // v1.8.10: a key starts its clock once. The used-key history keeps the
+    // first start and the highest seen time, so Sign out, clearing or editing
+    // the licence store, or entering the key again after it ran out never
+    // gives a new run: the key stays used up.
+    HistoryEntry used;
+    if (HistoryFor(normalized, used)) {
+        record.start = StrictStart(record.start, used.start);
+        record.maxSeen = StrictMaxSeen(record.maxSeen, used.maxSeen);
+        record.lastSeen = std::max(record.lastSeen, record.maxSeen);
+    }
     record_ = record;
     haveRecord_ = true;
     tampered_ = false;
     loaded_ = true;
     lastPersist_ = now;
+    RememberHistory(normalized, record_.start, now);
     Store(record_);
+    if (Status().state != LicenseState::Active) {
+        errorCode = "expired";
+        return false;
+    }
     return true;
 }
 
@@ -692,6 +896,8 @@ void License::Heartbeat() {
     lastPersist_ = now;
     if (now > record_.lastSeen) record_.lastSeen = now;
     if (now > record_.maxSeen) record_.maxSeen = now;
+    if (!historyLoaded_) LoadHistory();
+    RememberHistory(record_.key, record_.start, now);
     Store(record_);
 }
 
@@ -700,6 +906,8 @@ void License::Shutdown() {
     const long long now = static_cast<long long>(std::time(nullptr));
     if (now > record_.lastSeen) record_.lastSeen = now;
     if (now > record_.maxSeen) record_.maxSeen = now;
+    if (!historyLoaded_) LoadHistory();
+    RememberHistory(record_.key, record_.start, now);
     Store(record_);
 }
 
@@ -709,6 +917,8 @@ void License::SignOut() {
     tampered_ = false;
     loaded_ = true;
     lastPersist_ = 0;
+    // The used-key history is kept on purpose: signing out never lets the same
+    // key start again.
     // Remove both stored copies so the app opens on the key page again.
     DeleteFileW(LicenseFilePath().c_str());
     HKEY key = nullptr;

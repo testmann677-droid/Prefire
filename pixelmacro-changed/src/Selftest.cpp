@@ -200,6 +200,17 @@ void TestLicense(Report& report) {
                  rolledBack == start + 5000 && RemainingSeconds(start, 10000, rolledBack) == 5000,
                  "effective=" + std::to_string(rolledBack));
     report.Check("license_lifetime_never_expires", RemainingSeconds(start, -1, start + 999999999LL) < 0);
+
+    // v1.8.10: a used key never gets a second run. A 10 minute key first used
+    // at `start` is entered again 2 hours later: the old start and seen time
+    // win, so it stays expired.
+    const long long reuseNow = start + 7200;
+    const long long strictReuse = StrictStart(reuseNow, start);
+    report.Check("license_used_key_cannot_start_again",
+                 StrictStart(start + 500, start) == start && strictReuse == start &&
+                     StrictMaxSeen(start + 100, reuseNow) == reuseNow &&
+                     RemainingSeconds(strictReuse, 600, StrictMaxSeen(reuseNow, reuseNow)) == 0 &&
+                     StrictStart(start + 500, 0) == start + 500);
 }
 
 // Real-time licence check with the published 30 minute test key and a
@@ -1226,7 +1237,7 @@ void TestUpdate(Report& report) {
     UpdateInfo bad;
     report.Check("update_parse_release_no_asset_fails",
                  !ParseLatestReleaseJson("{\"tag_name\":\"v1.7.4\",\"assets\":[]}", bad));
-    report.Check("update_current_version", std::string(CurrentVersion()) == "1.8.9",
+    report.Check("update_current_version", std::string(CurrentVersion()) == "1.8.10",
                  std::string("version=") + CurrentVersion());
     report.Check("update_asset_names", ExeAssetName() == "AuroraPrefire.exe" && NewExeName() == "AuroraPrefire.new.exe",
                  ExeAssetName() + " " + NewExeName());

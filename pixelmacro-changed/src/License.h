@@ -71,14 +71,28 @@ private:
         long long maxSeen = 0;
     };
 
+    // One line per key ever used on this PC. It is never removed by Sign out,
+    // by expiry or by clearing the licence store, so a key can only run once.
+    struct HistoryEntry {
+        std::string hash; // 32 hex characters, from ComputeKeyHash
+        long long start = 0;
+        long long maxSeen = 0;
+    };
+
     void Store(const Record& record) const;
     static Record Parse(const std::string& data, const std::string& tag);
+    void LoadHistory();
+    void SaveHistory() const;
+    bool HistoryFor(const std::string& canonicalKey, HistoryEntry& out) const;
+    void RememberHistory(const std::string& canonicalKey, long long start, long long now);
 
     bool loaded_ = false;
     bool haveRecord_ = false;
     bool tampered_ = false;
     Record record_;
     long long lastPersist_ = 0;
+    bool historyLoaded_ = false;
+    std::vector<HistoryEntry> history_;
 };
 
 // Published 30-minute test key (also in the GitHub release notes).
@@ -89,6 +103,11 @@ extern bool LicenseStrictSignatureTests();
 // Pure functions exposed for the self test.
 long long EffectiveNow(long long systemNow, long long lastSeen, long long maxSeen);
 long long RemainingSeconds(long long start, int durationSeconds, long long effectiveNow);
+// Combines a licence record time with the used-key history. The earliest start
+// and the highest seen time always win, so a key can never be reset to a new
+// run (not by Sign out, not by clearing the licence store, not by an edit).
+long long StrictStart(long long start, long long historyStart);
+long long StrictMaxSeen(long long maxSeen, long long historyMaxSeen);
 // 32 uppercase hex characters identifying a canonical key (used for the mask).
 std::string ComputeKeyHash(const std::string& normalized);
 // Canonical form: uppercase Crockford base32, 120 characters in groups of 5
