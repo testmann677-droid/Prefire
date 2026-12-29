@@ -1440,7 +1440,7 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
                     // screen. Before, the old box coordinates were only
                     // multiplied, so the box drifted off-centre after a few
                     // size changes.
-                    cfg.box = DefaultScanBoxForMonitor(i);
+                    cfg.box = DefaultScanBoxForMonitor(i, cfg.analyzerBox);
                     cfg.setupMonitor = i;
                     mon = i;
                     ClampConfig(cfg);
@@ -1513,8 +1513,9 @@ void GUI::DrawMenu(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, kSurfaceHi);
         ImGui::PushStyleColor(ImGuiCol_Text, kMuted);
         if (ImGui::Button(resetBoxShown.c_str(), ImVec2(resetW, 24.0f * scale_))) {
-            // v1.8.12: reset to the standard box centred on the primary monitor.
-            cfg.box = DefaultScanBoxForMonitor(cfg.setupMonitor);
+            // v1.8.13: reset to the standard box, centred on the monitor that
+            // holds the red Setup box (the screen where the game runs).
+            cfg.box = DefaultScanBoxForMonitor(cfg.setupMonitor, cfg.analyzerBox);
             ClampConfig(cfg);
         }
         EdgeHoverSound(ImGui::GetItemID(), ImGui::IsItemHovered());

@@ -1991,15 +1991,22 @@ void App::StartSetupStep(int step) {
     reqSetupNext_ = reqSetupBack_ = reqSetupRedo_ = false;
     setupPadMask_ = PadMask();
     if (setupStep_ == kSetupFullPos) {
+        // v1.8.13: every time Setup or Rescan reaches this step, put the red
+        // box back in the middle of the monitor that held the last red box
+        // (the game screen). Before, the live overlay from a previous step
+        // could overwrite the new position, so the moved box stayed where
+        // the user left it. The overlay is hidden first so it cannot win.
+        RECT mon{};
         RECT work{};
-        SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+        MonitorBoundsForRect(cfg_.analyzerBox, mon, &work);
+        analyzerBox_.SetVisible(false);
         const int workW = std::max(240, static_cast<int>(work.right - work.left));
         const int workH = std::max(240, static_cast<int>(work.bottom - work.top));
         // v1.7.25: Setup / Rescan scan box is 900 x 670 on a 1920 x 1080
         // monitor and scales with the monitor resolution, capped to the work
         // area.
-        const int screenW = std::max(1, GetSystemMetrics(SM_CXSCREEN));
-        const int screenH = std::max(1, GetSystemMetrics(SM_CYSCREEN));
+        const int screenW = std::max(1, static_cast<int>(mon.right - mon.left));
+        const int screenH = std::max(1, static_cast<int>(mon.bottom - mon.top));
         const int bw = std::min(workW, static_cast<int>(std::lround(900.0 * screenW / 1920.0)));
         const int bh = std::min(workH, static_cast<int>(std::lround(670.0 * screenH / 1080.0)));
         const int cx = static_cast<int>(work.left) + workW / 2;
@@ -2630,6 +2637,16 @@ void App::UpdateScanBox() {
     const bool analyzerOn = analyzerActive_ && !AnalyzerIsAnalyzing(analyzerStatus_) && !invis_ && !locked_;
     const bool show = !setupActive_ && !analyzerActive_ && cfg_.drawBox && !invis_ && !locked_;
     if (show) {
+        // v1.8.13: never leave the scan box where no monitor can show it (for
+        // example in a gap between two monitors, or on a monitor that is no
+        // longer there). If its centre is on no monitor, snap it back to the
+        // middle of the screen that holds the red Setup box.
+        const POINT boxCentre{static_cast<LONG>((cfg_.box.left + cfg_.box.right) / 2),
+                              static_cast<LONG>((cfg_.box.top + cfg_.box.bottom) / 2)};
+        if (MonitorFromPoint(boxCentre, MONITOR_DEFAULTTONULL) == nullptr) {
+            cfg_.box = DefaultScanBoxForMonitor(cfg_.setupMonitor, cfg_.analyzerBox);
+            ClampConfig(cfg_);
+        }
         boxOverlay_.SetVisible(true);
         const bool menuClosed = hidden_ || hudMode_;
         const int roundness = TrackerRoundnessFor(menuClosed, cfg_.boxRoundness, cfg_.trackerRounding);

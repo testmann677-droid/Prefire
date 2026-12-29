@@ -564,7 +564,7 @@ void GUI::DrawSetup(AppConfig& cfg, const GuiInputs& in, GuiOutputs& out) {
                 // v1.8.11: every press sets the box to the standard size for
                 // that monitor, centred on the screen (also the same one).
                 cfg.setupMonitor = i;
-                cfg.box = DefaultScanBoxForMonitor(i);
+                cfg.box = DefaultScanBoxForMonitor(i, cfg.analyzerBox);
                 ClampConfig(cfg);
                 out.setupClick = true;
             }

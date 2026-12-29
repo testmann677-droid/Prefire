@@ -487,24 +487,44 @@ inline RECT DefaultAnalyzerBox(int vx, int vy, int vw, int vh) {
     return RECT{x, y, x + aw, y + ah};
 }
 
-// Default scan box for the monitor picked in Setup: 1080p = 980 x 821,
-// 1440p = 4/3 of that, 4K = 2x, centred on the primary monitor.
-// v1.8.12: before, the box was centred on the whole virtual desktop, so with
-// two or more monitors it sat between them instead of on the main screen.
-inline RECT DefaultScanBoxForMonitor(int monitorRes) {
-    const double f = monitorRes == 2 ? 2.0 : (monitorRes == 1 ? 4.0 / 3.0 : 1.0);
+// Monitor that holds the centre of a reference box (the red Setup / Rescan
+// box, which the user drags onto the game). Falls back to the primary monitor
+// when the reference box is empty or on no monitor.
+inline void MonitorBoundsForRect(const RECT& reference, RECT& bounds, RECT* work) {
+    const POINT centre{static_cast<LONG>((reference.left + reference.right) / 2),
+                       static_cast<LONG>((reference.top + reference.bottom) / 2)};
     RECT mon{0, 0, std::max(1, static_cast<int>(GetSystemMetrics(SM_CXSCREEN))),
              std::max(1, static_cast<int>(GetSystemMetrics(SM_CYSCREEN)))};
-    const POINT origin{0, 0};
-    if (HMONITOR hm = MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY)) {
+    RECT wr = mon;
+    if (HMONITOR hm = MonitorFromPoint(centre, MONITOR_DEFAULTTONEAREST)) {
         MONITORINFO mi{};
         mi.cbSize = sizeof(mi);
-        if (GetMonitorInfoW(hm, &mi)) mon = mi.rcMonitor;
+        if (GetMonitorInfoW(hm, &mi)) {
+            mon = mi.rcMonitor;
+            wr = mi.rcWork;
+        }
     }
+    bounds = mon;
+    if (work) *work = wr;
+}
+
+// Default scan box for the monitor picked in Setup: 1080p = 980 x 821,
+// 1440p = 4/3 of that, 4K = 2x, centred on the monitor that holds the red
+// Setup box (the screen where the game runs).
+// v1.8.13: before, the box was centred on the whole virtual desktop (between
+// two monitors) and then always on the primary monitor (the wrong screen
+// when the game runs on another monitor). The box is also kept inside that
+// monitor so the outline is always on screen.
+inline RECT DefaultScanBoxForMonitor(int monitorRes, const RECT& reference) {
+    const double f = monitorRes == 2 ? 2.0 : (monitorRes == 1 ? 4.0 / 3.0 : 1.0);
+    RECT mon{};
+    MonitorBoundsForRect(reference, mon, nullptr);
     const int mw = std::max(1, static_cast<int>(mon.right - mon.left));
     const int mh = std::max(1, static_cast<int>(mon.bottom - mon.top));
-    const int w = std::min(mw, std::max(64, static_cast<int>((980.0 * f + 0.5))));
-    const int h = std::min(mh, std::max(64, static_cast<int>((821.0 * f + 0.5))));
+    const int maxW = std::max(64, mw - 24); // keep the outline inside the screen
+    const int maxH = std::max(64, mh - 24);
+    const int w = std::min(maxW, std::max(64, static_cast<int>((980.0 * f + 0.5))));
+    const int h = std::min(maxH, std::max(64, static_cast<int>((821.0 * f + 0.5))));
     const int x = mon.left + (mw - w) / 2;
     const int y = mon.top + (mh - h) / 2;
     return RECT{x, y, x + w, y + h};
