@@ -2936,17 +2936,23 @@ void App::Tick() {
     const bool inputNow = renderNow < uiActiveUntil_;
     const bool scanning = (setupActive_ && SetupIsScanStep(setupStep_) && setupStatus_ == 1) ||
                           (analyzerActive_ && AnalyzerIsAnalyzing(analyzerStatus_));
-    // The menu may use a little more CPU for smooth animations. In HUD mode a
-    // held trigger key no longer forces fast drawing (the scan box colour is
-    // updated every tick anyway).
+    // The menu may use a little more CPU for smooth animations.
+    // v1.8.14: a held trigger key no longer forces the menu to draw at 60 fps
+    // while the scanner runs. The scan box colour still updates on a short
+    // timer in the wait below, so the window stays at its idle rate and the
+    // CPU stays low while scanning.
     const bool smoothNow = gui_.RecordingKey() || gui_.Animating() || inputNow || winAnim_ ||
-                           ((setupActive_ || analyzerActive_) && !scanning) || (!hudMode_ && triggerHeld);
+                           ((setupActive_ || analyzerActive_) && !scanning);
     const auto minFrame = std::chrono::milliseconds(
         FrameIntervalMs(hudMode_, scanning, smoothNow, renderNow < uiWarmUntil_));
     if (lastRender_.time_since_epoch().count() != 0 && renderNow - lastRender_ < minFrame) {
         const long long remainMs =
             std::chrono::duration_cast<std::chrono::milliseconds>(minFrame - (renderNow - lastRender_)).count();
         DWORD waitMs = static_cast<DWORD>(std::clamp<long long>(remainMs, 1, 5000));
+        // v1.8.14: while a trigger key is held (the macro scans) the scan box
+        // can change colour. Wake soon enough to update the box, without
+        // drawing the window at 60 fps.
+        if (triggerHeld && cfg_.drawBox && waitMs > 15) waitMs = 15;
         // With a pad connected, wake often enough to read pad buttons for the
         // Auto Pick card, without rendering extra frames.
         if (PadConnected()) {

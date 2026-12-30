@@ -53,6 +53,7 @@ void MacroEngine::Stop() {
 void MacroEngine::SetConfig(const AppConfig& config) {
     std::lock_guard<std::mutex> lock(configMutex_);
     config_ = config;
+    configRev_.fetch_add(1, std::memory_order_release);
 }
 
 void MacroEngine::SetEnabled(bool enabled) {
@@ -109,6 +110,9 @@ void MacroEngine::ThreadMain() {
     bool waitingForTrigger = false;
     bool timerActive = false;
     std::string lastError;
+    // Local settings copy: reloaded only when SetConfig changed the settings.
+    AppConfig cfg;
+    unsigned cfgRev = 0;
 
     // Experimental builds: while the combo trigger is held, a press of any
     // build key (Wall, Stair, Cone or Floor) pauses scanning for 320 ms so the
@@ -183,10 +187,10 @@ void MacroEngine::ThreadMain() {
             tickCount = 0;
         }
 
-        AppConfig cfg;
-        {
+        if (cfgRev != configRev_.load(std::memory_order_acquire)) {
             std::lock_guard<std::mutex> lock(configMutex_);
             cfg = config_;
+            cfgRev = configRev_.load(std::memory_order_relaxed);
         }
 
         // Effective trigger: Hold reads the keys directly, Toggle uses the
@@ -335,7 +339,15 @@ void MacroEngine::ThreadMain() {
 
         const auto now = std::chrono::steady_clock::now();
         if (now < nextScan) {
-            Sleep(1);
+            // v1.8.14: wait for the next scan slot in one sleep instead of
+            // waking every millisecond. The wait ends at once on Stop or an
+            // F5 change. The trigger keys are read right after the wait and
+            // before any scan or fire, so a released trigger is still seen
+            // before the macro does anything.
+            std::unique_lock<std::mutex> lock(idleMutex_);
+            idleCv_.wait_until(lock, nextScan, [this] {
+                return stop_.load(std::memory_order_relaxed) || !enabled_.load(std::memory_order_relaxed);
+            });
             continue;
         }
 
@@ -386,7 +398,9 @@ void MacroEngine::ThreadMain() {
                     color1 = lastA;
                     color2 = lastB;
                 }
-                Sleep(1);
+                // v1.8.14: no extra sleep here. The wait at the top of the
+                // loop keeps the scan interval, so the loop does not wake more
+                // often than needed while the desktop is static.
             } else {
                 haveFrame = false;
                 missCount = 0;

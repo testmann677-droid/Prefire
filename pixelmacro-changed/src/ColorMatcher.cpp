@@ -25,14 +25,6 @@ inline std::uint32_t PackSpan(const ColorBounds& bounds) {
            (static_cast<std::uint32_t>(bounds.spanR) << 16) | (255u << 24);
 }
 
-// A 16-byte vector holds four BGRA pixels. Bits 0-2, 4-6, 8-10 and 12-14 are
-// the B/G/R match bits for those pixels; the alpha bits are ignored.
-inline bool AnyRgbMatch(int mask) {
-    const int rgb = mask & 0x7777;
-    return (rgb & 0x0007) == 0x0007 || (rgb & 0x0070) == 0x0070 ||
-           (rgb & 0x0700) == 0x0700 || (rgb & 0x7000) == 0x7000;
-}
-
 std::uint8_t Low(std::uint8_t value, int tolerance) {
     return static_cast<std::uint8_t>(std::max(0, static_cast<int>(value) - tolerance));
 }
@@ -78,24 +70,24 @@ void ScanFrame(const std::uint8_t* pixels, int width, int height, int stride,
     if (useA && !useB) foundB = true;
     if (useB && !useA) foundA = true;
 
-    // Desktop Duplication produces BGRA8. The common path checks 16 pixels per
-    // step (four SSE2 loads in parallel) and leaves as soon as both target
-    // colours have been seen. A static row is pure memory bandwidth; the
-    // unrolled loop cuts loop overhead and stops as early as possible.
+    // Desktop Duplication produces BGRA8. One 16-byte load holds four pixels,
+    // one 32-bit lane each. The byte range check gives 0xFF per matching byte;
+    // masking off the alpha byte and comparing the whole 32-bit lane gives
+    // 0xFFFFFFFF for a pixel whose three colour bytes all match. One movemask
+    // then covers 16 pixels for a target, and the loop leaves as soon as both
+    // colours have been seen. This is the hot path of the scanner.
     const __m128i zero = _mm_setzero_si128();
+    const __m128i rgbMask = _mm_set1_epi32(0x00FFFFFF);
     const __m128i lowA = _mm_set1_epi32(static_cast<int>(PackLow(a)));
     const __m128i spanA = _mm_set1_epi32(static_cast<int>(PackSpan(a)));
     const __m128i lowB = _mm_set1_epi32(static_cast<int>(PackLow(b)));
     const __m128i spanB = _mm_set1_epi32(static_cast<int>(PackSpan(b)));
 
-    auto matchA = [&](const __m128i px) {
-        return AnyRgbMatch(_mm_movemask_epi8(
-            _mm_cmpeq_epi8(_mm_subs_epu8(_mm_sub_epi8(px, lowA), spanA), zero)));
+    auto hit = [&](const __m128i px, const __m128i low, const __m128i span) {
+        const __m128i inRange = _mm_cmpeq_epi8(_mm_subs_epu8(_mm_sub_epi8(px, low), span), zero);
+        return _mm_cmpeq_epi32(_mm_and_si128(inRange, rgbMask), rgbMask);
     };
-    auto matchB = [&](const __m128i px) {
-        return AnyRgbMatch(_mm_movemask_epi8(
-            _mm_cmpeq_epi8(_mm_subs_epu8(_mm_sub_epi8(px, lowB), spanB), zero)));
-    };
+    auto anyHit = [](const __m128i value) { return _mm_movemask_ps(_mm_castsi128_ps(value)) != 0; };
 
     for (int y = 0; y < height; ++y) {
         const std::uint8_t* row = pixels + static_cast<size_t>(y) * static_cast<size_t>(stride);
@@ -107,17 +99,21 @@ void ScanFrame(const std::uint8_t* pixels, int width, int height, int stride,
             const __m128i p2 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(row + static_cast<size_t>(x + 8) * 4));
             const __m128i p3 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(row + static_cast<size_t>(x + 12) * 4));
             if (useA && !foundA) {
-                if (matchA(p0) || matchA(p1) || matchA(p2) || matchA(p3)) foundA = true;
+                const __m128i h = _mm_or_si128(_mm_or_si128(hit(p0, lowA, spanA), hit(p1, lowA, spanA)),
+                                               _mm_or_si128(hit(p2, lowA, spanA), hit(p3, lowA, spanA)));
+                if (anyHit(h)) foundA = true;
             }
             if (useB && !foundB) {
-                if (matchB(p0) || matchB(p1) || matchB(p2) || matchB(p3)) foundB = true;
+                const __m128i h = _mm_or_si128(_mm_or_si128(hit(p0, lowB, spanB), hit(p1, lowB, spanB)),
+                                               _mm_or_si128(hit(p2, lowB, spanB), hit(p3, lowB, spanB)));
+                if (anyHit(h)) foundB = true;
             }
             if (foundA && foundB) return;
         }
         for (; x + 4 <= width; x += 4) {
             const __m128i px = _mm_loadu_si128(reinterpret_cast<const __m128i*>(row + static_cast<size_t>(x) * 4));
-            if (useA && !foundA && matchA(px)) foundA = true;
-            if (useB && !foundB && matchB(px)) foundB = true;
+            if (useA && !foundA && anyHit(hit(px, lowA, spanA))) foundA = true;
+            if (useB && !foundB && anyHit(hit(px, lowB, spanB))) foundB = true;
             if (foundA && foundB) return;
         }
 

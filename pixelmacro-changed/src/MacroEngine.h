@@ -60,6 +60,10 @@ private:
 
     mutable std::mutex configMutex_;
     AppConfig config_{};
+    // Bumped on every SetConfig. The scan thread keeps its own copy and only
+    // locks and copies again when this changes, so the scan loop does not copy
+    // all settings on every iteration.
+    std::atomic<unsigned> configRev_{1};
 
     std::mutex idleMutex_;
     std::condition_variable idleCv_;
